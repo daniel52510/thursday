@@ -92,7 +92,8 @@
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }  /* a component's own display (grid, flex) must never un-hide it */
   html, body { height: 100%; margin: 0; }
-  /* dvh tracks the phone's visible area as the browser bars and keyboard come and go */
+  /* dvh tracks the phone's visible area as the browser bars come and go. The iPhone keyboard doesn't change it:
+     fitKeyboard sets --app-h while it's up. */
   body { height: 100dvh; }
   body {
     background: var(--bg); color: var(--text);
@@ -212,18 +213,19 @@
     --knockout: var(--surface);
     width: 280px; flex: none; background: var(--surface); border-right: 1px solid var(--rule);
     display: flex; flex-direction: column; padding: 16px 12px 0; gap: 4px; z-index: 20;
-    transition: transform .25s var(--ease);
     /* The whole sidebar scrolls when it's taller than the screen (nav, player, status): only the conversation
        list scrolled, so on short screens it was squeezed to nothing and the bottom was cut off (2026-11-08). */
-    overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+    overflow-y: auto; overscroll-behavior: none;
   }
   .brand { display: flex; align-items: center; gap: 8px; padding: 2px 8px 18px; }
   .nav-btn { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 999px; color: var(--text-muted); text-align: left; width: 100%; font-size: 14px; }
   .nav-btn:hover { background: var(--deep); color: var(--text); }
   .nav-btn.primary { color: var(--text); border: 1px solid var(--rule-strong); margin-bottom: 4px; font-weight: 500; }
-  /* The list scrolls itself and always keeps at least 220px; the sidebar scrolls only by what doesn't fit beyond that. */
-  .conv-list { flex: 1 1 0; min-height: 220px; overflow-y: auto; margin: 10px -6px 0; padding: 0 6px 12px; }
+  /* Tall windows: the list scrolls itself, the rest stays put. Anything shorter: see "one scroller" below. */
+  .conv-list { flex: 1 1 0; min-height: 220px; overflow-y: auto; overscroll-behavior: contain; margin: 10px -6px 0; padding: 0 6px 12px; }
   .conv-group { padding: 16px 12px 6px; }
+  .conv-all { display: none; width: 100%; padding: 11px 12px; border-radius: 12px; text-align: left; font-size: 13.5px; color: var(--text-muted); }
+  .conv-all:hover { background: var(--deep); color: var(--text); }
   .conv-empty { font-size: 13px; color: var(--text-muted); padding: 14px 12px; }
   .conv-search { margin: 10px 0 0; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--rule); background: var(--bg);
                  font: 14px var(--sans); color: var(--text); outline: 0; width: 100%; }
@@ -274,7 +276,8 @@
   .modes button:not([aria-pressed="true"]):hover { color: var(--text); background: var(--deep); }
   #menuBtn, #newChatTop { display: none; }
   .head-side { width: 36px; flex: none; }
-  #scroller { flex: 1; overflow-y: auto; scroll-behavior: smooth; }
+  /* No smooth scrolling here: it restarted on every streamed word and took 1.5 s to reach the end of a chat. */
+  #scroller { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
   #thread { max-width: 760px; margin: 0 auto; padding: 28px 24px 32px; display: flex; flex-direction: column; gap: 32px; }
 
   .empty { flex: 1; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 0 16px 10vh; text-align: center; }
@@ -637,7 +640,7 @@
   /* Nothing in a window scrolls sideways: the music glow is wider than the window on purpose, and it made the whole
      sheet draggable left and right on the phone (2026-11-08). */
   dialog.alarms, dialog.settings { overflow-x: hidden; }
-  html, body { overscroll-behavior-x: none; }
+  html, body { overscroll-behavior: none; }  /* the page itself never bounces; only what's inside it scrolls */
 
   .tabs button { font: 500 13px var(--sans); letter-spacing: 0; text-transform: none; border: 0; background: var(--soft); }
   .tabs button[aria-selected="true"] { background: var(--inverse-bg); }
@@ -814,10 +817,21 @@
   .fd-prefs textarea { width: 100%; margin-top: 6px; padding: 10px 12px; border-radius: 12px; border: 0; background: var(--soft); color: var(--text); font: 14px/1.4 var(--sans); }
   .fd-prefs .row button { height: 36px; padding: 0 14px; border-radius: 999px; background: var(--soft-2); font-size: 13px; }
 
+  /* ---------- one scroller in the sidebar ---------- */
+  /* The list inside the sidebar scrolled, and so did the sidebar, so a swipe moved one, then the other. When it all
+     doesn't fit, only the sidebar scrolls; the list shows its newest and "Show all", so what's below stays in reach. */
+  @media (max-width: 800px), (max-height: 1120px) {
+    aside > * { flex-shrink: 0; }
+    .conv-list { flex: 1 0 auto; min-height: 0; overflow: visible; }
+    .conv-list:not(.all) .extra { display: none; }
+    .conv-list:not(.all) .conv-all { display: block; }
+  }
+
   /* ---------- phone ---------- */
   @media (max-width: 800px) {
     aside {
       position: fixed; inset: 0 auto 0 0; width: min(340px, 86vw); transform: translateX(-100%);
+      visibility: hidden; transition: transform .25s var(--ease), visibility 0s .25s;  /* parked: can't be focused or tabbed into */
       padding-top: calc(16px + env(safe-area-inset-top)); padding-bottom: env(safe-area-inset-bottom);
       background: var(--bg); border-right: 0;
     }
@@ -825,9 +839,16 @@
     aside { scrollbar-width: none; }
     aside .brand { order: -2; }
     .conv-search { order: -1; margin: 0 0 8px; }
-    body.nav-open .scrim { backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px); }
-    body.nav-open aside { transform: none; box-shadow: 0 0 40px rgba(10,9,7,.25); }  /* only when out: parked, it bled onto the edge */
-    body.nav-open .scrim { display: block; position: fixed; inset: 0; background: rgba(10,9,7,.45); z-index: 15; }
+    body.nav-open aside { transform: none; visibility: visible; transition-delay: 0s; box-shadow: 0 0 40px rgba(10,9,7,.25); }  /* only when out: parked, it bled onto the edge */
+    /* Fades with the drawer. No blur: re-blurring the page under a moving drawer drops frames on the iPhone. */
+    .scrim { display: block; position: fixed; inset: 0; background: rgba(10,9,7,.45); z-index: 15; touch-action: none;
+      opacity: 0; pointer-events: none; transition: opacity .25s var(--ease); }
+    body.nav-open .scrim { opacity: 1; pointer-events: auto; }
+    /* Pinned, so iOS can't slide the whole app around under the bars or the keyboard. */
+    body { position: fixed; inset: 0 0 auto 0; height: var(--app-h, 100dvh); }
+    body.kb .composer-wrap { padding-bottom: 8px; }  /* no home-bar gap while the keyboard covers it */
+    /* iOS zooms the whole page when a field under 16px gets focus. */
+    input:not([type="range"]), textarea, select { font-size: 16px !important; }
     #menuBtn, #newChatTop { display: grid; }
     .head-side { display: none; }
     header { padding: env(safe-area-inset-top) 10px 0; height: calc(60px + env(safe-area-inset-top)); }
@@ -859,7 +880,7 @@
     dialog.alarms, dialog.alarms.music, dialog.settings {
       width: 100%; max-width: 100%; margin: auto 0 0; max-height: calc(100dvh - env(safe-area-inset-top) - 10px);
       border: 0; border-radius: 26px 26px 0 0; padding: 10px 18px calc(18px + env(safe-area-inset-bottom));
-      box-shadow: 0 -10px 40px rgba(0,0,0,.3); overscroll-behavior: contain;
+      box-shadow: 0 -10px 40px rgba(0,0,0,.3); overscroll-behavior: none;
     }
     dialog.alarms.body, dialog.alarms.music, dialog.alarms.email { min-height: 75dvh; }  /* full panels: open at size, not grow as data lands */
     dialog.alarms[open], dialog.settings[open] { animation: sheet-up .3s cubic-bezier(.2,.8,.2,1); }
@@ -1446,6 +1467,7 @@ const $ = (id) => document.getElementById(id);
 const CONV_KEY = "thursdayConversation";
 const THEME_KEY = "thursdayTheme";
 const LOC_KEY = "thursdayLocation";
+const OWNER_KEY = "thursdayOwner", MISSIONS_KEY = "thursdayMissions";  // which menu rows this device showed last time
 const TARGET_RATE = 16000;
 const FRAME = 512;                        // 32 ms at 16 kHz, the server's VAD frame
 const TOUCH = matchMedia("(pointer: coarse)").matches;
@@ -1494,6 +1516,7 @@ async function loadMe() {
   $("alarmsNav").hidden = ME.role !== "admin";         // alarms ring on the admin's satellite
   $("contactsNav").hidden = ME.role !== "admin";       // his call allowlist
   $("healthNav").hidden = ME.role !== "admin";         // system status
+  store.set(OWNER_KEY, ME.id === "owner" ? "1" : null);
   $("bodyNav").hidden = ME.id !== "owner";             // his Apple Health data
   $("musicNav").hidden = ME.role !== "admin";          // the house's music
   $("emailNav").hidden = ME.id !== "owner";            // his Gmail: questions, conversations, sent
@@ -2525,7 +2548,13 @@ async function copy(text, btn, label) {
 /* ---------------- thread ---------------- */
 const thread = $("thread"), scroller = $("scroller");
 let pinned = true;  // auto-scroll only while the user is at the bottom
-scroller.addEventListener("scroll", () => { pinned = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80; });
+let lastTop = 0;
+scroller.addEventListener("scroll", () => {  // scrolling up lets go at once; coming back near the end follows again
+  const top = scroller.scrollTop, gap = scroller.scrollHeight - top - scroller.clientHeight;
+  if (top < lastTop - 1 && gap > 4) pinned = false;
+  else if (gap < 80 && top !== lastTop) pinned = true;
+  lastTop = top;
+}, { passive: true });
 function scrollDown(force) { if (force || pinned) scroller.scrollTop = scroller.scrollHeight; }
 function setEmpty(empty) { document.body.classList.toggle("is-empty", empty); }
 
@@ -2846,6 +2875,7 @@ async function send(text, atts) {
         else if (ev.type === "tool_result") view.toolDone(ev.name, ev.ok);
         else if (ev.type === "error") { view.finish(); view.error(ev.message); done = true; }
         else if (ev.type === "done") {
+          if (ev.trimmed && ev.reply) view.set(ev.reply);  // a closing "Too much?" was dropped (agent_stream.drop_checkin)
           const t = ev.timing || {};
           const meta = t.ttft_ms != null ? `First word ${fmtMs(t.ttft_ms)} · done in ${fmtMs(t.total_ms)}` : "";
           view.finish(meta);
@@ -2875,7 +2905,7 @@ $("composer").onsubmit = (e) => {
   input.value = ""; autosize();
   send(text, atts);
 };
-function autosize() { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 220) + "px"; sendBtn.disabled = !controller && !canSend(); }
+function autosize() { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 220) + "px"; sendBtn.disabled = !controller && !canSend(); scrollDown(); }
 input.addEventListener("input", autosize);
 input.addEventListener("keydown", (e) => {
   // On phones Enter adds a new line (the send button sends), like the ChatGPT app.
@@ -2887,6 +2917,7 @@ input.addEventListener("keydown", (e) => {
 // chat has no id. The open conversation is remembered across reloads.
 const convList = $("convList");
 let conversations = [];
+const CONV_SHORT = 12;     // how many a short sidebar shows before "Show all"
 let searchResults = null;  // the sidebar's search hits, while the search box has a query
 
 function setConversation(id) {
@@ -2917,16 +2948,18 @@ function renderConversations() {
   let group = null;
   const list = searchResults ?? conversations;
   if (searchResults && !list.length) { convList.innerHTML = `<div class="conv-empty">No matches</div>`; return; }
+  let n = 0;
   for (const c of list) {
+    const extra = !searchResults && n++ >= CONV_SHORT && c.id !== conversationId ? " extra" : "";  // hidden in a short sidebar
     const g = searchResults ? "Results" : c.pinned ? "Pinned" : dateGroup(c.updated_at);
     if (g !== group) {
       group = g;
       const h = document.createElement("div");
-      h.className = "conv-group mono"; h.textContent = g;
+      h.className = "conv-group mono" + extra; h.textContent = g;
       convList.append(h);
     }
     const row = document.createElement("div");
-    row.className = "conv" + (c.id === conversationId ? " active" : "");
+    row.className = "conv" + (c.id === conversationId ? " active" : "") + extra;
     row.innerHTML = `<button class="open"></button><button class="icon-btn more" aria-label="Conversation options"><svg><use href="#i-dots"/></svg></button>`;
     const open = row.querySelector(".open");
     open.textContent = c.title; open.title = c.title;
@@ -2939,6 +2972,12 @@ function renderConversations() {
     open.addEventListener("click", (e) => { if (press === "fired") { press = null; e.stopImmediatePropagation(); } }, { capture: true });
     open.addEventListener("contextmenu", (e) => e.preventDefault());
     convList.append(row);
+  }
+  if (convList.querySelector(".extra")) {
+    const all = document.createElement("button");
+    all.className = "conv-all"; all.textContent = `Show all ${list.length}`;
+    all.onclick = () => convList.classList.add("all");
+    convList.append(all);
   }
 }
 
@@ -3063,7 +3102,7 @@ async function loadInfo() {
     showModel("statusDot", "statusModel", voice, { ready: "Ready", asleep: "Asleep", offline: "Ollama offline", missing: "Not installed" },
               { ready: "on", asleep: "busy", offline: "bad", missing: "bad" });
     const ms = info.models?.missions;
-    $("sysMissions").hidden = !ms;
+    $("sysMissions").hidden = !ms; store.set(MISSIONS_KEY, ms ? "1" : null);
     if (ms) showModel("missionDot", "missionModel", ms, { working: "Working", loaded: "Loaded", standby: "Standby",
                                                           offline: "Ollama offline", missing: "Not installed" },
                       { working: "busy", loaded: "on", standby: "", offline: "bad", missing: "bad" });
@@ -3122,8 +3161,30 @@ function greet() {
 
 /* ---------------- sidebar (phone) ---------------- */
 function closeNav() { document.body.classList.remove("nav-open"); }
-$("menuBtn").onclick = () => document.body.classList.add("nav-open");
+$("menuBtn").onclick = () => { document.activeElement?.blur(); convList.classList.remove("all"); $("sidebar").scrollTop = 0; document.body.classList.add("nav-open"); };
 $("scrim").onclick = closeNav;
+// Resizing a Mac window past the phone layout: the sidebar takes its new place at once instead of sliding across.
+matchMedia("(max-width: 800px)").addEventListener("change", () => {
+  const a = $("sidebar");
+  a.style.transition = "none"; closeNav();
+  requestAnimationFrame(() => requestAnimationFrame(() => { a.style.transition = ""; }));
+});
+// The iPhone keyboard covers the page instead of resizing it, and iOS slides everything up to show the field, header
+// and all. Fit the app to what's visible instead, and undo the slide. Windows (dialogs) keep iOS's own handling.
+function fitKeyboard() {
+  const vv = window.visualViewport;
+  if (!vv || !TOUCH || vv.scale > 1.01) return;
+  const up = window.innerHeight - vv.height > 120 && !document.querySelector("dialog[open]");
+  const was = document.body.classList.contains("kb");
+  if (!up && !was) return;
+  document.body.classList.toggle("kb", up);
+  if (up) document.documentElement.style.setProperty("--app-h", `${Math.round(vv.height)}px`);
+  else document.documentElement.style.removeProperty("--app-h");
+  window.scrollTo(0, 0);
+  scrollDown();
+}
+window.visualViewport?.addEventListener("resize", fitKeyboard);
+window.visualViewport?.addEventListener("scroll", fitKeyboard);
 
 /* ---------------- voice mode ---------------- */
 // Cues: ping when listening starts; thinking loop from end of speech until the
@@ -3286,27 +3347,34 @@ function drawOrb(bands, t) {
                    spot: orbHex("--spot", "#8F2416"), amber: orbHex("--stripe-amber", "#E9A62A"),
                    orange: orbHex("--stripe-orange", "#F07A2B"), ink: orbHex("--text", "#12110E"), bg: orbHex("--bg", "#F3F0E8") };
   }
-  const st = vFig.dataset.state, grey = V.muted || st === "error", still = calm.matches;
+  // "Reduce Motion" on: gentle, not frozen (it froze everything, which read as "not animating" on his iPhone,
+  // 2026-11-12). The glow still follows the voice and the bands drift slowly; no orbit, no size change.
+  const st = vFig.dataset.state, grey = V.muted || st === "error", gentle = calm.matches;
   const C = grey ? { ...orb.colors, red: "#8C877C", deep: "#6F6A60", coral: "#A8A396", spot: "#5E5A52", amber: "#BDB8AC", orange: "#9C978C" }
                  : orb.colors;
   const dt = Math.min(0.05, t - (orb.last || t)); orb.last = t;
+  const ease = (tau) => 1 - Math.exp(-dt / tau);  // time-based, so 30 and 60 fps screens move the same
   const loud = (bands[0] + bands[1] + bands[2] + bands[3] + bands[4]) / 5;
   const target = Math.min(1, loud * (st === "speaking" ? 2.2 : st === "listening" ? 1.8 : 0));
-  orb.lvl += (target - orb.lvl) * (target > orb.lvl ? 0.35 : 0.07);
+  orb.lvl += (target - orb.lvl) * ease(target > orb.lvl ? 0.1 : 0.35);  // rise in 0.1 s, settle in 0.35 s: no jumps
   const L = orb.lvl;
-  if (!still) {
-    orb.phase += dt * (st === "thinking" ? 2.4 : st === "speaking" ? 1.2 + L * 3 : st === "listening" ? 0.8 + L * 2 : 0.5);  // band ripples
-    orb.swirl += dt * (st === "thinking" ? 1.4 : st === "speaking" ? 0.4 + L * 1.4 : st === "listening" ? 0.3 + L * 0.8 : 0.15);  // clouds
-    orb.spin += dt * (st === "thinking" ? 0.09 : 0.035);  // the planet turns: the spot drifts across
-    if (st === "thinking" || st === "speaking") orb.moon += dt * (st === "thinking" ? 2.1 : 1.2);
-    else {  // back to where the logo has it, the short way round
-      const d = ((MARK.moonRest - orb.moon + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
-      orb.moon += d * Math.min(1, dt * 3);
-    }
-  } else orb.moon = MARK.moonRest;
-  const breath = still ? 0 : st === "standby" ? Math.sin(t * 1.1) : st === "thinking" ? Math.sin(t * 2.6) : 0;
-  // ring tip + moon reach 1.97 R from the centre; this leaves room for the swell with the voice
-  const R = Math.min(W / 4.6, H / 2.6) * (1 + 0.025 * breath + (st === "speaking" ? 0.1 : 0.06) * L);
+  // Speeds glide to their state's value instead of switching (the moon lurched from thinking to speaking).
+  const want = gentle ? { ph: 0.3, sw: 0.08, moon: 0 }
+    : st === "thinking" ? { ph: 1.6, sw: 0.9, moon: 1.8 } : st === "speaking" ? { ph: 0.9 + L * 0.8, sw: 0.35 + L * 0.4, moon: 1.0 }
+    : st === "listening" ? { ph: 0.6 + L * 0.6, sw: 0.25 + L * 0.3, moon: 0 } : { ph: 0.4, sw: 0.12, moon: 0 };
+  orb.v ||= { ph: 0.4, sw: 0.12, moon: 0 };
+  for (const k of ["ph", "sw", "moon"]) orb.v[k] += (want[k] - orb.v[k]) * ease(0.6);
+  orb.phase += dt * orb.v.ph;   // band ripples
+  orb.swirl += dt * orb.v.sw;   // clouds
+  if (!gentle) orb.spin += dt * (st === "thinking" ? 0.07 : 0.03);  // the planet turns: the spot drifts across
+  if (!gentle && want.moon > 0) orb.moon += dt * orb.v.moon;
+  else {  // back to where the logo has it, the short way round
+    const d = ((MARK.moonRest - orb.moon + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+    orb.moon += gentle ? d : d * ease(0.5);
+  }
+  const breath = gentle ? 0 : st === "standby" ? Math.sin(t * 1.1) : st === "thinking" ? Math.sin(t * 2.2) : 0;
+  // ring tip + moon reach 1.97 R from the centre; the planet barely scales (the glow does the reacting)
+  const R = Math.min(W / 4.6, H / 2.6) * (1 + 0.015 * breath + (gentle ? 0 : 0.03 * L));
   const cx = W / 2, cy = H / 2, [oa, ob] = MARK.orbit, cos = Math.cos(MARK.tilt), sin = Math.sin(MARK.tilt);
   ctx.clearRect(0, 0, W, H);
   // the glow behind, brighter with the sound
@@ -3330,13 +3398,13 @@ function drawOrb(bands, t) {
   [[C.amber, 0, 0.45], [C.orange, 2.1, 0.4], [C.coral, 4.2, 0.4]].forEach(([col, off, a], k) => {  // clouds swirling underneath
     const ang = orb.swirl * (1 + k * 0.27) + off, rad = R * (0.3 + 0.14 * Math.sin(orb.swirl * 0.7 + k * 1.3));
     const bx = cx + Math.cos(ang) * rad, by = cy + Math.sin(ang * 1.21) * rad * 0.7;
-    const br = R * (0.5 + 0.22 * (bands[k + 1] || 0) + 0.12 * L);
+    const br = R * (0.55 + 0.15 * L);  // the smoothed level, not raw per-band jitter
     const bg = ctx.createRadialGradient(bx, by, 0, bx, by, br);
     bg.addColorStop(0, rgba(col, a)); bg.addColorStop(1, rgba(col, 0));
     ctx.fillStyle = bg; ctx.fillRect(cx - R, cy - R, 2 * R, 2 * R);
   });
   MARK.bands.forEach(([y0, hgt, col], k) => {  // the cloud bands, rippling
-    const amp = R * (0.012 + (still ? 0 : 0.05 * L * (0.5 + (bands[k] || 0)) + (st === "thinking" ? 0.012 : 0)));
+    const amp = R * (0.012 + 0.04 * L * (1 - k * 0.08) + (st === "thinking" && !gentle ? 0.01 : 0));
     const kx = (2.2 + k * 0.7) / R, ph = orb.phase * (1 + k * 0.23) + k * 1.9;
     ctx.beginPath();
     for (let x = -R; x <= R + 0.1; x += R / 24) {
@@ -3347,7 +3415,8 @@ function drawOrb(bands, t) {
     ctx.closePath(); ctx.fillStyle = rgba(C[col], 0.88); ctx.fill();
   });
   const [sx, sy, srx, sry] = MARK.spot, drift = ((sx + orb.spin + 1.3) % 2.6) - 1.3;  // wraps round the far side
-  ctx.beginPath(); ctx.ellipse(cx + drift * R, cy + sy * R, srx * R * (1 - 0.5 * Math.abs(drift) ** 3), sry * R, 0, 0, Math.PI * 2);
+  // Never below 0: past drift 1.26 (out of sight, ~27 s in) the radius went negative, ellipse() threw, and the orb froze.
+  ctx.beginPath(); ctx.ellipse(cx + drift * R, cy + sy * R, Math.max(0, srx * R * (1 - 0.5 * Math.abs(drift) ** 3)), sry * R, 0, 0, Math.PI * 2);
   ctx.fillStyle = C.spot; ctx.fill();
   g = ctx.createRadialGradient(cx - R * 0.4, cy - R * 0.45, 0, cx - R * 0.4, cy - R * 0.45, R * 0.95);  // light from above
   g.addColorStop(0, "rgba(255,255,255,.24)"); g.addColorStop(1, "rgba(255,255,255,0)");
@@ -3368,8 +3437,9 @@ function drawOrb(bands, t) {
 function animateOrb() {
   const sm = new Float32Array(5);
   const tick = () => {
+    V.raf = requestAnimationFrame(tick);  // the next frame first: an error in this one can't stop the orb
     const read = V.state === "listening" ? V.micBands : V.state === "speaking" ? V.outBands : null;
-    const bands = read && !calm.matches ? read() : null;
+    const bands = read ? read() : null;  // with Reduce Motion too: the glow still follows the voice, gently
     let sum = 0;
     for (let i = 0; i < 5; i++) {
       const t = bands ? bands[i] : 0;
@@ -3377,8 +3447,11 @@ function animateOrb() {
       sum += sm[i];
     }
     vFig.style.setProperty("--level", Math.min(1, (sum / 5) * 1.6).toFixed(3));
-    drawOrb(sm, performance.now() / 1000);
-    V.raf = requestAnimationFrame(tick);
+    try { drawOrb(sm, performance.now() / 1000); }
+    catch (err) {
+      orb.cv.width = orb.cv.width;  // clears the clip and saved states a half-drawn frame leaves behind
+      if (!orb.failed) { orb.failed = true; console.error("orb frame failed", err); }
+    }
   };
   V.raf = requestAnimationFrame(tick);
 }
@@ -3775,7 +3848,7 @@ async function connectVoice() {
       ws.send(JSON.stringify({ type: "diag", at_s: at / 1000, ctx: V.ctx?.state, mic: V.mic?.getAudioTracks()[0]?.readyState,
         mic_muted: V.mic?.getAudioTracks()[0]?.muted, frames: V.frames || 0, state: V.state, muted: V.muted,
         app: matchMedia("(display-mode: standalone)").matches || navigator.standalone ? "home-screen" : "browser",
-        hidden: document.hidden }));
+        hidden: document.hidden, motion: calm.matches ? "reduced" : "full", orb: orb.w ? `${orb.w}x${orb.h}` : "none" }));
     }, at);
   };
   ws.onmessage = (e) => typeof e.data === "string" ? onVoiceEvent(JSON.parse(e.data)) : playReply(e.data);
@@ -3797,6 +3870,9 @@ async function openVoice() {
   $("voice").classList.add("open"); $("voice").setAttribute("aria-hidden", "false");
   vFig.dataset.state = "standby"; vState.textContent = "Connecting"; resetCaption(); vHeard.textContent = "";
   V.turns = 0; showTurn(); syncTalk(); voiceMissions();
+  // The planet draws from the first frame, whatever the audio is doing: it only started once iOS handed over the
+  // audio, so a slow, paused or refused start left the canvas blank or frozen (2026-11-12, "not animating").
+  if (!V.raf) animateOrb();
   if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
     // Phones only allow the microphone on https:// (or localhost).
     figError("Voice needs a secure connection", "Open THURSDAY over https:// to use the microphone on this device. Text chat works as is.");
@@ -4011,18 +4087,35 @@ HTMLDialogElement.prototype.showModal = function () { _showModal.call(this); if 
 // Windows: focus the window itself on open (the close button got a focus ring), and on the phone drag a sheet down to close.
 for (const d of document.querySelectorAll("dialog.alarms, dialog.settings")) {
   d.tabIndex = -1;
-  let y0 = null, dy = 0;
+  // Only a clearly downward drag from the very top moves the sheet. Sideways swipes (chips, days) and scrolling used
+  // to nudge it, and when iOS took the touch over (touchcancel) it stayed where it was, half dragged.
+  let x0 = 0, y0 = null, dy = 0, dragging = false;
+  const scrolled = (el) => { for (; el && el !== d; el = el.parentElement) if (el.scrollTop > 0) return true; return d.scrollTop > 0; };
+  const release = (close) => {
+    y0 = null;
+    if (!dragging) return;
+    dragging = false; d.style.transition = "transform .2s ease";
+    if (close) { d.style.transform = "translateY(100%)"; setTimeout(() => { d.close(); d.style.transform = d.style.transition = ""; }, 200); }
+    else { d.style.transform = ""; setTimeout(() => { if (!dragging) d.style.transition = ""; }, 200); }
+  };
   d.addEventListener("touchstart", (e) => {
-    if (!matchMedia("(max-width: 800px)").matches || d.scrollTop > 0 || e.target.closest("input, textarea, select, .mv-queue")) return;
-    y0 = e.touches[0].clientY; dy = 0; d.style.transition = "none";
+    if (e.touches.length > 1) return release(false);
+    if (!matchMedia("(max-width: 800px)").matches || e.target.closest("input, textarea, select") || scrolled(e.target)) return;
+    x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; dy = 0;
   }, { passive: true });
-  d.addEventListener("touchmove", (e) => { if (y0 == null) return; dy = Math.max(0, e.touches[0].clientY - y0); d.style.transform = dy ? `translateY(${dy}px)` : ""; }, { passive: true });
-  d.addEventListener("touchend", () => {
+  d.addEventListener("touchmove", (e) => {
     if (y0 == null) return;
-    y0 = null; d.style.transition = "transform .2s ease";
-    if (dy > 110) { d.style.transform = "translateY(100%)"; setTimeout(() => { d.close(); d.style.transform = d.style.transition = ""; }, 200); }
-    else d.style.transform = "";
-  });
+    const mx = e.touches[0].clientX - x0, my = e.touches[0].clientY - y0;
+    if (!dragging) {
+      if (Math.abs(mx) < 6 && Math.abs(my) < 6) return;         // not a direction yet
+      if (my <= 0 || Math.abs(mx) > my) { y0 = null; return; }  // up or sideways: that's a scroll, leave it alone
+      dragging = true; d.style.transition = "none";
+    }
+    if (e.cancelable) e.preventDefault();
+    dy = Math.max(0, my); d.style.transform = `translateY(${dy}px)`;
+  }, { passive: false });
+  d.addEventListener("touchend", () => release(dy > 110));
+  d.addEventListener("touchcancel", () => release(false));
 }
 $("thread").addEventListener("click", (e) => {  // phone: tap your bubble for its edit button
   const m = e.target.closest(".msg.user");
@@ -4463,11 +4556,14 @@ $("settingsClose").onclick = () => $("settingsDialog").close();
 
 /* ---------------- boot ---------------- */
 greet();
+// Show last time's rows straight away: they came in after /api/me and pushed the menu down on every load. Looks only:
+// loadMe and loadInfo correct it, and the server checks every request itself.
+if (store.get(OWNER_KEY)) for (const id of ["bodyNav", "emailNav", "agenticTop"]) $(id).hidden = false;
+if (store.get(MISSIONS_KEY)) $("sysMissions").hidden = false;
 autosize();
 (async () => {
   await loadMe();
-  await loadInfo();
-  await loadConversations();
+  await Promise.all([loadInfo(), loadConversations()]);
   loadNowPlaying();
   if (conversationId) await openConversation(conversationId);
   // Phone pushes (approvals.push) open /#agentic (the approval cards) or /#c=<id> (a mission's write-up).

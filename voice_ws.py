@@ -56,7 +56,8 @@ import rocky_voice
 import speech_text
 import speaker
 import telephony
-from agent_stream import VOICE_TAG, initalize_db, record_cut_off, record_spoken, strip_voice_tags, stream_prompt, warm_cache
+from agent_stream import (VOICE_TAG, ask_allowed, checkin_backstop, initalize_db, is_checkin, recent_replies, record_cut_off,
+                          record_spoken, strip_voice_tags, stream_prompt, warm_cache)
 from vad import FRAME_BYTES, FRAME_MS, SAMPLE_RATE, BargeIn, Endpointer, VADConfig
 
 STT_BASE_URL = os.getenv("STT_BASE_URL", "http://thursday-stt:9200").rstrip("/")
@@ -187,19 +188,22 @@ _OPENER = re.compile(r"(?:(?:that's|that is|what) a (?:great|good|fantastic|exce
                      r"idea|plan|goal|build|endeavor)))[.!]*", re.I)
 
 
-def humanize(text: str) -> str:
+def humanize(text: str, delivery: bool = False, ask_ok: bool = True) -> str:
     """The same cleanup the voice applies sentence by sentence (_QuestionGate), for the saved reply."""
-    g = _QuestionGate()
+    g = _QuestionGate(delivery, ask_ok)
     return (g.feed(text) + g.flush()).strip()
 
 
 class _QuestionGate:
     """Passes the reply on a sentence at a time, so a question reaches _unmenu whole: the speaker splits a long
     sentence at its commas, and "Does that make sense, / or did you want to dive into...?" slipped through in two
-    pieces. A sentence is held only until its end arrives, which the first audio piece waits for anyway."""
+    pieces. A sentence is held only until its end arrives, which the first audio piece waits for anyway.
+    After a piece he asked for (delivery), a short question is held until more follows, and dropped if nothing does:
+    "Ready for more, or did that hit too close to home?" (agent_stream.is_checkin). A joke's setup still plays."""
 
-    def __init__(self) -> None:
+    def __init__(self, delivery: bool = False, ask_ok: bool = True) -> None:
         self.held, self.changed, self.said, self.opener = "", False, False, ""
+        self.delivery, self.ask_ok, self.pending = delivery, ask_ok, ""
 
     def feed(self, text: str) -> str:
         self.held += text
@@ -212,6 +216,8 @@ class _QuestionGate:
     def flush(self) -> str:
         out, self.held = self.held, ""
         out = self._pass(out)
+        if self.pending:  # nothing followed the closing check-in: it goes
+            self.pending, self.changed = "", True
         if self.opener and not self.said:  # the opener was the whole reply: say it after all
             out, self.changed = self.opener + out, False  # nothing else was said, so nothing else changed
         return out
@@ -227,9 +233,18 @@ class _QuestionGate:
                 p = p.lstrip()  # the space after the held opener
                 if not p:
                     continue
-            if _HELPDESK.fullmatch(p.strip()) and self.said:
+            if (_HELPDESK.fullmatch(p.strip()) or is_checkin(p)) and self.said:  # "Too much, or just right?"
                 if out and not out[-1].strip():
                     out.pop()  # the space before it goes too
+                continue
+            if self.pending:
+                if not p.strip():
+                    self.pending += p
+                    continue
+                out.append(self.pending)  # something followed: it was part of the piece
+                self.pending = ""
+            if (self.delivery or not self.ask_ok) and self.said and is_checkin(p, self.delivery, self.ask_ok):
+                self.pending = p
                 continue
             p = _unmenu(p) if p.rstrip().endswith("?") else p
             self.said = self.said or bool(p.strip())
@@ -798,6 +813,8 @@ def _speakable(text: str) -> str:
     # <laugh>/<sigh> tags are for Orpheus; any other voice would read the word out.
     if _tts_caps["engine"] != "orpheus" and VOICE_TAG.search(text):
         text = strip_voice_tags(text)
+    # Tags she makes up ("<whisper>", 2026-12-22) aren't Orpheus's: it got them as text to read.
+    text = re.sub(r"\s*<(?!(?:laugh|chuckle|sigh|gasp|cough|sniffle|groan|yawn)>)/?[a-z_]{2,15}>\s*", " ", text, flags=re.I).strip()
     return speech_text.say(_TIME.sub(_say_time, text))  # units, money, dates said the way a person would
 
 
@@ -917,6 +934,66 @@ def _debug_dump(text: str, raw: bytes, rocky: bytes, rate: int) -> None:
         logger.warning("debug WAV dump failed: %s", exc)
 
 
+# Orpheus sometimes gets stuck on one sound mid-sentence: a joke went "ooooo" for ~4 s (2026-12-22, 159 chars
+# came back as 17.1 s of audio; 18 retakes of the same text ran 7-11 s, so it's chance, not the words). Normal takes
+# hold one steady sound 0.42 s at most; past STUCK_MAX_S the rest of it is dropped and the sentence goes on.
+STUCK_MAX_S = 0.8
+STUCK_FLUX = 0.35   # spectral change between 20 ms frames below this, and audible: the same sound still going
+STUCK_RMS = 0.02
+
+
+class _Unstick:
+    """Drops the part of a held sound past STUCK_MAX_S from a piece's raw PCM, with 5 ms fades at the seams.
+    Holds back one 20 ms frame so the sound before a cut can be faded."""
+
+    def __init__(self, rate: int) -> None:
+        self.n, self.ctx_n = rate // 50, 1024
+        self.win = np.hanning(self.ctx_n).astype(np.float32)
+        self.ramp = np.linspace(0, 1, rate // 200, dtype=np.float32)
+        self.tail = np.zeros(self.ctx_n - self.n, np.float32)
+        self.pending, self.hold, self.prev = b"", None, None
+        self.run, self.max_run, self.dropped, self.cut = 0, int(STUCK_MAX_S * 50), 0, False
+
+    def feed(self, pcm: bytes) -> bytes:
+        self.pending += pcm
+        out = []
+        while len(self.pending) >= self.n * 2:
+            frame = np.frombuffer(self.pending[:self.n * 2], "<i2").astype(np.float32) / 32768
+            self.pending = self.pending[self.n * 2:]
+            ctx = np.concatenate([self.tail, frame])
+            self.tail = ctx[-(self.ctx_n - self.n):]
+            spec = np.abs(np.fft.rfft(ctx * self.win)) + 1e-9
+            spec /= spec.sum()
+            steady = (self.prev is not None and float(np.abs(spec - self.prev).sum()) < STUCK_FLUX
+                      and float(np.sqrt((frame * frame).mean())) > STUCK_RMS)
+            self.prev = spec
+            self.run = self.run + 1 if steady else 0
+            if self.run > self.max_run:
+                if self.hold is not None:  # the last kept frame fades out into the cut
+                    self.hold[-len(self.ramp):] *= self.ramp[::-1]
+                    out.append(self.hold)
+                    self.hold = None
+                self.dropped, self.cut = self.dropped + 1, True
+                continue
+            if self.cut:  # speech again: fade in
+                frame = frame.copy()
+                frame[:len(self.ramp)] *= self.ramp
+                self.cut = False
+            if self.hold is not None:
+                out.append(self.hold)
+            self.hold = frame
+        return self._pcm(out)
+
+    def finish(self) -> bytes:
+        rest = [self.hold] if self.hold is not None else []
+        self.hold = None
+        return self._pcm(rest) + self.pending
+
+    @staticmethod
+    def _pcm(frames: list) -> bytes:
+        return (np.clip(np.concatenate(frames), -1, 1) * 32767).astype("<i2").tobytes() if frames else b""
+
+
 async def _tts_stream(http: httpx.AsyncClient, text: str, first_bytes: int = STREAM_FIRST_BYTES,
                       style: dict | None = None, rocky_state: dict | None = None):
     """Yield one piece as WAVs while the server is still generating it, in Rocky's voice:
@@ -927,6 +1004,7 @@ async def _tts_stream(http: httpx.AsyncClient, text: str, first_bytes: int = STR
     text = _speakable(text)
     rate = _tts_caps["rate"]
     rocky = rocky_voice.Stream(rate, text, style, state=rocky_state)  # style: his voice volume / whisper (mind.voice_style)
+    unstick = _Unstick(rate)
     started, first_byte, out_bytes = time.monotonic(), None, 0
     sent: list[bytes] = []  # Rocky's output, kept only for DEBUG_WAV_DIR
     async with http.stream("POST", f"{TTS_BASE_URL}/speak/stream", json=_tts_body(text, style), timeout=TTS_TIMEOUT) as resp:
@@ -940,7 +1018,8 @@ async def _tts_stream(http: httpx.AsyncClient, text: str, first_bytes: int = STR
             buf += data
             if len(buf) >= ROCKY_FEED_BYTES:
                 cut = len(buf) - len(buf) % 2  # whole int16 samples only
-                ready += await asyncio.to_thread(rocky.feed, buf[:cut])
+                if clean := unstick.feed(buf[:cut]):
+                    ready += await asyncio.to_thread(rocky.feed, clean)
                 buf = buf[cut:]
                 if len(ready) >= (first_bytes if first else STREAM_MIN_BYTES):
                     out_bytes += len(ready)
@@ -948,8 +1027,11 @@ async def _tts_stream(http: httpx.AsyncClient, text: str, first_bytes: int = STR
                         sent.append(ready)
                     yield _pcm_to_wav(ready, rate)
                     ready, first = b"", False
-        if len(buf) >= 2:
-            ready += await asyncio.to_thread(rocky.feed, buf[: len(buf) - len(buf) % 2])
+        rest = unstick.feed(buf[: len(buf) - len(buf) % 2]) + unstick.finish()
+        if len(rest) >= 2:
+            ready += await asyncio.to_thread(rocky.feed, rest[: len(rest) - len(rest) % 2])
+        if unstick.dropped:
+            logger.warning("voice stuck on one sound: dropped %.1f s of it in %r", unstick.dropped / 50, text[:80])
         ready += await asyncio.to_thread(rocky.finish)
         if len(ready) >= 2:
             out_bytes += len(ready)
@@ -1506,7 +1588,10 @@ class Session:
             self._turn_tools = False
             telephony.FROM_SATELLITE.set(self.role == "satellite")  # where a call's report gets spoken
             budget = reply_budget(text, mode) if chunker else None
-            gate = _QuestionGate()
+            mine = recent_replies(self._conversation_id)
+            ask_ok = ask_allowed(text, mine)  # backstops only: she sees her habits first (agent_stream.turn_notes)
+            backstop = checkin_backstop(text, mine)
+            gate = _QuestionGate(delivery=backstop, ask_ok=ask_ok)
             spoken, cut = "", False
             replies = stream_prompt(text, mode=mode, conversation_id=self._conversation_id,
                                     context=self._context if context is None else context, user=self.user,
@@ -1570,7 +1655,7 @@ class Session:
                     chunker.close()
                     sent = await speaker
                     if gate.changed and speak_text and not cut:  # history holds what was said
-                        record_spoken(self._conversation_id, humanize(speak_text), self.user["id"])
+                        record_spoken(self._conversation_id, humanize(speak_text, backstop, ask_ok), self.user["id"])
                     if sent == 0:
                         await self.set_state("idle")
                         self._timing = timing

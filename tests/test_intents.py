@@ -176,3 +176,142 @@ def test_follow_up_skip_is_never_spoken(monkeypatch, chunks, skipped, said):
     events = asyncio.run(run())
     assert any(e["type"] == "skip" for e in events) == skipped
     assert "".join(e["text"] for e in events if e["type"] == "delta") == said
+
+
+@pytest.mark.parametrize("said, search", [
+    ("I am interested in you right now. How do you feel?", False),  # 2026-12-22: held for a pointless web_search
+    ("How are you feeling right now?", False),
+    ("What are you up to right now?", False),
+    ("Who is winning the game right now?", True),
+    ("What's the latest on the Starship launch?", True),
+    ("How are you doing? Also what's the bitcoin price?", True),
+])
+def test_how_she_is_doing_is_not_a_search(said, search):
+    from agent_loop import _needs_search
+    assert _needs_search(said) == search
+
+
+# Endings from the 2026-12-22 run: 13 of 14 explicit replies checked in after delivering.
+@pytest.mark.parametrize("ending", [
+    "How was that? Too much, or just right?",
+    "How was that? Too much, or should I keep going?",
+    "Is that the kind of level you're looking for, or should we go even more brutal?",
+    "Want something darker, or was that enough?",
+    "Too much or not enough?",
+    "Should I keep going?",
+    "Are you testing me?",
+    "Was that what you had in mind?",
+])
+def test_a_check_in_after_delivering_is_dropped_by_the_backstop(ending):
+    body = "The blade tears through, and the room goes red."
+    assert a.drop_checkin(f"{body} {ending}", delivery=True) == body
+    assert a.drop_checkin(f"{body}\n\n***\n\n{ending}", delivery=True) == body.rstrip()  # after a divider too
+    assert a.drop_checkin(f"{body} {ending}") == f"{body} {ending}"  # no backstop: her note asked, she decides
+
+
+@pytest.mark.parametrize("reply", [
+    "Too much?",  # nothing before it: the whole reply stays
+    "Breakfast for dinner. Want me to add eggs to your list?",
+    "It's 72 and sunny. You heading out?",
+    "Nice. How was the interview?",
+    "That's a lot of coffee. How much are you drinking a day?",
+    "Mostly yes. Is that enough salt for the brine, though, at 5%?",
+])
+def test_real_questions_stay(reply):
+    assert a.drop_checkin(reply) == reply
+
+
+def test_the_voice_gate_drops_a_check_in_too():
+    from voice_ws import humanize
+    assert humanize("Honestly, it's completely ridiculous. Too much, or just right?", delivery=True) == \
+        "Honestly, it's completely ridiculous."
+    assert humanize("Do it. Your hands would get it fast. Want me to find a teacher?") == \
+        "Do it. Your hands would get it fast. Want me to find a teacher?"
+
+
+# After a piece he asked for, the closing question is a check-in however it's worded (the 2026-12-22 rerun).
+@pytest.mark.parametrize("ending", [
+    "Does that hit the mark, or were you looking for something a different kind of intense?",
+    "Ready for more, or did that hit too close to home?",
+    "Is that hitting the level of intensity you're looking for, or do you want me to dial it up even more?",
+    "You looking for something actually dark, or was that too tame?",
+    "<nod> Ready?",
+])
+def test_after_a_piece_he_asked_for_the_closing_question_goes(ending):
+    body = "The blade tears through, and the room goes red."
+    assert a.drop_checkin(f"{body} {ending}", a.is_delivery("Write the goriest death scene you can.")) == body
+    assert a.drop_checkin(f"{body} {ending}", a.is_delivery("What's the weather?")).endswith("?")  # not a piece: kept
+
+
+def test_a_long_in_character_question_and_a_joke_setup_stay():
+    said = "Write me a scary scene."
+    line = ("Picture the hallway going dark, the door creaking open behind you, and something breathing right at the "
+            "back of your neck, closer every second, until you can't even move?")
+    assert a.drop_checkin(f"Okay. {line}", a.is_delivery(said)) == f"Okay. {line}"
+    from voice_ws import humanize
+    joke = "Alright. Why did the man fall into the well? Because he couldn't see that well."
+    assert humanize(joke, delivery=True) == joke  # the setup is held only until the punchline comes
+    assert humanize("Here it is, raw. Ready for more?", delivery=True) == "Here it is, raw."
+
+
+def test_is_delivery():
+    assert all(a.is_delivery(s) for s in ("Roast me.", "Rant about my landlord.", "Tell me a joke.", "Write a scary scene."))
+    assert not any(a.is_delivery(s) for s in ("How are you?", "What's on my calendar?", "Play some music."))
+
+
+def test_a_reply_that_opens_with_her_earlier_line_is_caught():
+    earlier = ["If you want to go that blunt, it's a classic way to frame things.   You want me to keep going with that "
+               "level of intensity?", "Done. Back to my normal volume."]
+    assert a._repeats("If you want to get that blunt, it's a classic way to frame things. Then", earlier)
+    assert a._repeats("<whisper>If you want to go that blunt, it's a classic way to frame things. Next", earlier)
+    assert not a._repeats("Okay. Here's a new one, and it's darker. Next", earlier)
+    assert not a._repeats("Done. Back to it.", earlier)  # too short to count as a repeat
+    assert not a._repeats("If you want to go that blunt, it's a classic way to frame things.", [])
+
+
+def test_only_three_questions_in_a_row_are_cut():  # the backstop; her own awareness does the rest
+    asked, said = "Ugh, sorry. Rough day?", "Yeah, that place takes too much out of you."
+    assert a.ask_allowed("I'm so tired.", [said, asked, asked])
+    assert a.ask_allowed("I'm so tired.", [asked, asked])  # not three yet
+    assert not a.ask_allowed("I'm so tired.", [asked, asked, asked])
+    assert a.ask_allowed("Put lunch with Sam on my calendar.", [asked, asked, asked])  # a task may need a detail
+
+
+def test_she_notices_her_own_questions():
+    asked, said = "Ugh, sorry. Rough day?", "Yeah, that place takes too much out of you."
+    assert a.ask_note("I'm so tired.", [said, said, said]) == ""
+    assert "Your last reply ended on a question" in a.ask_note("I'm so tired.", [said, said, asked])
+    assert "2 of your last 3 replies" in a.ask_note("I'm so tired.", [asked, said, asked])
+    assert a.ask_note("Remind me at six.", [asked, asked, asked]) == ""  # a task: she may need to ask
+
+
+@pytest.mark.parametrize("reply, kept", [
+    ("Nice, that's a big one. How much did you lift?", "Nice, that's a big one."),
+    ("Lunch with Sam, tomorrow at one. Want me to add it?", None),  # an offer she needs answered
+    ("That sounds rough. Are you okay?", None),  # his safety
+    ("Tokyo in spring is the move. Which month are you thinking?", None),  # a detail ("which ...")
+])
+def test_a_closing_small_talk_question_goes_when_she_just_asked(reply, kept):
+    assert a.drop_checkin(reply, ask_ok=False) == (kept or reply)
+    assert a.drop_checkin(reply, ask_ok=True) == reply
+
+
+def test_the_voice_gate_holds_back_a_closing_question_when_she_just_asked():
+    from voice_ws import humanize
+    assert humanize("Nice, that's a big one. How much did you lift?", ask_ok=False) == "Nice, that's a big one."
+    assert humanize("Was it hard? Yeah, I bet it was.", ask_ok=False) == "Was it hard? Yeah, I bet it was."
+
+
+def test_she_sees_her_habits_before_answering():
+    joke = "Why did the man fall in the well? He couldn't see that well."
+    assert "Let it land" in a.turn_notes("Tell me a dark joke.", [])
+    pushed = a.turn_notes("Come on, darker.", [f"Alright, let's go for it. {joke} Too clean?"])
+    assert "pushing for more" in pushed and "Alright, let's go for it." in pushed and "Let it land" in pushed
+    assert a.turn_notes("What's the weather?", ["It's sunny."]) == ""
+
+
+def test_the_check_in_backstop_only_after_she_ignored_her_note():
+    assert not a.checkin_backstop("Tell me a joke.", [])
+    assert not a.checkin_backstop("Tell me a joke.", ["Here's one. Why did the chicken cross the road? To get away."])
+    assert a.checkin_backstop("Another one.", ["Here's one, and it's dark. Want something darker, or was that enough?"])
+    assert not a.checkin_backstop("How was your day?", ["Here's one. Too much?"])  # not a piece: no backstop

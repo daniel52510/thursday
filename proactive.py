@@ -291,13 +291,98 @@ async def followup_rule(now: datetime) -> None:
             logger.warning("proactive: follow-up not asked (%s)", type(exc).__name__)
 
 
+# She starts a conversation (Samantha slice 3): something she made for him, the thing her journal wanted to tell him,
+# or something she read and can't stop thinking about. Once a day at most, daytime, only when he's home, awake and
+# hasn't talked with her for a while, and only out loud: a thought of hers isn't worth buzzing his phone. Her line is
+# logged as the start of a conversation, so his answer has it as context.
+SHARE_HOURS = (11, 21)
+SHARE_QUIET_H = 2        # he hasn't talked with her for this long
+SHARE_MAX_DISCRETION = 95
+SHARE_TASK = ("You're starting a conversation with him on your own, because you want to share this:\n{what}\n"
+              "Say it the way you'd bring it up walking into the room: one or two short spoken sentences, warm and "
+              "natural, in your voice. Don't greet him formally, don't apologize for interrupting. Return ONLY the "
+              "words you'd say.")
+
+
+def _share_seen(key: str) -> bool:
+    with _db() as conn:
+        return bool(conn.execute("SELECT 1 FROM proactive_seen WHERE key = ?", (key,)).fetchone())
+
+
+def share_pick() -> dict | None:
+    """What she'd share right now: {"kind", "what", "mark"}; None when there's nothing new."""
+    import mind
+    if m := mind.unshared_made():
+        return {"kind": "made", "what": f"Last night you made him a {m['kind']} called \"{m['title']}\" (offer to read "
+                f"it; ask if he wants to hear it):\n{m['content']}",
+                "mark": lambda: mind.mark_made_offered(m["day"], m["title"])}
+    j = next(iter(mind._load_list(mind.JOURNAL_PATH)), None)
+    if j and j.get("tell_him") and not j.get("told"):
+        return {"kind": "journal", "what": j["tell_him"], "mark": lambda: mind.mark_journal_told(j["day"])}
+    t = next((t for t in mind.load_thoughts() if not t.get("shared")), None)
+    if t:
+        return {"kind": "thought", "what": f"Something you read and can't stop thinking about ({t['topic']}): "
+                f"{t['thought']}", "mark": lambda: mind.mark_thought_shared(t["topic"])}
+    return None
+
+
+def share_line(pick: dict) -> str:
+    """Her opener for it, in her voice (agent_stream._system_prompt: her self, persona and rules)."""
+    from accounts import OWNER, shared
+    from agent_loop import MODEL, OLLAMA_KEEP_ALIVE, OLLAMA_OPTIONS, _post_ollama
+    from agent_stream import _system_prompt, strip_think
+    raw = _post_ollama({"model": MODEL, "system": _system_prompt(shared().get_user(OWNER)),
+                        "prompt": SHARE_TASK.format(what=pick["what"]), "stream": False, "think": False,
+                        "options": OLLAMA_OPTIONS, "keep_alive": OLLAMA_KEEP_ALIVE})
+    return strip_think(raw).strip().strip('"')[:400]
+
+
+async def share_rule(now: datetime) -> None:
+    import mind
+    import presence
+    import voice_ws
+    from accounts import OWNER
+    from agent_stream import initalize_db
+    if not SHARE_HOURS[0] <= now.hour < SHARE_HOURS[1] or presence.phone() != "home" or presence.asleep(now):
+        return
+    if mind.voice_style(OWNER).get("voice") != "tara" or _share_seen(f"share:{now.date().isoformat()}"):
+        return
+    db = initalize_db()
+    if mind.settings(db, OWNER)["discretion"] >= SHARE_MAX_DISCRETION:
+        return
+    last = db.last_message_at()
+    if last and last > (datetime.now(timezone.utc) - timedelta(hours=SHARE_QUIET_H)).isoformat():
+        return
+    idle = [s for s in voice_ws.SATELLITES if s.state == "idle"]
+    if not idle or not (pick := await asyncio.to_thread(share_pick)):
+        return
+    line = await asyncio.to_thread(share_line, pick)
+    if not line:
+        return
+    style = mind.voice_style(OWNER)
+    async with httpx.AsyncClient() as http:
+        audio = await voice_ws.synthesize_ahead(http, line, style)
+    if not audio:
+        return
+    cid = db.create_conversation(line[:60], OWNER)["id"]
+    db.log_message(role="assistant", content=line, conversation_id=cid)  # his answer has what she said as context
+    for sat in idle:
+        if await sat.announce(audio=audio, conversation_id=cid, cue="announce"):
+            _first_time(f"share:{now.date().isoformat()}")
+            await asyncio.to_thread(pick["mark"])
+            logger.info("proactive: she shared a %s: %r", pick["kind"], line[:80])
+            return
+    db.delete_conversation(cid, OWNER)  # nobody heard it
+
+
 async def run() -> None:
     """Every couple of minutes, each rule looks once. A rule's failure never stops the others."""
     from accounts import OWNER  # noqa: F401  (owner-only: everything here is his)
     await asyncio.sleep(30)
     while True:
         now = datetime.now(_zone())
-        for rule in (_release_held, welcome_rule, followup_rule, calendar_rule, workout_rule, health_rule, evening_rule):
+        for rule in (_release_held, welcome_rule, followup_rule, calendar_rule, workout_rule, health_rule, evening_rule,
+                     share_rule):
             try:
                 await (rule() if rule is _release_held else rule(now))
             except asyncio.CancelledError:

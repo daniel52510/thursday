@@ -34,6 +34,7 @@ class Reflection(BaseModel):
     drop: list[str] = Field(default_factory=list, max_length=8)
     entry: str = Field(default="", max_length=1000)
     followups: list[str] = Field(default_factory=list, max_length=3)
+    self: list[str] = Field(default_factory=list, max_length=3)  # tastes she settled on (mind.add_to_self)
 
 
 class MemoryNote(BaseModel):

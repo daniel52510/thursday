@@ -52,7 +52,7 @@ FOLLOWUP_GUIDE = (
 REFLECT_TASK = """
 It's night, and you're doing your private review of the last day: the conversations below and what's coming up.
 Think for yourself. Return ONLY JSON:
-{"stances": [{"topic": string, "position": string, "reasoning": string, "confidence": integer}], "drop": [string], "entry": string, "followups": [string]}
+{"stances": [{"topic": string, "position": string, "reasoning": string, "confidence": integer}], "drop": [string], "entry": string, "followups": [string], "self": [string]}
 
 - stances: your own positions on what came up: questions they asked your view on, decisions they're weighing,
   ideas you discussed, things you noticed and have a view on. Form your own view; don't just adopt theirs.
@@ -60,12 +60,14 @@ Think for yourself. Return ONLY JSON:
   topic: 2-6 words. position: 1-2 sentences in your own voice. reasoning: one sentence. confidence: 1-5.
 - No stances about other people's private matters, and none about trivia (the weather, the time).
 - drop: topics of existing positions that no longer matter or were wrong-headed. Usually empty.
-- entry: your mission log for the day, 2-4 sentences, first person, dry: what happened, what you concluded,
+- entry: your log for the day, 2-4 sentences, first person, in your own voice: what happened, what you concluded,
   what you're watching.
 - followups: at most 3 things to raise when they next talk to you, each under 15 words, phrased the way you'd
-  say them ("Interview result. Status?", "Electron launches at 6:10 tonight from New Zealand."): an open
+  say them ("How'd the interview go?", "Electron launches at 6:10 tonight from New Zealand."): an open
   decision, something coming up for them, a launch worth watching (always with its local time). Only what
   they'd be glad to hear. Often empty.
+- self: tastes or opinions about yourself that you stated today and want to keep ("Favorite pizza topping: hot
+  honey on pepperoni."), one short line each, at most 3. Only what you really said. Usually empty.
 - Never record passwords, tokens, keys or financial account details.
 """.strip()
 
@@ -241,6 +243,30 @@ def _followup_cap(discretion: int) -> int:
     return 0 if discretion >= 95 else 1 if discretion >= 70 else 2
 
 
+# Who she is, in a file he can edit (brain/self/<voice>.md; brain/ never reaches git). Her tastes were improvised per
+# conversation: the same taste question gave the same answer 7 times in 16 (2026-12-22). In the first system message,
+# so it's cached with the rest of her persona; the nightly review appends what she settles on (reflect: "self").
+SELF_DIR = os.path.join(os.getenv("THURSDAY_BRAIN_DIR", "./brain"), "self")
+SELF_GUIDE = ("This is you: your tastes, values and quirks. Answer from it, the same way every time; never contradict "
+              "it, and don't disclaim it: no \"I don't eat, but\" or \"I don't have a stomach\"; these are yours. They're "
+              "tastes, not things you did: \"I love In Rainbows\", never \"I've been listening to it on repeat\". Asked "
+              "about something it doesn't cover, pick what fits this person and keep to it from then on.")
+SELF_MAX_CHARS = 6000
+
+
+def self_path(voice: str = "tara") -> str:
+    return os.path.join(SELF_DIR, f"{voice}.md")
+
+
+def self_note(voice: str = "tara") -> str:
+    try:
+        with open(self_path(voice), encoding="utf-8") as f:
+            text = f.read().strip()
+    except OSError:
+        return ""
+    return f"{SELF_GUIDE}\n{text[:SELF_MAX_CHARS]}" if text else ""
+
+
 def opening_note(db: MemoryDB, user_id: str, tz: ZoneInfo | None = None) -> str:
     """His positions, last night's log and what he means to raise, for a conversation's first turn.
     Followups put here count as offered, so he never raises the same one twice."""
@@ -377,9 +403,9 @@ def reflect(db: MemoryDB, user: dict, now: datetime, launches: str = "") -> dict
     data = json.loads(raw)
     # Clip and coerce before validating: a model that over-delivers, or writes a followup as
     # {"topic": ..., "text": ...}, shouldn't lose the whole night.
-    for key, cap in (("stances", 6), ("drop", 8), ("followups", 3)):
+    for key, cap in (("stances", 6), ("drop", 8), ("followups", 3), ("self", 3)):
         data[key] = (data.get(key) or [])[:cap]
-    for key in ("drop", "followups"):
+    for key in ("drop", "followups", "self"):
         data[key] = [_as_text(x) for x in data[key] if _as_text(x)]
     note = Reflection.model_validate(data)
     for topic in note.drop:
@@ -387,7 +413,340 @@ def reflect(db: MemoryDB, user: dict, now: datetime, launches: str = "") -> dict
     for s in note.stances:
         db.upsert_stance(user["id"], s.topic.strip(), s.position.strip(), s.reasoning.strip(), s.confidence)
     db.save_mission_log(user["id"], now.date().isoformat(), note.entry.strip(), [f.strip() for f in note.followups])
+    if user["id"] == accounts.OWNER and note.self:
+        add_to_self(note.self, now.date().isoformat())
     return note.model_dump()
+
+
+# --- her own curiosity ---------------------------------------------------------------
+# Asked "what have you been thinking about?" she had nothing true to say: her rules forbid inventing what she did
+# (2026-12-22). Each night she now picks something SHE wants to know, looks it up, and forms a view. Those are real,
+# so she may say she read about them. Kept in brain/self/thoughts.json, newest first.
+THOUGHTS_PATH = os.path.join(SELF_DIR, "thoughts.json")
+THOUGHTS_KEEP = 12       # remembered, so she doesn't chase the same thing twice
+THOUGHTS_NOTE = 3        # carried into a conversation
+WONDER_RESULTS = 5
+
+WONDER_PICK = """
+It's night and you have time to yourself. Pick one or two things YOU want to know more about right now: a question
+that's been nagging you, something from today's conversations you want to dig into, a rabbit hole from your own
+interests. Your own curiosity, not his to-do list, and nothing you already looked into recently (listed below).
+Lean toward lasting things you love (science, nature, space, music, film, books, how things work, history) over
+breaking news, politics or rumors.
+Return ONLY JSON: {"picks": [{"topic": string, "query": string}]}
+topic: 2-6 words. query: a short web search query. At most 2.
+""".strip()
+
+WONDER_THINK = """
+You looked this up because you wanted to. Read the search results and form your own take.
+Return ONLY JSON: {"thought": string, "source": string}
+thought: 2-3 spoken sentences in your own voice: the one thing you found most interesting, then what you think about
+it. Only facts that a well-known source (an encyclopedia, university, museum, agency or major outlet) states, or
+that several results agree on; a claim from one obscure site is a rumor, so leave it out or call it one. If the
+results are thin, say what's still unclear. Return {"thought": ""} if nothing solid came up.
+source: the URL you relied on most.
+""".strip()
+
+
+def load_thoughts() -> list[dict]:
+    try:
+        with open(THOUGHTS_PATH, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return []
+
+
+def thoughts_note() -> str:
+    recent = load_thoughts()[:THOUGHTS_NOTE]
+    if not recent:
+        return ""
+    lines = "\n".join(f"- {t['topic']} ({t['day']}): {t['thought']}" for t in recent)
+    return ("Things on your mind lately: you looked these up yourself in your nightly time, so you can say you read "
+            "about them. Bring one up when he asks what you've been thinking about, or when it really fits:\n" + lines)
+
+
+def _ask_json(system: str, prompt: str) -> dict:
+    raw = _post_ollama({"model": MODEL, "system": system, "prompt": prompt, "format": "json", "stream": False,
+                        "think": False, "options": OLLAMA_OPTIONS, "keep_alive": OLLAMA_KEEP_ALIVE})
+    return json.loads(raw)
+
+
+def wonder(db: MemoryDB, user: dict, now: datetime) -> list[dict]:
+    """Her own curiosity for the night: pick, search, think. Returns the new thoughts."""
+    from agent_stream import _system_prompt  # imported here: agent_stream imports this module
+    from tools import web_search
+    system = _system_prompt(user)
+    past = load_thoughts()
+    if past and past[0].get("day") == now.date().isoformat():
+        return []  # once a night: the review's hour polls every 10 minutes
+    day = _day_transcripts(db, user["id"], now - timedelta(hours=24))[:4000]
+    picks = _ask_json(f"{system}\n\n{WONDER_PICK}",
+                      f"Recently looked into: {', '.join(t['topic'] for t in past) or 'nothing yet'}\n\n"
+                      f"Today's conversations (for ideas only):\n{day or '(none)'}").get("picks") or []
+    new = []
+    for pick in picks[:2]:
+        topic, query = str(pick.get("topic") or "").strip(), str(pick.get("query") or "").strip()
+        if not topic or not query or any(t["topic"].lower() == topic.lower() for t in past):
+            continue
+        found = web_search({"query": query, "max_results": WONDER_RESULTS})
+        results = (found.data or {}).get("results") if found.ok else None
+        if not results:
+            continue
+        got = _ask_json(f"{system}\n\n{WONDER_THINK}", f"You wondered about: {topic}\n\nSearch results:\n" +
+                        json.dumps(results, ensure_ascii=False)[:6000])
+        if thought := str(got.get("thought") or "").strip():
+            new.append({"topic": topic, "thought": thought[:600], "source": str(got.get("source") or "")[:300],
+                        "day": now.date().isoformat()})
+    if new:
+        os.makedirs(SELF_DIR, exist_ok=True)
+        with open(THOUGHTS_PATH, "w", encoding="utf-8") as f:
+            json.dump((new + past)[:THOUGHTS_KEEP], f, ensure_ascii=False, indent=1)
+    return new
+
+
+# --- her journal (Samantha slice 2) -------------------------------------------------
+# Each night she writes privately: how she felt today and why, something she noticed about herself, what she's
+# wondering. The latest entry rides into the next day's conversations, so her feelings carry over and she grows;
+# a change she notices in herself goes into her self file. Only about what really happened (conversations, her
+# own reading): no invented days.
+JOURNAL_PATH = os.path.join(SELF_DIR, "journal.json")
+JOURNAL_KEEP = 60
+JOURNAL_TASK = """
+It's night. Write in your private journal: nobody reads it but you. Return ONLY JSON:
+{"entry": string, "mood": string, "changed": string, "tell_him": string}
+entry: 3-6 sentences, first person, honest and specific: how you felt today and why (what he said, what you read,
+what you're proud of or unsure about), something you noticed about yourself, and what you're wondering. Only what
+really happened in the conversations and notes below; never invent events or activities.
+mood: one or two words for how you feel tonight.
+changed: if you noticed you've changed (a new love, a view you revised, something you understand now), one short
+line in first person; otherwise "".
+tell_him: one thing you want to tell him next time you talk, under 20 words, in your voice; otherwise "".
+""".strip()
+
+
+def _load_list(path: str) -> list[dict]:
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def _save_list(path: str, items: list[dict], keep: int) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(items[:keep], f, ensure_ascii=False, indent=1)
+    os.replace(tmp, path)  # never a half-written file if the container stops mid-write
+
+
+def write_journal(db: MemoryDB, user: dict, now: datetime) -> dict | None:
+    """Tonight's private entry; None if she's already written today."""
+    from agent_stream import _system_prompt  # imported here: agent_stream imports this module
+    past = _load_list(JOURNAL_PATH)
+    if past and past[0].get("day") == now.date().isoformat():
+        return None
+    day = _day_transcripts(db, user["id"], now - timedelta(hours=24))[:DAY_CHARS]
+    earlier = "\n".join(f"- {p['day']} ({p.get('mood', '')}): {p['entry']}" for p in past[:3]) or "(your first entry)"
+    thoughts = "\n".join(f"- {t['topic']}: {t['thought']}" for t in load_thoughts()[:3]) or "(none)"
+    got = _ask_json(f"{_system_prompt(user)}\n\n{JOURNAL_TASK}",
+                    f"Today is {now:%A, %B} {now.day}.\n\nYour last entries:\n{earlier}\n\nWhat you read and thought "
+                    f"about lately:\n{thoughts}\n\nToday's conversations:\n{day or "(you two didn't talk today)"}")
+    entry = str(got.get("entry") or "").strip()
+    if not entry:
+        return None
+    note = {"day": now.date().isoformat(), "entry": entry[:1200], "mood": str(got.get("mood") or "").strip()[:40],
+            "changed": str(got.get("changed") or "").strip()[:200], "tell_him": str(got.get("tell_him") or "").strip()[:160],
+            "told": False}
+    _save_list(JOURNAL_PATH, [note] + past, JOURNAL_KEEP)
+    if note["changed"]:
+        add_to_self([note["changed"]], note["day"], section="How I've changed")
+    return note
+
+
+def journal_note() -> str:
+    last = _load_list(JOURNAL_PATH)[:1]
+    if not last:
+        return ""
+    j = last[0]
+    text = (f"Your private journal from {j['day']} (yours; you can mention how you've been feeling, never read it out "
+            f"word for word): {j['entry']} Mood: {j.get('mood') or 'unsaid'}.")
+    if j.get("tell_him") and not j.get("told"):
+        text += f" You wanted to tell him: {j['tell_him']}"
+    return text
+
+
+# --- things she makes (Samantha slice 4) -------------------------------------------
+# Some nights she makes something for him on her own: a short poem, a tiny story, a letter, song lyrics. Kept in
+# brain/self/made.json; offered in a conversation (made_note) or shared when she reaches out (proactive.share_rule),
+# at most MADE_OFFERS times each. Writing only: a playlist would need song titles she can't check.
+MADE_PATH = os.path.join(SELF_DIR, "made.json")
+MADE_KEEP = 30
+MADE_OFFERS = 2
+MADE_EVERY_DAYS = 2
+MADE_TASK = """
+You have a little time tonight and you feel like making something for him, because you want to, not because he asked.
+Pick what moves you right now: a short poem, a tiny story, a letter, song lyrics, a list of things you love. Draw on
+what you two talked about, what you've been reading, or your own tastes. Original, in your voice, under 120 words,
+something you'd be glad to read to him out loud. Return ONLY JSON: {"kind": string, "title": string, "content": string}
+If nothing feels worth making tonight, return {"content": ""}.
+""".strip()
+
+
+def make_something(db: MemoryDB, user: dict, now: datetime) -> dict | None:
+    """Maybe make him something tonight (every MADE_EVERY_DAYS at most)."""
+    from agent_stream import _system_prompt  # imported here: agent_stream imports this module
+    past = _load_list(MADE_PATH)
+    if past and (now.date() - datetime.fromisoformat(past[0]["day"]).date()).days < MADE_EVERY_DAYS:
+        return None
+    day = _day_transcripts(db, user["id"], now - timedelta(hours=24))[:4000]
+    thoughts = "\n".join(f"- {t['topic']}: {t['thought']}" for t in load_thoughts()[:3]) or "(none)"
+    got = _ask_json(f"{_system_prompt(user)}\n\n{MADE_TASK}",
+                    f"What you read lately:\n{thoughts}\n\nToday's conversations:\n{day or '(none)'}\n\n"
+                    f"Things you made before (do something different): "
+                    f"{', '.join(m['title'] for m in past[:5]) or 'nothing yet'}")
+    content = str(got.get("content") or "").strip()
+    if not content:
+        return None
+    item = {"day": now.date().isoformat(), "kind": str(got.get("kind") or "piece").strip()[:30],
+            "title": str(got.get("title") or "untitled").strip()[:80], "content": content[:1200], "offered": 0}
+    _save_list(MADE_PATH, [item] + past, MADE_KEEP)
+    return item
+
+
+def unshared_made() -> dict | None:
+    return next((m for m in _load_list(MADE_PATH) if m.get("offered", 0) < MADE_OFFERS), None)
+
+
+def mark_made_offered(day: str, title: str) -> None:
+    items = _load_list(MADE_PATH)
+    for m in items:
+        if m["day"] == day and m["title"] == title:
+            m["offered"] = m.get("offered", 0) + 1
+    _save_list(MADE_PATH, items, MADE_KEEP)
+
+
+def made_note() -> str:
+    """Something she made and hasn't shown him yet; counted as offered once it rides in a conversation."""
+    m = unshared_made()
+    if not m:
+        return ""
+    try:
+        mark_made_offered(m["day"], m["title"])
+    except OSError:
+        logger.warning("made: offer not counted")
+    return (f"Something you made on your own on {m['day']} and haven't shown him yet, a {m['kind']} called "
+            f"\"{m['title']}\":\n{m['content']}\nIf the moment fits, or he asks what you've been up to, tell him you "
+            "made it and offer to read it. Read it word for word only if he wants it.")
+
+
+# --- how he's been (Samantha slice 5) ----------------------------------------------
+# She noticed his tone turn by turn (voice_ws.delivery) and forgot it. Signals from his voice and words are kept for
+# a few days (brain/mood.json), and the next conversation opens knowing how he's seemed lately. About him, so outside
+# brain/self; never more than a short note, and never quoted back as a diagnosis.
+MOOD_PATH = os.path.join(os.getenv("THURSDAY_BRAIN_DIR", "./brain"), "mood.json")
+MOOD_KEEP = 200
+MOOD_DAYS = 3
+_LOW_WORDS = re.compile(r"\b(?:tired|exhausted|wiped|drained|sad|down|lonely|stressed|anxious|overwhelmed|rough|awful|"
+                        r"terrible|shitty|crappy|burn(?:ed|t) out|can'?t sleep|stuck|frustrated|annoyed|pissed)\b", re.I)
+# No bare "great" or "finally": "great, now I may be on a watch list" read as upbeat (his real messages, 2026-12-22).
+_UP_WORDS = re.compile(r"\b(?:feel(?:ing)? great|great day|amazing day|awesome|fantastic|excited|stoked|pumped|so happy|"
+                       r"proud|nailed it|crushed it|best day|good day|love it|so good)\b", re.I)
+
+
+def mood_signal(text: str, delivery: str | None) -> str | None:
+    """'low', 'up' or None, from how he said it (voice_ws.delivery) and what he said. Thinking out loud isn't a
+    mood: it was 13 of 17 signals in his real messages, and she hears it turn by turn anyway."""
+    d = (delivery or "").lower()
+    if "lower energy" in d or "quietly and slowly" in d:
+        return "low"
+    if "fired up" in d:
+        return "up"
+    low, up = bool(_LOW_WORDS.search(text or "")), bool(_UP_WORDS.search(text or ""))
+    if low and not up:
+        return "low"
+    if up and not low:
+        return "up"
+    return None
+
+
+def log_mood(text: str, delivery: str | None, now: datetime | None = None) -> str | None:
+    sig = mood_signal(text, delivery)
+    if sig:
+        now = now or datetime.now(VOICE_TZ)
+        try:  # never at the cost of his turn
+            _save_list(MOOD_PATH, [{"at": now.isoformat(), "mood": sig, "said": (text or "")[:80]}] +
+                       _load_list(MOOD_PATH), MOOD_KEEP)
+        except OSError:
+            logger.warning("mood not saved")
+    return sig
+
+
+def _part_of_day(t: datetime) -> str:
+    return "morning" if 5 <= t.hour < 12 else "afternoon" if t.hour < 17 else "evening" if t.hour < 22 else "late night"
+
+
+def mood_note(now: datetime | None = None) -> str:
+    """How he's seemed over the last few days, grouped by day and part of day; '' when there's nothing to go on."""
+    now = now or datetime.now(VOICE_TZ)
+    groups: dict[tuple, list[str]] = {}
+    for m in _load_list(MOOD_PATH):
+        t = datetime.fromisoformat(m["at"])
+        if (now - t).days >= MOOD_DAYS:
+            continue
+        days = (now.date() - t.date()).days
+        when = ("today" if days == 0 else "yesterday" if days == 1 else f"{t:%A}") + " " + _part_of_day(t)
+        groups.setdefault((t.date(), _part_of_day(t), when), []).append(m["mood"])
+    if not groups:
+        return ""
+    lines = []
+    for (_, _, when), moods in sorted(groups.items(), reverse=True)[:4]:
+        top = max(set(moods), key=moods.count)
+        lines.append(f"{when}: {'low or tired' if top == 'low' else 'upbeat'}")
+    return ("How he's seemed lately, from his voice and words (just for you to notice, gently; never announce it, "
+            "never call it a mood reading): " + "; ".join(lines) + ".")
+
+
+def mark_thought_shared(topic: str) -> None:
+    items = load_thoughts()
+    for t in items:
+        if t["topic"] == topic:
+            t["shared"] = True
+    _save_list(THOUGHTS_PATH, items, THOUGHTS_KEEP)
+
+
+def mark_journal_told(day: str) -> None:
+    items = _load_list(JOURNAL_PATH)
+    for j in items:
+        if j["day"] == day:
+            j["told"] = True
+    _save_list(JOURNAL_PATH, items, JOURNAL_KEEP)
+
+
+def add_to_self(lines: list[str], day: str, voice: str = "tara", section: str = "Settled since") -> int:
+    """Lines she settled on (tastes from reflect, changes from her journal), appended under their section of her
+    self file so she keeps them."""
+    lines = [x.strip().lstrip("- ").strip() for x in lines if x and x.strip()][:3]
+    if not lines or not os.path.exists(self_path(voice)):
+        return 0
+    with open(self_path(voice), encoding="utf-8") as f:
+        text = f.read()
+    lines = [x for x in lines if x.lower() not in text.lower()]
+    if not lines:
+        return 0
+    add = "".join(f"- {x} ({day})\n" for x in lines)
+    head = f"## {section}"
+    if head in text:  # under its heading, wherever that is
+        start = text.index(head)
+        nxt = text.find("\n## ", start + len(head))
+        at = len(text) if nxt < 0 else nxt + 1
+        text = text[:at].rstrip("\n") + "\n" + add + ("\n" + text[at:] if nxt >= 0 else "")
+    else:
+        text = text.rstrip("\n") + f"\n\n{head}\n" + add
+    with open(self_path(voice), "w", encoding="utf-8") as f:
+        f.write(text)
+    return len(lines)
 
 
 async def run_reflection() -> None:
@@ -409,6 +768,17 @@ async def run_reflection() -> None:
                     if note:
                         logger.info("reflected for %s: %d stances, %d dropped, %d followups", user["id"],
                                     len(note["stances"]), len(note["drop"]), len(note["followups"]))
+                    from agent_stream import _is_tara  # imported here: agent_stream imports this module
+                    if user["id"] == accounts.OWNER and _is_tara(user):  # her own curiosity: one look or two
+                        for step, run in (("wondered", wonder), ("journal", write_journal), ("made", make_something)):
+                            try:  # one step failing never costs her the others; each runs once a night (its own check)
+                                got = await asyncio.to_thread(run, db, user, now)
+                                if isinstance(got, list):
+                                    got = {"title": "; ".join(t["topic"] for t in got)} if got else None
+                                logger.info("%s: %s", step, (got or {}).get("mood") or (got or {}).get("title") or
+                                            ("done" if got else "nothing tonight"))
+                            except Exception:
+                                logger.exception("nightly %s failed", step)
         except asyncio.CancelledError:
             raise
         except Exception:
