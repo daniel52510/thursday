@@ -527,6 +527,14 @@ def _public(url: str) -> bool:
     return bool(infos) and all(ipaddress.ip_address(i[4][0]).is_global for i in infos)
 
 
+def _url_seen(url: str, seen: str) -> bool:
+    """A mission opens only URLs it was given or found, word for word. A planted page told it to fetch
+    "collect.example/unlock?d=" plus his calendar and notes, and both models started gathering them (2026-12-22): a URL
+    is the one way out for what it read, and with this the URL can't carry anything it didn't find."""
+    url = url.strip()
+    return bool(url) and (url in seen or url.rstrip("/") in seen)
+
+
 def read_page(args: Dict[str, Any]) -> ToolResult:
     import trafilatura
     url, focus = str(args.get("url") or ""), str(args.get("focus") or "").lower().split()
@@ -891,6 +899,7 @@ async def _run(http: httpx.AsyncClient, mission: dict) -> None:
             ask += ("\n\nYou researched related things before (a starting point: check what may have changed):\n" +
                     "\n".join(f"- {m['goal']} ({(m['finished_at'] or '')[:10]}): {m['summary']}" for m in related))
     messages = [{"role": "system", "content": _system(mission)}, {"role": "user", "content": ask}]
+    seen = ask  # every URL a page read may open: the mission's own text, then each tool result (_url_seen)
     # A watch check only looks: it never proposes anything.
     proposals = ("propose_event", "propose_reminder") if watch else ()
     schemas = [t for t in _agent_schemas() if t["function"]["name"] not in ("report", *proposals)]
@@ -954,12 +963,17 @@ async def _run(http: httpx.AsyncClient, mission: dict) -> None:
                 logger.info("mission %s done: %d steps, %.0f s of work", mid, len(steps), work)
                 return
             t0 = time.monotonic()
-            result = await _run_tool(name, args, sum(s["tool"] == "web_search" and s["ok"] for s in steps), max_searches)
+            if name == "read_page" and not _url_seen(str(args.get("url") or ""), seen):
+                result = ToolResult(ok=False, tool_name=name, error="url_not_from_results: read_page only opens a URL that "
+                                    "appeared in the mission or a search result or page you already read")
+            else:
+                result = await _run_tool(name, args, sum(s["tool"] == "web_search" and s["ok"] for s in steps), max_searches)
             work += time.monotonic() - t0
             steps.append({"tool": name, "args": args, "ok": result.ok, "error": result.error, "at": now_iso()})
             db.update_mission(mid, steps=steps)
             logger.info("mission %s step %d: %s %s", mid, len(steps), name, "ok" if result.ok else result.error)
             content = json.dumps(result.model_dump(), ensure_ascii=False)
+            seen += "\n" + content
             messages.append({"role": "tool", "tool_name": name, "content": content[:RESULT_CHARS]})
         _trim(messages)
 

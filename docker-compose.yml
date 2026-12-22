@@ -103,10 +103,11 @@ services:
     command: ["--worker"]
     restart: unless-stopped
     image: thursday-runner:latest
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
+    # No internet (2026-12-22): it runs a local model next to read-only copies of all his projects. Its one
+    # way out is ollama-gate, and only for /api/chat and /api/ps.
+    networks: [runner-net]
     environment:
-      OLLAMA_URL: http://host.docker.internal:11434
+      OLLAMA_URL: http://ollama-gate:11434
       RUNNER_MODEL: ${RUNNER_MODEL:-gemma4:31b}
       RUNNER_BASE: ${RUNNER_BASE:-container-branch}
     volumes:
@@ -116,6 +117,21 @@ services:
       - ..:/projects:ro  # his GitHub Projects folder: reviews of other projects (read-only copies)
     cpus: 2
     mem_limit: 2g
+    security_opt:
+      - no-new-privileges:true
+  # The runner's only route out (runner/ollama_gate.py): on runner-net and the default network, forwarding two
+  # Ollama calls to the Mac. Stock image, the script mounted read-only.
+  ollama-gate:
+    image: python:3.12-slim
+    command: ["python", "/gate.py"]
+    restart: unless-stopped
+    volumes:
+      - ./runner/ollama_gate.py:/gate.py:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks: [default, runner-net]
+    read_only: true
+    mem_limit: 64m
     security_opt:
       - no-new-privileges:true
   # Deploys a merged self-improvement change when he taps Deploy (deploy/deployer.sh): tests, rebuild,
@@ -153,6 +169,10 @@ services:
     dns:
       - 1.1.1.1
       - 8.8.8.8
+
+networks:
+  runner-net:
+    internal: true  # no route to the internet, the Mac or the LAN
 
 volumes:
   ntfy-cache:

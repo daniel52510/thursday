@@ -6,8 +6,9 @@
   <key>ProgramArguments</key>
   <array><string>__HOME__/thursday-voice/run_orpheus_server.sh</string></array>
   <key>WorkingDirectory</key><string>__HOME__/thursday-voice</string>
+  <!-- Offline (2026-12-22): models load from the local cache, never a call to Hugging Face. -->
   <key>EnvironmentVariables</key>
-  <dict><key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string><key>ORPHEUS_PORT</key><string>9001</string><key>ORPHEUS_VOICE</key><string>leo</string><key>ORPHEUS_PITCH_CENTS</key><string>-100</string><key>ORPHEUS_PITCH_WINDOW</key><string>30 8 6</string></dict>
+  <dict><key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string><key>HF_HUB_OFFLINE</key><string>1</string><key>TRANSFORMERS_OFFLINE</key><string>1</string><key>ORPHEUS_PORT</key><string>9001</string><key>ORPHEUS_VOICE</key><string>leo</string><key>ORPHEUS_PITCH_CENTS</key><string>-100</string><key>ORPHEUS_PITCH_WINDOW</key><string>30 8 6</string></dict>
   <!-- Start at login and restart if it exits; wait 10 s between attempts. -->
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
