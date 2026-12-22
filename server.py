@@ -41,7 +41,7 @@ import vault
 from memory import now_iso as memory_now
 from accounts import FAMILY, FAMILY_ROLES, OWNER, LoginThrottle, public
 from agent_loop import MODEL, URL as OLLAMA_URL, initalize_db, preload_model
-from agent_stream import stream_prompt, strip_voice_tags
+from agent_stream import stream_prompt, strip_voice_tags, warm_cache
 import alarms
 from alarms import run_scheduler as run_alarm_scheduler
 from episodic import run_memory_writer
@@ -64,6 +64,9 @@ async def lifespan(app: FastAPI):
         logger.warning("moved ICLOUD_USERNAME / ICLOUD_APP_PASSWORD into the vault; you can remove them from .env")
     # Load the LLM in the background so the first voice turn doesn't pay for it.
     threading.Thread(target=preload_model, daemon=True).start()
+    # And prefill his voice prompt: after a rebuild the cache is empty, and the session's own warm-up (15 s for 15k
+    # tokens) ran while he asked his first question, which waited behind it (17.6 s to her voice, 2026-12-22).
+    warming = asyncio.create_task(warm_cache(owner)) if (owner := accounts.shared().get_user(OWNER)) else None
     # Same for iCloud calendar discovery, so the first schedule question is one round trip.
     threading.Thread(target=calendar_tool.warm_up, daemon=True).start()
     scheduler = asyncio.create_task(run_alarm_scheduler())

@@ -74,10 +74,22 @@ _SEARCH_FILLER = {
 }
 
 
+# How she or he is, asked "right now": "I am interested in you right now. How do you feel?" was held for a search,
+# retried with a nudge and answered after a pointless web_search (~2 s, 2026-12-22). Only when the freshness is just
+# about time: "What do you think of the latest iPhone?" still searches.
+_PERSONAL = re.compile(
+    r"\b(how\s+(do|are)\s+you\s+(feel|feeling|doing)|how\s+are\s+you|how\s+you\s+feel|what('re|\s+are)\s+you\s+"
+    r"(up\s+to|doing|thinking)|how('s|\s+is)\s+(it\s+going|your\s+day)|(do\s+)?you\s+(feel|like|love|miss)\s+(me|it|that)|"
+    r"i('m|\s+am)\s+(so\s+|really\s+|just\s+)?(interested|tired|bored|happy|sad|stressed|excited|feeling))\b", re.I)
+_TIME_ONLY = re.compile(r"\b(right\s+now|today|tonight|still|anymore|these\s+days|nowadays|currently|recently)\b", re.I)
+
+
 def _needs_search(text: str) -> bool:
     if _EXPLICIT_SEARCH.search(text):
         return True
     if _OWN_TOOL.search(text):
+        return False
+    if _PERSONAL.search(text) and not _FRESHNESS.search(_TIME_ONLY.sub(" ", text)) and not _OFFICE_HOLDER.search(text):
         return False
     return bool(_FRESHNESS.search(text) or _OFFICE_HOLDER.search(text))
 

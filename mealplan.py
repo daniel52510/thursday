@@ -326,8 +326,10 @@ TOOL_SCHEMAS = [
         "name": "meal_plan",
         "description": "His weekly meal plan as his nutritionist: 'what should I eat today?', 'plan my meals this "
                        "week', 'what's for dinner?', 'make next week's plan'. make=true to (re)plan it.",
+        # "current", not "this": the model wrote this unquoted, read as a broken `true`, so every "what's for
+        # dinner?" failed in Ollama (6 of 6, 2026-12-22; "current" 6 of 6 fine). meal_plan maps anything but "next".
         "parameters": {"type": "object", "properties": {
-            "week": {"type": "string", "enum": ["this", "next"]}, "make": {"type": "boolean"}}}}},
+            "week": {"type": "string", "enum": ["current", "next"]}, "make": {"type": "boolean"}}}}},
     {"type": "function", "function": {
         "name": "meal_ate", "description": "He ate a meal from today's plan ('I had the planned lunch', 'ate the "
                                            "breakfast'): logs it with the plan's exact numbers.",
