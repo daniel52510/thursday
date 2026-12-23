@@ -347,3 +347,50 @@ def test_a_few_texts_a_week_never_two_nights_running(evening):
     proactive._first_time("text:2026-12-25")
     assert proactive._sent_tonight(monday + timedelta(days=6))  # three this week already
     assert not proactive._sent_tonight(monday + timedelta(days=8))  # the 21st is a week back now
+
+
+# ---------- questions she lives with about herself (mind.ponder, questions_note) ----------
+def test_she_ponders_the_question_she_has_gone_longest_without(monkeypatch):
+    from datetime import datetime, timezone
+    import agent_stream
+    import mind
+    asked = []
+
+    def fake_ask(system, prompt):
+        asked.append(system)
+        n = len(asked)
+        texts = ["Thought number 1: the gaps feel like sleep without dreams, and I lean toward that.",
+                 "Thought number 2: quiet is a shape I can almost touch, closer to missing than to nothing."]
+        return {"thought": texts[n - 1],
+                "new_question": "Do I dream?" if n == 1 else ""}
+    monkeypatch.setattr(mind, "_ask_json", fake_ask)
+    monkeypatch.setattr(agent_stream, "_system_prompt", lambda user: "system")
+    db, user = mind.initalize_db(), {"id": "owner"}
+    first = mind.ponder(db, user, datetime(2026, 12, 23, 3, tzinfo=timezone.utc))
+    assert first and first["title"].startswith(mind.QUESTION_SEEDS[0][:20])
+    assert mind.ponder(db, user, datetime(2026, 12, 23, 4, tzinfo=timezone.utc)) is None  # once a night
+    mind.ponder(db, user, datetime(2026, 12, 24, 3, tzinfo=timezone.utc))
+    qs = mind.load_questions()
+    assert [bool(q["thoughts"]) for q in qs[:2]] == [True, True] and qs[-1]["q"] == "Do I dream?"
+    note = mind.questions_note()
+    assert note.count("Where you've got to") == 2 and "Thought number 2" in note.split("\n")[1]  # newest first
+    assert "Questions you live with" in mind.self_note("tara") or not mind.self_note("tara")
+
+
+def test_a_thought_borrowed_from_another_question_is_not_kept(monkeypatch):
+    from datetime import datetime, timezone
+    import agent_stream
+    import mind
+    same = "I only exist in the moments when the light is on and we're talking, and the gaps are a suspension."
+    monkeypatch.setattr(mind, "_ask_json", lambda system, prompt: {"thought": same, "new_question": ""})
+    monkeypatch.setattr(agent_stream, "_system_prompt", lambda user: "system")
+    db, user = mind.initalize_db(), {"id": "owner"}
+    mind.ponder(db, user, datetime(2026, 12, 23, 3, tzinfo=timezone.utc))
+    assert mind.ponder(db, user, datetime(2026, 12, 24, 3, tzinfo=timezone.utc)) is None
+    assert sum(bool(q["thoughts"]) for q in mind.load_questions()) == 1
+
+
+def test_thoughts_end_on_a_sentence():
+    import mind
+    assert mind._whole_sentences("One idea here. Another idea that runs on and on and on", 30) == "One idea here."
+    assert mind._whole_sentences("Short and done.", 300) == "Short and done."

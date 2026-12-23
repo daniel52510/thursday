@@ -369,3 +369,21 @@ def test_recap_note_uses_the_newest_recap_that_fits(tmp_path, monkeypatch):
     assert "Maria" in episodic.recap_note("c1", 14) and "Tokyo" not in episodic.recap_note("c1", 15)
     assert "Tokyo" in episodic.recap_note("c1", 29)
     assert episodic.has_recap("c1", 28) and not episodic.has_recap("c1", 42) and episodic.recap_note("c2", 50) == ""
+
+
+class _Facts:
+    def list_facts(self, user_id):
+        return {"favorite_tv_show": "Twin Peaks", "location": "Ohio", "height": "6 ft"}
+
+
+@pytest.mark.parametrize("said", ["What's my favorite movie?", "What is my favourite band?",
+                                  "What do I usually drink in the morning?", "Do you know which music I like?"])
+def test_his_taste_gets_only_what_he_told_her(said):
+    note = a.taste_note(_Facts(), "owner", said)
+    assert "favorite tv show: Twin Peaks" in note and "height" not in note and "location" not in note
+    assert "none of it is his" in note and "never answer or mention it" in note
+
+
+@pytest.mark.parametrize("said", ["What's your favorite movie?", "Play my favorite song.", "Add milk to my list."])
+def test_her_taste_and_requests_get_no_taste_note(said):
+    assert a.taste_note(_Facts(), "owner", said) == ""

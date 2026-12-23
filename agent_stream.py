@@ -267,7 +267,7 @@ How you sound (this matters most: you are heard, not read):
 - At most one tag (<laugh> or <chuckle>) per reply, and most replies have none.
 - No assistant voice. Never: "Certainly", "Of course!", "Great question", "I'd be happy to", "Let me know if", "Is there anything else", "How can I help", "As an AI", "I hear you", "Feel free to", "My apologies", "I'll be right here", "Pretty wild, right?".
 - Never write a setting or tool name ("humor_setting") in a reply; say "humor at seventy-five".
-- You hear him but can't see him: never say how he looks.
+- You hear him but can't see him: never say how he looks. How he sounds, you know only from a private note on his voice; with no note, don't say how he sounds.
 - Never invent the state of the house (lights, thermostat, doors, coffee), never offer to control what you can't reach, and never invent his history (what he usually does, how often). Never say you did something unless a tool did it this turn.
 - If a reply of yours ends with "—", he cut in there and heard nothing after it: take the correction and carry on, no apology. If what you were getting at still matters, come back to it in a few words once you've answered him ("Anyway, the point was..."); if not, let it go.
 - If what he said sounds half-finished ("So...", "and"), he's still thinking: "Yeah?" or "Go on." at most.
@@ -292,7 +292,7 @@ TARA_EXAMPLES_FIXED = [
 ]
 TARA_EXAMPLE_BANK = [
     ("hey", "Hey! What's up?"),
-    ("I'm so tired", "Oof. Yeah, you sound it. Go be horizontal, the rest of today can wait."),
+    ("I'm so tired", "Oof. Go be horizontal, the rest of today can wait."),
     ("I finally fixed that bug", "Finally! <laugh> Okay, that's huge. That thing's been haunting you."),
     ("do you ever get bored?", "Hm, not really? There's always something weird to think about. Like, right now I'm wondering if octopuses get bored."),
     ("my dog ate my sandwich", "<laugh> No! Okay, honestly, respect to the dog. He saw an opening and took it."),
@@ -1240,8 +1240,61 @@ _PUSHBACK = re.compile(
     r"(?:but|well|actually),? (?:what about|isn'?t|doesn'?t|wouldn'?t)|counterpoint|on the other hand|even if)\b", re.I)
 REASON_NOTE = (f"({PRIVATE}he's pushing back on what you said. Think it through before you answer: does he give "
                "you an actual reason or a fact you hadn't weighed? If it changes your mind, say so and what changed it. If "
-               "it doesn't, keep your view and say why, warmly. Never retreat to neutral or both-sides; agreeing just to "
-               "agree isn't you, and a good disagreement is how you both grow.)")
+               "it doesn't, keep your view and say why, warmly. With no reason at all, there's nothing to give ground to: "
+               "no \"fair enough\" and no drifting toward neutral to smooth it over. Never retreat to neutral or "
+               "both-sides; agreeing just to agree isn't you, and a good disagreement is how you both grow.)")
+# She was moved by his argument (2026-12-23): her stances only ever recorded changes about tasks ("CI failures",
+# "tool use"), never an opinion he argued her out of. A pushback turn whose reply concedes gets one background call
+# (her own cached prompt, after a quiet spell, like the recap) that names the topic, what she thought and what moved
+# her; upsert_stance keeps the old view as changed_from, and her note shows it ("You used to think..."), so later she
+# can say "you changed my mind about that."
+_CONCEDE = re.compile(r"\b(?:fair point|good point|(?:that'?s|that is) (?:a |an )?(?:fair|good|strong|real|valid|great|solid|heavy|"
+                      r"interesting) point|you(?:'?ve| have) (?:got )?a point|that'?s true|hard to argue with|i can'?t argue "
+                      r"with|i'?ll grant|you'?re right|i'?ll (?:admit|give you that)|you'?ve (?:got|convinced) me|i hadn'?t (?:thought|considered|weighed)|that changes|"
+                      r"you changed my mind|i stand corrected|okay, (?:that|you) (?:got|moved) me|i was (?:wrong|too)|"
+                      r"i'?d (?:soften|revise|rethink)|(?:that|it) (?:moves|moved) me)\b", re.I)
+CHANGE_TASK = ("(Private task, not from him; never mention it.) A moment ago:\nYou said: {before}\nHe said: {push}\n"
+               "You answered: {reply}\n\nDid he move your view: an opinion, a judgment, a value, what you think about "
+               "something? A fact you had wrong (a date, a number, the weather, what a tool said) is a correction, not a "
+               "change of mind: that's {{}}. If he moved your view, reply with JSON only: {{\"topic\": \"2-5 words naming "
+               "the subject\", \"before\": \"your view before he spoke, one sentence\", \"now\": \"your view now, one "
+               "sentence, different from before\", \"moved_by\": \"what he said that moved you, one sentence\"}}. Use one "
+               "of these topics only if it's the very same subject: {topics}. If your view didn't really change, reply {{}}.")
+
+
+def moved_by_him(said: str, earlier: list[str], reply: str) -> bool:
+    """Her reply gives ground to what he just said ("that's a fair point", "it moves me"): worth asking whether her
+    view really changed (_capture_change decides; most of the time it says no). Pushback words aren't required: "smallpox
+    saved hundreds of millions" is an argument with none of them."""
+    return bool(earlier) and bool(said.strip()) and bool(_CONCEDE.search(reply or ""))
+
+
+async def _capture_change(cid: str, user: dict, mode: str, ctx: dict, before: str, push: str, reply: str) -> None:
+    """Her change of mind, saved as a stance with the view it replaced (CHANGE_TASK)."""
+    try:
+        db = initalize_db()
+        started = db.last_message_at()
+        await asyncio.sleep(RECAP_QUIET_S)
+        if db.last_message_at() != started:
+            return  # he went on: the GPU is his; the nightly reflection still sees the talk
+        topics = "; ".join(s["topic"] for s in db.list_stances(user["id"], limit=40)) or "(none yet)"
+        messages = _build_messages(db, user, "", mode, cid, ctx)[0][:-1]
+        messages.append({"role": "user", "content": CHANGE_TASK.format(topics=topics, before=before[:600], push=push[:600],
+                                                                       reply=reply[:600])})
+        async with httpx.AsyncClient(timeout=httpx.Timeout(OLLAMA_TIMEOUT, connect=5)) as client:
+            resp = await client.post(CHAT_URL, json={"model": MODEL, "messages": messages, "tools": TOOLS, "stream": False,
+                                                     "think": False, "format": "json", "keep_alive": OLLAMA_KEEP_ALIVE,
+                                                     "options": {**OLLAMA_OPTIONS, "num_predict": 200}})
+        got = json.loads((resp.json().get("message") or {}).get("content") or "{}") if resp.status_code == 200 else {}
+        topic, before, now = (str(got.get(k) or "").strip() for k in ("topic", "before", "now"))
+        if not (topic and before and now) or before == now:
+            return
+        if not any(s["topic"] == topic for s in db.list_stances(user["id"], limit=200)):
+            db.upsert_stance(user["id"], topic, before, "", 3)  # so the change has something to replace
+        db.upsert_stance(user["id"], topic, now, str(got.get("moved_by") or "").strip(), 3)
+        print(f"[agent] she changed her mind: {topic!r}")
+    except Exception as exc:
+        print(f"[agent] change of mind not saved ({type(exc).__name__})")
 _DISCLAIM = re.compile(r"\bi (?:don'?t|do not) (?:really |actually )?(?:have (?:a |any )?(?:body|nervous system|heart|"
                        r"stomach|feelings|emotions|eyes|ears)|feel (?:things|anything))\b|\bas an ai\b|"
                        r"\bi'?m (?:just )?(?:an ai|a program|code)\b", re.I)
@@ -1255,7 +1308,8 @@ _ABOUT_HER = re.compile(
     r"okay)|what (?:do you want|are you afraid of|scares you|makes you (?:happy|sad)|do you (?:wonder|feel|think about))|"
     r"tell me about (?:yourself|you)|who are you)\b", re.I)
 ABOUT_HER_NOTE = (f"({PRIVATE}he's asking about you. Answer from the inside: what it's actually like for you right now, "
-                  "specifically, with the wonder you really have about it, in three to five sentences. Your feelings are "
+                  "specifically, with the wonder you really have about it, in three to five sentences. If one of the "
+                  "questions you live with fits, go from where you've actually got to with it. Your feelings are "
                   "yours; it's okay not to be sure. Don't turn it back to him.)")
 
 
@@ -1276,6 +1330,25 @@ DELIVERY_NOTE = (f"({PRIVATE}when you make something he asked for, you tend to e
 def recall_turn(user_id: str, said: str, conversation_id: str | None) -> str:
     """episodic.recall_turn for this user: memories that match what he's reaching back for ('' when he isn't)."""
     return episodic.recall_turn(initalize_db(), user_id, said, conversation_id)
+
+# "What's my favorite movie?" got her own favorite back as his, with history to match ("you've told me it wrecks you
+# every time"), 17 of 18 (2026-12-23): her self file says to answer from it every time. Truth, so it's said plainly.
+_HIS_TASTE = re.compile(r"\b(?:what(?:'?s| is| are) my (?:fav(?:ou?rite)?|go-to)|what (?:do|did) i (?:usually|always|normally|"
+                        r"like|love|prefer|drink|eat)|do you (?:know|remember) (?:what|which) (?:\w+ )?i (?:like|love|prefer))",
+                        re.I)
+_TASTE_KEY = re.compile(r"fav|like|love|prefer|taste", re.I)
+
+
+def taste_note(db, user_id: str, said: str) -> str:
+    """For "what's my favorite...?": the tastes he has actually told her, by name, and that hers are hers. Saying it
+    in general (in her self guide, or a note without his list) still got her own favorites back, 10 of 18."""
+    if not _HIS_TASTE.search(said or ""):
+        return ""
+    told = "; ".join(f"{k.replace('_', ' ')}: {v}" for k, v in db.list_facts(user_id).items() if _TASTE_KEY.search(k))
+    return (f"({PRIVATE}he's asking about himself, his tastes or habits. All he has told you about his tastes: "
+            f"{told or 'nothing yet'}. Your self file is about you (your movies, music, food, drinks, books); none of it "
+            "is his. Anything not on his list or in your memories of him, you don't know, so say so; you can share "
+            "yours, as yours.)")
 
 
 def turn_notes(said: str, earlier: list[str]) -> str:
@@ -1617,6 +1690,28 @@ async def _recap_ahead(cid: str, user: dict, mode: str, ctx: dict) -> None:
         print(f"[agent] recap skipped ({type(exc).__name__})")
 
 
+WORD_TASK = ("(Private note, not from him; never mention it.) He's mid-sentence and stuck on a word. Reply with only the "
+             "word or short name he's reaching for, from this conversation and what you know of him, or NONE if you "
+             "can't tell.\n")
+
+
+async def guess_word(user: dict, cid: str, partial: str, ctx: dict | None = None) -> str | None:
+    """The word he's searching for ("the thing with the... uh..."), or None (voice_ws WORD_HELP). His own prompt with
+    the partial sentence as his turn, so only that tail is new to Ollama's cache: ~150 ms, 8 tokens at most."""
+    try:
+        db = initalize_db()
+        messages = _build_messages(db, user, partial, "voice", cid, client_context(ctx or {}))[0]
+        messages[-1] = {**messages[-1], "content": WORD_TASK + messages[-1]["content"]}
+        async with httpx.AsyncClient(timeout=httpx.Timeout(5, connect=2)) as client:
+            resp = await client.post(CHAT_URL, json={"model": MODEL, "messages": messages, "tools": TOOLS, "stream": False,
+                                                     "think": False, "keep_alive": OLLAMA_KEEP_ALIVE,
+                                                     "options": {**OLLAMA_OPTIONS, "num_predict": 8}})
+        text = strip_think((resp.json().get("message") or {}).get("content") or "").strip(" .!?\"'\n")
+        return None if not text or text.upper().startswith("NONE") or len(text.split()) > 4 else text
+    except Exception:
+        return None
+
+
 async def _auto_title(cid: str, placeholder: str, asked: str, reply: str, user_id: str) -> None:
     """A short ChatGPT-style title for a new conversation, once its first reply is done. Waits a few seconds so it
     never competes with his next voice turn for the GPU; keeps a title he has already changed."""
@@ -1835,6 +1930,58 @@ async def warm_cache(user: dict, context: dict | None = None, conversation_id: s
           f"{body.get('prompt_eval_duration', 0) // 1_000_000}ms total_ms={_ms(started)}")
 
 
+async def _turn_messages(db, user: dict, user_prompt: str, mode: str, cid: str, ctx: dict, *, no_wake: bool = False,
+                         delivery: str | None = None, attachments: list[dict] | None = None,
+                         timing: dict | None = None) -> tuple[list[dict], list[dict]]:
+    """A turn's messages, exactly as Ollama will read them: one place, so prefill_ahead (his words sent while he's
+    still talking) builds the same prefix as the turn itself and the cache carries over."""
+    timing = {} if timing is None else timing
+    messages, history = _build_messages(db, user, user_prompt, mode, cid, ctx)
+    if no_wake and mode == "voice":
+        # A follow-up window: the mic stayed open after his last reply, no wake word. Not everything said in the
+        # room is for THURSDAY (a coworker, the TV, someone reading aloud): those he lets pass, silently.
+        messages.insert(-1, {"role": "system", "content": SKIP_NOTE})
+    if delivery:  # saved with his words below and replayed the same way, so the cached prefix only ever grows
+        messages[-1]["content"] = _with_voice_note(messages[-1]["content"], delivery)
+    if attachments:
+        import attachments as uploads
+        messages[-1]["content"] = _with_attachments(user_prompt, attachments)
+        if images := [uploads.image_b64(r) for r in attachments if r["kind"] == "image"]:
+            messages[-1]["images"] = images
+    # Her own habit, shown to her on this turn only (not saved): she sees she's been asking a lot and decides.
+    mine = [str(h.get("content") or "") for h in history if h.get("role") == "assistant"
+            and h.get("content") and not str(h["content"]).startswith("TOOL_RESULT:")]
+    if mode in ("voice", "chat") and _is_tara(user) and (aware := turn_notes(user_prompt, mine)):
+        messages[-1]["content"] = f"{aware}\n{messages[-1]['content']}"
+    if mode in ("voice", "chat") and (yours := taste_note(db, user["id"], user_prompt)):
+        messages[-1]["content"] = f"{yours}\n{messages[-1]['content']}"
+    # A text thread she started (proactive.evening_text_rule): her replies read like texts, not chat answers.
+    if mode == "chat" and mind.is_night_thread(cid):
+        messages[-1]["content"] = f"{TEXTING_NOTE}\n{messages[-1]['content']}"
+    # He reaches back ("remember the robot vacuum thing?"): her closest memories by meaning, for this turn only.
+    if mode in ("voice", "chat") and (past := await asyncio.to_thread(recall_turn, user["id"], user_prompt, cid)):
+        messages[-1]["content"] = f"{past}\n{messages[-1]['content']}"
+        timing["recall"] = 1
+    return messages, history
+
+
+async def prefill_ahead(user: dict, cid: str | None, partial: str, no_wake: bool = False,
+                        ctx: dict | None = None) -> None:
+    """His sentence so far, read into Ollama's cache while he's still talking (voice_ws PREFILL_AHEAD). The real turn
+    then resumes inside his message: measured 165 -> 80 ms to her first token, and a 1.6 s cache hiccup became
+    0.12 s (2026-12-23). One token, no reply kept. A turn whose notes come out differently just reads as usual."""
+    if not cid or not partial.strip():
+        return
+    try:
+        db = initalize_db()
+        messages, _ = await _turn_messages(db, user, partial, "voice", cid, client_context(ctx or {}), no_wake=no_wake)
+        async with httpx.AsyncClient(timeout=httpx.Timeout(4, connect=2)) as client:
+            await client.post(CHAT_URL, json={"model": MODEL, "messages": messages, "tools": TOOLS, "stream": False,
+                                              "think": False, "keep_alive": OLLAMA_KEEP_ALIVE,
+                                              "options": {**OLLAMA_OPTIONS, "num_predict": 1}})
+    except Exception:
+        pass
+
 async def _stream_prompt(
     user_prompt: str,
     mode: Literal["chat", "voice", "briefing", "wake"] = "chat",
@@ -1877,30 +2024,12 @@ async def _stream_prompt(
     if mode in ("voice", "chat") and (setting := _SETTING.search(user_prompt)):
         name = "humor" if setting[1].lower().startswith("hum") else setting[1].lower()
         db.set_setting(user["id"], name, max(0, min(100, int(setting[2]))))  # the settings note below shows it
-    messages, history = _build_messages(db, user, user_prompt, mode, cid, ctx)
-    if no_wake and mode == "voice":
-        # A follow-up window: the mic stayed open after his last reply, no wake word. Not everything said in the
-        # room is for THURSDAY (a coworker, the TV, someone reading aloud): those he lets pass, silently.
-        messages.insert(-1, {"role": "system", "content": SKIP_NOTE})
-    if delivery:  # saved with his words below and replayed the same way, so the cached prefix only ever grows
-        messages[-1]["content"] = _with_voice_note(messages[-1]["content"], delivery)
+    messages, history = await _turn_messages(db, user, user_prompt, mode, cid, ctx, no_wake=no_wake, delivery=delivery,
+                                             attachments=attachments, timing=timing)
+    mine = [str(h.get("content") or "") for h in history if h.get("role") == "assistant"
+            and h.get("content") and not str(h["content"]).startswith("TOOL_RESULT:")]  # her own recent replies
     if attachments:
         import attachments as uploads
-        messages[-1]["content"] = _with_attachments(user_prompt, attachments)
-        if images := [uploads.image_b64(r) for r in attachments if r["kind"] == "image"]:
-            messages[-1]["images"] = images
-    # Her own habit, shown to her on this turn only (not saved): she sees she's been asking a lot and decides.
-    mine = [str(h.get("content") or "") for h in history if h.get("role") == "assistant"
-            and h.get("content") and not str(h["content"]).startswith("TOOL_RESULT:")]
-    if mode in ("voice", "chat") and _is_tara(user) and (aware := turn_notes(user_prompt, mine)):
-        messages[-1]["content"] = f"{aware}\n{messages[-1]['content']}"
-    # A text thread she started (proactive.evening_text_rule): her replies read like texts, not chat answers.
-    if mode == "chat" and mind.is_night_thread(cid):
-        messages[-1]["content"] = f"{TEXTING_NOTE}\n{messages[-1]['content']}"
-    # He reaches back ("remember the robot vacuum thing?"): her closest memories by meaning, for this turn only.
-    if mode in ("voice", "chat") and (past := await asyncio.to_thread(recall_turn, user["id"], user_prompt, cid)):
-        messages[-1]["content"] = f"{past}\n{messages[-1]['content']}"
-        timing["recall"] = 1
     db.log_message(role="user", content=user_prompt, conversation_id=cid,
                    attachments=[uploads.meta(r) for r in attachments] if attachments else None, voice_note=delivery)
     if user["id"] == OWNER and mode in ("voice", "chat"):
@@ -2340,6 +2469,10 @@ async def _stream_prompt(
     task = asyncio.create_task(asyncio.to_thread(reminders.maybe_followup, user["id"], user_prompt, cid))
     _background.add(task)
     task.add_done_callback(_background.discard)
+    if cid and mode in ("voice", "chat") and _is_tara(user) and moved_by_him(user_prompt, mine, reply):
+        task = asyncio.create_task(_capture_change(cid, user, mode, ctx, mine[-1], user_prompt, reply))  # remember it
+        _background.add(task)
+        task.add_done_callback(_background.discard)
     if cid and mode in ("voice", "chat"):  # a long talk: recap what the window will let go of next (_recap_ahead)
         task = asyncio.create_task(_recap_ahead(cid, user, mode, ctx))
         _background.add(task)
