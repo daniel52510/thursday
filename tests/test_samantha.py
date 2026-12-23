@@ -214,3 +214,136 @@ def test_she_stays_quiet_when_it_is_not_the_moment(reach, monkeypatch, change):
         sat.state = "listening"  # he's mid-conversation on the satellite
     asyncio.run(proactive.share_rule(now))
     assert sat.heard == [] and db.logged == []
+
+
+# ---------- evening texts (organic) ----------
+@pytest.fixture
+def evening(home, monkeypatch, tmp_path):
+    import approvals
+    import night
+    import presence
+    import proactive
+    from memory import MemoryDB
+    db = MemoryDB(str(tmp_path / "mem.db"))
+    import agent_stream
+    monkeypatch.setattr(agent_stream, "initalize_db", lambda: db)
+    monkeypatch.setattr(proactive, "_db", lambda: _mem_db(tmp_path))
+    monkeypatch.setattr(mind, "voice_style", lambda uid: {"voice": "tara"})
+    monkeypatch.setattr(mind, "settings", lambda db, uid: {"discretion": 80})
+    monkeypatch.setattr(night, "state", lambda now=None: {"night": True, "why": "hours", "until": None})
+    monkeypatch.setattr(presence, "asleep", lambda now=None: False)
+    pushed, asked = [], []
+    monkeypatch.setattr(approvals, "push", lambda title, text, **kw: pushed.append((title, text, kw)) or True)
+    monkeypatch.setattr(approvals, "link", lambda cid=None: f"https://thursday.local/#c={cid}")
+    replies = {"text": "you said the dolphins 'deserved it' and I can't stop laughing."}
+    monkeypatch.setattr(proactive, "decide_text", lambda why: asked.append(why) or replies["text"])
+    return proactive, db, pushed, asked, replies
+
+
+def _talk(db, ended_at, lines=(("user", "The Dolphins deserved it, honestly."), ("assistant", "Brutal, but fair."))):
+    """A conversation of his whose last message is at ended_at (aware datetime)."""
+    from accounts import OWNER
+    cid = db.create_conversation("chat", OWNER)["id"]
+    for role, text in lines:
+        db.log_message(role=role, content=text, conversation_id=cid)
+    with db._connect() as c:
+        c.execute("UPDATE messages SET created_at = ? WHERE conversation_id = ?",
+                  (ended_at.astimezone(ZoneInfo("UTC")).isoformat(), cid))
+    return cid
+
+
+def test_an_afterthought_comes_from_a_real_evening_conversation(evening):
+    proactive, db, pushed, asked, _ = evening
+    now = datetime.now(NY).replace(hour=21, minute=0, second=0, microsecond=0)
+    _talk(db, now - timedelta(minutes=45))
+    asyncio.run(proactive.evening_text_rule(now))
+    assert "The Dolphins deserved it" in asked[0] and "thinking back on it" in asked[0]
+    assert pushed and pushed[0][1].startswith("you said the dolphins") and pushed[0][2]["click"].endswith("#c=" +
+                                                                                                          db_last_cid(db))
+    asyncio.run(proactive.evening_text_rule(now + timedelta(minutes=30)))
+    assert len(pushed) == 1  # one text a night
+
+
+def db_last_cid(db):
+    with db._connect() as c:
+        return c.execute("SELECT conversation_id FROM messages ORDER BY rowid DESC LIMIT 1").fetchone()[0]
+
+
+def test_she_can_decide_not_to_and_it_is_not_asked_again(evening):
+    proactive, db, pushed, asked, replies = evening
+    replies["text"] = ""
+    now = datetime.now(NY).replace(hour=21, minute=0, second=0, microsecond=0)
+    _talk(db, now - timedelta(minutes=40))
+    asyncio.run(proactive.evening_text_rule(now))
+    asyncio.run(proactive.evening_text_rule(now + timedelta(minutes=5)))
+    assert pushed == [] and len(asked) == 1  # considered once, she said no, nothing sent
+
+
+@pytest.mark.parametrize("ended_min, considered", [(10, False), (45, True), (150, False)])
+def test_afterthought_timing(evening, ended_min, considered):
+    proactive, db, pushed, asked, _ = evening
+    now = datetime.now(NY).replace(hour=21, minute=0, second=0, microsecond=0)
+    _talk(db, now - timedelta(minutes=ended_min))
+    asyncio.run(proactive.evening_text_rule(now))
+    assert bool(asked) == considered  # 10 min: still talking; 150 min: too stale for an afterthought
+
+
+def test_the_late_check_happens_once_when_nothing_else_did(evening):
+    proactive, db, pushed, asked, replies = evening
+    replies["text"] = ""
+    late = datetime.now(NY).replace(hour=22, minute=10, second=0, microsecond=0)
+    asyncio.run(proactive.evening_text_rule(late))
+    asyncio.run(proactive.evening_text_rule(late + timedelta(minutes=20)))
+    assert len(asked) == 1 and "late and the house is quiet" in asked[0] and pushed == []
+
+
+@pytest.mark.parametrize("change", ["good night", "sleep focus", "discreet", "rocky", "ntfy down", "too late"])
+def test_no_evening_text_when_it_is_not_the_moment(evening, monkeypatch, change):
+    import approvals
+    import night
+    proactive, db, pushed, asked, _ = evening
+    now = datetime.now(NY).replace(hour=21, minute=0, second=0, microsecond=0)
+    _talk(db, now - timedelta(minutes=45))
+    if change in ("good night", "sleep focus"):
+        monkeypatch.setattr(night, "state", lambda now=None: {"night": True, "why": "you" if change == "good night"
+                                                              else "Sleep Focus", "until": None})
+    elif change == "discreet":
+        monkeypatch.setattr(mind, "settings", lambda db, uid: {"discretion": 97})
+    elif change == "rocky":
+        monkeypatch.setattr(mind, "voice_style", lambda uid: {"voice": "rocky"})
+    elif change == "ntfy down":
+        monkeypatch.setattr(approvals, "push", lambda *a, **k: False)
+    elif change == "too late":
+        now = now.replace(hour=22, minute=58)
+    asyncio.run(proactive.evening_text_rule(now))
+    assert pushed == []
+    if change == "ntfy down":
+        assert asked and not proactive._sent_tonight(now)
+    elif change != "too late":
+        assert asked == []
+
+
+@pytest.mark.parametrize("reply, sent", [({"stayed": 5, "text": "can't stop thinking about the odyssey thing."}, True),
+                                         ({"stayed": 4, "text": "that song clicking, still with me."}, True),
+                                         ({"stayed": 3, "text": "nice chat about colors."}, False),
+                                         ({"stayed": 5, "text": ""}, False), ("not json", False)])
+def test_only_what_really_stayed_with_her_becomes_a_text(home, monkeypatch, reply, sent):
+    import proactive
+    import accounts
+    import agent_loop
+    monkeypatch.setattr(agent_loop, "_post_ollama", lambda payload: reply if isinstance(reply, str) else json.dumps(reply))
+    monkeypatch.setattr(accounts, "shared", lambda: type("A", (), {"get_user": lambda self, uid: {"id": uid}})())
+    assert bool(proactive.decide_text("You two talked tonight.")) == sent
+
+
+def test_a_few_texts_a_week_never_two_nights_running(evening):
+    proactive, *_ = evening
+    monday = datetime(2026, 12, 21, 21, tzinfo=NY)
+    assert not proactive._sent_tonight(monday)
+    proactive._first_time("text:2026-12-21")
+    assert proactive._sent_tonight(monday) and proactive._sent_tonight(monday + timedelta(days=1))  # not tomorrow
+    assert not proactive._sent_tonight(monday + timedelta(days=2))
+    proactive._first_time("text:2026-12-23")
+    proactive._first_time("text:2026-12-25")
+    assert proactive._sent_tonight(monday + timedelta(days=6))  # three this week already
+    assert not proactive._sent_tonight(monday + timedelta(days=8))  # the 21st is a week back now

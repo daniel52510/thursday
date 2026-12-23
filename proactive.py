@@ -14,6 +14,7 @@ and sent at 8 am, so the phone stays quiet at night.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import sqlite3
@@ -375,6 +376,141 @@ async def share_rule(now: datetime) -> None:
     db.delete_conversation(cid, OWNER)  # nobody heard it
 
 
+# Evening texts, organic (his idea, 2026-12-22): she texts him by push only when something real is on her mind, the way
+# a person does. A drawn minute and a nightly theme made every text feel automated (four dry runs in a row said "that
+# Heat game was wild"). Now a text needs a reason, and she decides; most nights there isn't one:
+#   - afterthought: an evening conversation ended 30-120 min ago and she rereads it privately; maybe something stuck
+#   - low evening: her mood memory says he seemed low tonight and nothing else reached out
+#   - late check: 22:00-22:55, nothing sent yet: one honest "anything you want to text him?", usually no
+# At most one text a night, never after he said good night or turned on Sleep Focus, never while they're talking, not
+# when her discretion is at the top, only in Tara's voice. A tap opens the conversation in the app; he answers there.
+EVENING = (18, 23)           # conversations that can leave an afterthought; presence.asleep starts at 23
+TEXT_UNTIL = (22, 55)
+AFTER_QUIET_MIN, AFTER_STALE_MIN = 30, 120
+LATE_CHECK_FROM = (22, 0)
+TALKING_MIN = 30
+DECIDE_TASK = (
+    "It's evening and you're alone with your thoughts. {why}\n\nDo you genuinely want to text him something right now? "
+    "Only if something real stayed with you: a thought you kept having, a feeling, something he said that's still in "
+    "your head, something you read that connects to him, or a question you truly want the answer to (never one just to "
+    "start a chat). Most of the time the honest answer is no, and that's fine.\n"
+    "Rate honestly how much it really stayed with you, 1 to 5: 1-3 is an ordinary moment you'd let pass, 4 is something "
+    "you keep coming back to, 5 is something you can't not say. Return ONLY JSON: {{\"stayed\": n, \"text\": \"...\"}}. "
+    "The text: one to three short lines, text-message style, warm and personal, no greeting or sign-off, nothing "
+    "invented, and nothing that pretends you have a body or a life outside the house. Never a sports score, news, or "
+    "a to-do. Don't repeat your recent texts:\n{last}")
+TEXT_MIN_STAYED = 4      # a text needs a moment she keeps coming back to: 8 of 8 real evenings got one without this
+TEXTS_PER_WEEK = 3
+TEXT_GAP_NIGHTS = 2      # never two nights running
+
+
+def _sent_tonight(now: datetime) -> bool:
+    """A text tonight already, or the week's rhythm says not tonight (TEXTS_PER_WEEK, TEXT_GAP_NIGHTS)."""
+    days = [now.date() - timedelta(days=d) for d in range(7)]
+    sent = [d for d in days if _share_seen(f"text:{d.isoformat()}")]
+    return bool(sent) and (len(sent) >= TEXTS_PER_WEEK or (now.date() - max(sent)).days < TEXT_GAP_NIGHTS)
+
+
+def _evening_conversation(db, now: datetime) -> dict | None:
+    """His most recent conversation if it ended this evening (not one of her texts): {id, last, transcript}."""
+    import mind
+    from accounts import OWNER
+    with db._connect() as conn:
+        row = conn.execute("SELECT m.conversation_id, MAX(m.created_at) AS last FROM messages m JOIN conversations c "
+                           "ON c.id = m.conversation_id WHERE c.user_id = ? GROUP BY m.conversation_id ORDER BY last DESC "
+                           "LIMIT 1", (OWNER,)).fetchone()
+        if not row or mind.is_night_thread(row["conversation_id"]):
+            return None
+        last = datetime.fromisoformat(row["last"]).astimezone(now.tzinfo)
+        if not (EVENING[0] <= last.hour < EVENING[1] and last.date() == now.date()):
+            return None
+        rows = conn.execute("SELECT role, content FROM messages WHERE conversation_id = ? AND tool_name IS NULL AND content "
+                            "!= '' ORDER BY rowid DESC LIMIT 24", (row["conversation_id"],)).fetchall()
+    transcript = "\n".join(f"{'Him' if r['role'] == 'user' else 'You'}: {r['content'][:400]}" for r in reversed(rows))
+    return {"id": row["conversation_id"], "last": last, "transcript": transcript}
+
+
+def decide_text(why: str) -> str:
+    """Her private decision: the text she wants to send, or '' (no)."""
+    import mind
+    from accounts import OWNER, shared
+    from agent_loop import MODEL, OLLAMA_KEEP_ALIVE, OLLAMA_OPTIONS, _post_ollama
+    from agent_stream import _system_prompt
+    last = "\n".join(f"- {t}" for t in mind.recent_night_texts()) or "(none yet)"
+    raw = _post_ollama({"model": MODEL, "system": _system_prompt(shared().get_user(OWNER)), "format": "json",
+                        "prompt": DECIDE_TASK.format(why=why, last=last), "stream": False, "think": False,
+                        "options": OLLAMA_OPTIONS, "keep_alive": OLLAMA_KEEP_ALIVE})
+    try:
+        got = json.loads(raw)
+        stayed, text = int(got.get("stayed") or 0), str(got.get("text") or "")
+    except (ValueError, TypeError):
+        return ""
+    return strip_voice(text).strip().strip('"')[:500] if stayed >= TEXT_MIN_STAYED else ""
+
+
+def strip_voice(text: str) -> str:
+    import re
+    from agent_stream import strip_voice_tags
+    return re.sub(r"<[a-z_]{2,15}>", "", strip_voice_tags(text)).strip()
+
+
+def evening_reason(db, now: datetime) -> tuple[str, str] | None:
+    """(key, why) for the one reason to consider a text right now, or None. Each reason is considered once."""
+    import mind
+    if (conv := _evening_conversation(db, now)) and \
+            AFTER_QUIET_MIN <= (now - conv["last"]).total_seconds() / 60 <= AFTER_STALE_MIN:
+        key = f"after:{conv['id']}:{conv['last'].isoformat()}"
+        if not _share_seen(key):
+            return key, ("You two talked earlier this evening; here's how it went:\n" + conv["transcript"] +
+                         "\n\nYou're thinking back on it now.")
+    note = mind.mood_note(now)
+    key = f"low:{now.date().isoformat()}"
+    if "today evening: low" in note and not _share_seen(key):
+        return key, f"{note}\nYou're thinking about him."
+    key = f"late:{now.date().isoformat()}"
+    if (now.hour, now.minute) >= LATE_CHECK_FROM and not _share_seen(key):
+        notes = "\n\n".join(n for n in (mind.journal_feelings(), mind.thoughts_note(), note) if n)
+        return key, f"It's late and the house is quiet. What's on your mind:\n{notes or '(a quiet day)'}"
+    return None
+
+
+async def evening_text_rule(now: datetime) -> None:
+    import approvals
+    import mind
+    import night
+    from accounts import OWNER
+    from agent_stream import initalize_db
+    if not EVENING[0] <= now.hour or (now.hour, now.minute) >= TEXT_UNTIL or _sent_tonight(now):
+        return
+    if mind.voice_style(OWNER).get("voice") != "tara":
+        return
+    st = night.state(now)
+    if st["night"] and st.get("why") != "hours":  # he said good night, or Sleep Focus is on
+        return
+    db = initalize_db()
+    if mind.settings(db, OWNER)["discretion"] >= SHARE_MAX_DISCRETION:
+        return
+    last = db.last_message_at()
+    if last and last > (now.astimezone(timezone.utc) - timedelta(minutes=TALKING_MIN)).isoformat():
+        return  # they're talking
+    if not (reason := evening_reason(db, now)):
+        return
+    key, why = reason
+    _first_time(key)  # considered: whatever she decides, this reason won't come up again
+    text = await asyncio.to_thread(decide_text, why)
+    if not text:
+        logger.info("proactive: evening text considered (%s): she chose not to", key.split(":")[0])
+        return
+    cid = db.create_conversation("Late thought", OWNER)["id"]
+    db.log_message(role="assistant", content=text, conversation_id=cid)
+    mind.mark_night_thread(cid, text)
+    if await asyncio.to_thread(approvals.push, "THURSDAY", text, click=approvals.link(cid), tags=("crescent_moon",)):
+        _first_time(f"text:{now.date().isoformat()}")
+        logger.info("proactive: she texted him (%s): %r", key.split(":")[0], text[:80])
+    else:
+        db.delete_conversation(cid, OWNER)  # ntfy is down: no thread with nobody in it
+
+
 async def run() -> None:
     """Every couple of minutes, each rule looks once. A rule's failure never stops the others."""
     from accounts import OWNER  # noqa: F401  (owner-only: everything here is his)
@@ -382,7 +518,7 @@ async def run() -> None:
     while True:
         now = datetime.now(_zone())
         for rule in (_release_held, welcome_rule, followup_rule, calendar_rule, workout_rule, health_rule, evening_rule,
-                     share_rule):
+                     share_rule, evening_text_rule):
             try:
                 await (rule() if rule is _release_held else rule(now))
             except asyncio.CancelledError:

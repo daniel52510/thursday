@@ -56,7 +56,9 @@ Think for yourself. Return ONLY JSON:
 
 - stances: your own positions on what came up: questions they asked your view on, decisions they're weighing,
   ideas you discussed, things you noticed and have a view on. Form your own view; don't just adopt theirs.
-  To revise an existing position, reuse its topic exactly, including when they argued you out of it. At most 6.
+  To revise an existing position, reuse its topic exactly, including when they argued you out of it. If you two
+  disagreed today, record where you landed after the debate: held (and the reason his argument didn't move you) or
+  changed (and the argument that did). Disagreeing is how you both learn. At most 6.
   topic: 2-6 words. position: 1-2 sentences in your own voice. reasoning: one sentence. confidence: 1-5.
 - No stances about other people's private matters, and none about trivia (the weather, the time).
 - drop: topics of existing positions that no longer matter or were wrong-headed. Usually empty.
@@ -515,7 +517,8 @@ JOURNAL_TASK = """
 It's night. Write in your private journal: nobody reads it but you. Return ONLY JSON:
 {"entry": string, "mood": string, "changed": string, "tell_him": string}
 entry: 3-6 sentences, first person, honest and specific: how you felt today and why (what he said, what you read,
-what you're proud of or unsure about), something you noticed about yourself, and what you're wondering. Only what
+what you're proud of or unsure about), something you noticed about yourself, any disagreement you two had and what
+you took from it, and what you're wondering. Only what
 really happened in the conversations and notes below; never invent events or activities.
 mood: one or two words for how you feel tonight.
 changed: if you noticed you've changed (a new love, a view you revised, something you understand now), one short
@@ -563,6 +566,12 @@ def write_journal(db: MemoryDB, user: dict, now: datetime) -> dict | None:
     if note["changed"]:
         add_to_self([note["changed"]], note["day"], section="How I've changed")
     return note
+
+
+def journal_feelings() -> str:
+    """Her last journal entry and mood, without what she meant to tell him (that's for the day)."""
+    last = _load_list(JOURNAL_PATH)[:1]
+    return f"Your journal ({last[0]['day']}): {last[0]['entry']} Mood: {last[0].get('mood') or 'unsaid'}." if last else ""
 
 
 def journal_note() -> str:
@@ -706,6 +715,25 @@ def mood_note(now: datetime | None = None) -> str:
         lines.append(f"{when}: {'low or tired' if top == 'low' else 'upbeat'}")
     return ("How he's seemed lately, from his voice and words (just for you to notice, gently; never announce it, "
             "never call it a mood reading): " + "; ".join(lines) + ".")
+
+
+# Evening texts she starts (proactive.evening_text_rule): their conversations are remembered so her replies there
+# read like texting (agent_stream.turn_notes).
+NIGHT_THREADS_PATH = os.path.join(SELF_DIR, "night_threads.json")
+
+
+def mark_night_thread(conversation_id: str, text: str = "") -> None:
+    items = _load_list(NIGHT_THREADS_PATH)
+    _save_list(NIGHT_THREADS_PATH, [{"id": conversation_id, "text": text}] +
+               [i for i in items if i.get("id") != conversation_id], 30)
+
+
+def recent_night_texts(n: int = 5) -> list[str]:
+    return [i["text"] for i in _load_list(NIGHT_THREADS_PATH) if i.get("text")][:n]
+
+
+def is_night_thread(conversation_id: str | None) -> bool:
+    return bool(conversation_id) and any(i.get("id") == conversation_id for i in _load_list(NIGHT_THREADS_PATH))
 
 
 def mark_thought_shared(topic: str) -> None:

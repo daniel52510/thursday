@@ -315,3 +315,57 @@ def test_the_check_in_backstop_only_after_she_ignored_her_note():
     assert not a.checkin_backstop("Tell me a joke.", ["Here's one. Why did the chicken cross the road? To get away."])
     assert a.checkin_backstop("Another one.", ["Here's one, and it's dark. Want something darker, or was that enough?"])
     assert not a.checkin_backstop("How was your day?", ["Here's one. Too much?"])  # not a piece: no backstop
+
+
+@pytest.mark.parametrize("said, push", [
+    ("Hm, I don't know. I think you're wrong.", True), ("I'm pretty neutral on it, honestly.", True),
+    ("I don't agree.", True), ("Some argue a fetus already has its own interests.", True),
+    ("But what about Portugal?", True), ("Are you sure?", True),
+    ("Yeah, totally.", False), ("Tell me more.", False), ("What's the weather?", False),
+])
+def test_pushback_on_her_view(said, push):
+    assert a.is_pushback(said, ["I think it's a net positive."]) == push
+    assert not a.is_pushback(said, [])  # nothing of hers to push back on
+
+
+def test_she_reasons_when_he_pushes_back_and_sees_her_disclaimers():
+    notes = a.turn_notes("I don't agree.", ["I think religion is mostly good for people."])
+    assert "Think it through" in notes and "Never retreat to neutral" in notes
+    notes = a.turn_notes("Okay.", ["I mean, I don't have a nervous system, but yeah."])
+    assert "don't have a nervous system" in notes and "disclaim" in notes
+    assert a.turn_notes("Okay.", ["Honestly, I loved it."]) == ""
+
+
+def test_curse_requests_are_pieces_he_asked_for():
+    assert all(a.is_delivery(s) for s in ("Can you curse for me?", "Swear a bit.", "Cuss me out."))
+
+
+def test_an_idle_conversation_gets_a_fresh_note_once():
+    from datetime import datetime, timedelta, timezone
+    now = datetime(2026, 12, 22, 20, tzinfo=timezone.utc)
+    old = {"id": "c-old", "updated_at": (now - timedelta(hours=26)).isoformat()}
+    fresh = {"id": "c-new", "updated_at": (now - timedelta(minutes=10)).isoformat()}
+    a._notes_refreshed.pop("c-old", None)
+    assert a._note_stale(old, now) and not a._note_stale(fresh, now)
+    a._notes_refreshed["c-old"] = __import__("time").time()  # the warm-up just rebuilt it
+    assert not a._note_stale(old, now)
+
+
+def test_the_recap_is_written_for_the_window_s_next_jump():
+    for n in range(1, 80):  # _window_cut matches what _history_window actually leaves out
+        turns = [{"role": "user" if i % 2 == 0 else "assistant", "content": str(i)} for i in range(n)]
+        left = n - len(a._history_window(turns))
+        assert left in (a._window_cut(n), a._window_cut(n) + 1)  # +1: a reply at the window's start is trimmed
+    assert a._next_cut(10) == 14 and a._next_cut(24) == 14 and a._next_cut(25) == 28 and a._next_cut(37) == 28
+    assert a._next_cut(38) == 42
+
+
+def test_recap_note_uses_the_newest_recap_that_fits(tmp_path, monkeypatch):
+    import episodic
+    monkeypatch.setattr(episodic, "RECAP_DB", str(tmp_path / "recap.db"))
+    assert episodic.recap_note("c1", 14) == ""
+    episodic.save_recap("c1", 14, "- He said his sister is Maria.")
+    episodic.save_recap("c1", 28, "- He said his sister is Maria.\n- They planned Tokyo for April.")
+    assert "Maria" in episodic.recap_note("c1", 14) and "Tokyo" not in episodic.recap_note("c1", 15)
+    assert "Tokyo" in episodic.recap_note("c1", 29)
+    assert episodic.has_recap("c1", 28) and not episodic.has_recap("c1", 42) and episodic.recap_note("c2", 50) == ""
