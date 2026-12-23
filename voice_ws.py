@@ -90,6 +90,13 @@ BC_PAUSE_FRAMES = max(SPECULATE_FRAMES + 2, round(float(os.getenv("BACKCHANNEL_P
 BC_MIN_FRAMES = round(float(os.getenv("BACKCHANNEL_MIN_MS", "3000")) / FRAME_MS)
 BC_GAP_S = float(os.getenv("BACKCHANNEL_GAP_S", "6"))
 BC_CLIPS = ("mm", "right", "go-on", "copy")
+# Laughing with him (2026-12-23): a laugh with no words right after she spoke is him laughing at what she said
+# (Parakeet writes nothing for it). Friends laugh back, sized to the laugh: a chuckle, a laugh, a big one, in her
+# voice (assets/sounds/thursday-tara-bc-<clip>.wav). A single burst (a cough, a door) isn't a laugh. Off at night.
+LAUGH_BACK = os.getenv("VOICE_LAUGH_BACK", "1") != "0"
+LAUGH_WINDOW_S = 8.0  # from the end of her reply to the end of his laugh
+LAUGH_CLIPS = (("chuckle", 900), ("laugh", 1800), ("laugh-big", 10**9))  # by how long he laughed, ms
+LAUGH_DEAF_S = 2.2  # the Pi has no echo cancellation: the longest clip plus room echo
 # Talking over him, the way people do (2026-11-10): his voice drops at once, like someone trailing off; a real
 # interruption (still talking after SOFT_MAX_MS, or words that aren't a listener's noise) stops him; "yeah",
 # "mm-hm", a laugh or a cough brings him back up and he carries on. The web page and the Pi both duck.
@@ -383,6 +390,239 @@ def delivery(pcm: bytes, text: str, baseline_db: float | None) -> tuple[str | No
     return (" ".join(notes) or None), level
 
 
+# How his voice moves, against his own normal (2026-12-23). In its first week the note above fired only for
+# thinking out loud: fixed dB thresholds rarely trip. So each turn logs a few numbers (never audio or words) to
+# brain/voice_features.jsonl, and keeps a running mean and spread per feature and per mic (VoiceNorm). Once a mic has
+# NORM_MIN turns, a turn far off his normal gets a note that says what was heard; she decides what it means.
+# Pitch is autocorrelation over 32 ms frames (70-400 Hz), a few ms per turn.
+F0_MIN, F0_MAX = 70, 400
+NORM_MIN = int(os.getenv("VOICE_NORM_MIN", "25"))
+NORM_Z = 1.8  # how far off his normal, in standard deviations, before it counts
+LONG_PAUSE_MS = 1200
+# His words into her cache while he talks (2026-12-23): at each pause the speculative transcript is sent ahead
+# (agent_stream.prefill_ahead, one token), so the real turn resumes inside his message: 165 -> 80 ms to her first
+# token, and a 1.6 s cache hiccup became 0.12 s. One in flight at a time. 0 = off.
+PREFILL_AHEAD = os.getenv("VOICE_PREFILL_AHEAD", "1") != "0"
+
+# Helping him find a word (2026-12-23): "the thing with the... uh..." and a long pause; a friend offers "the
+# satellite?". Shadow first: in such a pause she guesses (agent_stream.guess_word: his own cached prompt, ~150 ms,
+# cancelled if he goes on) and brain/word_help.jsonl logs the guess against the words he actually said next.
+# Live test: 5 of 5 right ("satellite", "Radiohead", his dog's name), 180-235 ms on a warm cache. Saying it aloud
+# isn't built: both clients only play named clips while he talks, and a live guess needs a new "say" message on the
+# Pi and the page. That waits for the log to show she's right often enough. "off" skips the guessing.
+WORD_HELP = os.getenv("VOICE_WORD_HELP", "shadow")
+WORD_PAUSE_FRAMES = round(float(os.getenv("VOICE_WORD_PAUSE_MS", "900")) / FRAME_MS)
+_SEARCHING = re.compile(r"\b(?:uh+|um+|er+|erm)\b(?:\W+\w+){0,3}?\W*$|\b(?:the|a|an|my|that|this|his|her|our|your|with|"
+                        r"called)\W+(?:uh+|um+|er+)\W*$", re.I)
+_FILLER_ONLY = re.compile(r"^\W*(?:uh+|um+|er+|erm|so|like)?\W*$", re.I)
+_WORD_LOG = os.path.join(os.getenv("THURSDAY_BRAIN_DIR", "./brain"), "word_help.jsonl")
+
+
+def is_searching(text: str) -> bool:
+    """He trailed off reaching for a word: a filler near the end, after at least a few words of sentence."""
+    words = text.split()
+    return len(words) >= 4 and bool(_SEARCHING.search(text.rstrip(".…"))) and not _FILLER_ONLY.match(text)
+
+
+def word_hit(guess: str, partial: str, final: str) -> bool:
+    """Did the guess show up in the next few words he said after the pause?"""
+    head = re.sub(r"\W+", " ", partial.lower()).split()
+    tail = re.sub(r"\W+", " ", final.lower()).split()[len(head):][:6]
+    return any(w in tail for w in re.sub(r"\W+", " ", guess.lower()).split() if len(w) >= 3)
+
+
+# Meeting his energy (2026-12-23): people drift toward each other's pace. When he talks clearly faster or slower than
+# his own normal (VoiceNorm z of words per second), her speech follows a little: TEMPO_PER_Z per SD, smoothed across
+# turns, at most TEMPO_MIN..TEMPO_MAX, through rocky_voice's WSOLA (her pitch stays hers). 0 = off.
+TEMPO_PER_Z = float(os.getenv("VOICE_TEMPO_PER_Z", "0.03"))
+TEMPO_MIN, TEMPO_MAX = 0.93, 1.05
+TEMPO_Z_MIN = 1.0
+# Her mood carries (2026-12-23): a feeling doesn't reset between sentences. After she comforts him (or his voice
+# came out low and flat) she stays gentle, a little slower, for MOOD_TURNS replies; after good news, a little
+# quicker. Pace only, never pitch ("!" already lifts her pitch, heard as too high). 0 turns = off.
+MOOD_TURNS = int(os.getenv("VOICE_MOOD_TURNS", "2"))
+MOOD_TEMPO = {"tender": 0.95, "lifted": 1.03}
+_TENDER = re.compile(r"\b(?:i'?m\s+(?:so\s+|really\s+)?sorry|that'?s\s+(?:rough|hard|awful|heavy|terrible|brutal|a\s+lot)|"
+                     r"that\s+sucks|i'?m\s+(?:right\s+)?here|go\s+easy\s+on\s+yourself|be\s+gentle\s+with\s+yourself|"
+                     r"that\s+must\s+(?:hurt|be\s+hard)|i'?ve\s+got\s+you)\b", re.I)
+_LIFTED = re.compile(r"\b(?:no\s+way|that'?s\s+(?:amazing|awesome|incredible|huge|so\s+good)|congrat\w*|so\s+proud|"
+                     r"let'?s\s+go|hell\s+yes|love\s+that|you\s+did\s+it)\b", re.I)
+
+
+def mood_of(reply: str) -> str | None:
+    """The feeling her reply leaves her in: "tender", "lifted" or None (gentleness wins a tie)."""
+    return "tender" if _TENDER.search(reply or "") else "lifted" if _LIFTED.search(reply or "") else None
+# End of turn from his pitch (2026-12-23). A finished statement waits the default VAD_END_SILENCE_MS (600 ms):
+# 450 ms for every statement cut him off between two sentences (2026-11-10). A clear fall at the end of a statement
+# is how people hear "done", so that one ends after PITCH_END_MS; a level or rising end ("so I went there.") waits
+# PITCH_HOLD_MS. Every pause is logged (fall, kind, how long it lasted, whether he went on) to
+# brain/endpoint_pauses.jsonl; scripts/endpoint_report.py says what a threshold would have saved and cut off.
+# "shadow" (default) logs only; "on" acts; "off" skips it.
+PITCH_ENDPOINT = os.getenv("VOICE_PITCH_ENDPOINT", "shadow")
+PITCH_FALL_ST = float(os.getenv("VOICE_PITCH_FALL_ST", "3.0"))
+PITCH_LEVEL_ST = 0.5
+PITCH_END_FRAMES = round(float(os.getenv("VOICE_PITCH_END_MS", "400")) / FRAME_MS)
+PITCH_HOLD_FRAMES = round(float(os.getenv("VOICE_PITCH_HOLD_MS", "800")) / FRAME_MS)
+FALL_FRAMES = 8
+
+
+def _pitch_track(pcm: bytes):
+    """Per 32 ms frame: (audible, pitched, semitones above 100 Hz where pitched), or None for too little sound."""
+    x = np.frombuffer(pcm[: len(pcm) // 2 * 2], dtype=np.int16).astype(np.float32) / 32768
+    size = SAMPLE_RATE * FRAME_MS // 1000
+    n = len(x) // size
+    if n < 10:
+        return None
+    frames = x[: n * size].reshape(n, size)
+    db = 10 * np.log10(np.mean(frames * frames, axis=1) + 1e-12)
+    sound = db > -50
+    if sound.sum() < 8:
+        return None
+    f = frames - frames.mean(axis=1, keepdims=True)
+    spec = np.fft.rfft(f, 2 * size, axis=1)
+    ac = np.fft.irfft(spec * np.conj(spec), axis=1)[:, :size]
+    lo, hi = SAMPLE_RATE // F0_MAX, SAMPLE_RATE // F0_MIN
+    lag = lo + np.argmax(ac[:, lo:hi], axis=1)
+    strength = ac[np.arange(n), lag] / (ac[:, 0] + 1e-12)
+    pitched = sound & (strength > 0.45)
+    return sound, pitched, 12 * np.log2(SAMPLE_RATE / lag / 100)
+
+
+def prosody(pcm: bytes, text: str) -> dict | None:
+    """Pitch (semitones above 100 Hz: median and spread), pace, longest pause inside the turn and the longest
+    audible-but-unpitched stretch at its end (a breath out or sigh: logged only, not trusted yet). None: too little."""
+    track = _pitch_track(pcm)
+    words = len(text.split())
+    if track is None or words < 3:
+        return None
+    sound, pitched, all_semis = track
+    if pitched.sum() < 5:
+        return None
+    semis = all_semis[pitched]
+    on = np.flatnonzero(sound)
+    inside = ~sound[on[0]: on[-1] + 1]
+    runs = np.diff(np.flatnonzero(np.diff(np.concatenate(([0], inside.astype(int), [0])))))[::2]
+    tail = 0
+    for i in range(on[-1], on[0] - 1, -1):  # from the last sound back: audible, not pitched
+        if not sound[i] or pitched[i]:
+            break
+        tail += 1
+    return {"f0": round(float(np.median(semis)), 2),
+            "f0_spread": round(float(np.percentile(semis, 90) - np.percentile(semis, 10)), 2),
+            "wps": round(words / max(sound.sum() * FRAME_MS / 1000, 0.5), 2),
+            "pause_ms": int(runs.max() * FRAME_MS) if len(runs) else 0,
+            "breath_ms": tail * FRAME_MS}
+
+
+def final_fall(pcm: bytes) -> float | None:
+    """How far his pitch fell at the end, in semitones: the utterance's median minus its last ~250 ms of pitched
+    frames. People end a turn on a fall; "so I was thinking..." stays level or rises. None: too little pitch."""
+    track = _pitch_track(pcm)
+    if track is None:
+        return None
+    _, pitched, semis = track
+    voiced = semis[pitched]
+    if len(voiced) < 12:
+        return None
+    return round(float(np.median(voiced) - np.median(voiced[-FALL_FRAMES:])), 2)
+
+
+class VoiceNorm:
+    """His running normal per mic (Welford mean and variance), saved in brain/voice_norm.json."""
+    FEATURES = ("f0", "f0_spread", "wps", "pause_ms")
+
+    def __init__(self, path: str | None = None) -> None:
+        brain = os.getenv("THURSDAY_BRAIN_DIR", "./brain")
+        self.path = path or os.path.join(brain, "voice_norm.json")
+        self.log_path = os.path.join(os.path.dirname(self.path), "voice_features.jsonl")
+        try:
+            with open(self.path, encoding="utf-8") as f:
+                self.data = json.load(f)
+        except (OSError, ValueError):
+            self.data = {}
+
+    def z(self, mic: str, feats: dict) -> dict:
+        out = {}
+        for k in self.FEATURES:
+            s = self.data.get(mic, {}).get(k)
+            if s and s["n"] >= NORM_MIN and s["m2"] > 0:
+                out[k] = round((feats[k] - s["mean"]) / (s["m2"] / (s["n"] - 1)) ** 0.5, 2)
+        return out
+
+    def add(self, mic: str, feats: dict, z: dict, note: str | None) -> None:
+        for k in self.FEATURES:
+            s = self.data.setdefault(mic, {}).setdefault(k, {"n": 0, "mean": 0.0, "m2": 0.0})
+            s["n"] += 1
+            d = feats[k] - s["mean"]
+            s["mean"] += d / s["n"]
+            s["m2"] += d * (feats[k] - s["mean"])
+        try:
+            with open(self.path, "w", encoding="utf-8") as f:
+                json.dump(self.data, f)
+            with open(self.log_path, "a", encoding="utf-8") as f:
+                f.write(json.dumps({"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "mic": mic,
+                                    **feats, "z": z, "note": bool(note)}) + "\n")
+        except OSError:
+            logger.warning("voice norm not saved", exc_info=True)
+
+
+_VOICE_NORM = VoiceNorm()
+_ENDPOINT_LOG = os.path.join(os.getenv("THURSDAY_BRAIN_DIR", "./brain"), "endpoint_pauses.jsonl")
+
+
+def tempo_for(z: dict, prev: float = 1.0) -> float:
+    """Her speaking pace for the next reply: toward his, smoothed (0.6 old, 0.4 new)."""
+    zw = z.get("wps", 0.0)
+    target = 1.0 + TEMPO_PER_Z * zw if TEMPO_PER_Z and abs(zw) >= TEMPO_Z_MIN else 1.0
+    return round(min(TEMPO_MAX, max(TEMPO_MIN, 0.6 * prev + 0.4 * target)), 3)
+
+
+def tone_note(feats: dict, z: dict) -> str | None:
+    """What was heard, said plainly, when it's well off his normal. No advice: she reads it like a person would."""
+    f0, spread, pause = z.get("f0", 0), z.get("f0_spread", 0), z.get("pause_ms", 0)
+    notes = []
+    if spread <= -NORM_Z and f0 <= -1:
+        notes.append("His voice was lower and flatter than his normal, with little rise and fall.")
+    elif spread <= -NORM_Z:
+        notes.append("His voice was flatter than his normal, more monotone.")
+    elif spread >= NORM_Z and f0 >= 1:
+        notes.append("His voice was higher and more animated than his normal, lots of rise and fall.")
+    elif f0 >= NORM_Z:
+        notes.append("His voice was pitched higher than his normal.")
+    if pause >= NORM_Z and feats["pause_ms"] >= LONG_PAUSE_MS:
+        notes.append(f"He stopped for {feats['pause_ms'] / 1000:.1f} s in the middle, longer than he usually does.")
+    return " ".join(notes) or None
+
+
+def _bursts(pcm: bytes) -> int:
+    """Separate loud bursts (within 12 dB of the loudest frame, 100 ms apart): a laugh is several, a cough one."""
+    x = np.frombuffer(pcm[: len(pcm) // 2 * 2], dtype=np.int16).astype(np.float32) / 32768
+    size = SAMPLE_RATE * FRAME_MS // 1000
+    n = len(x) // size
+    if n < 3:
+        return 0
+    db = 10 * np.log10(np.mean(x[: n * size].reshape(n, size) ** 2, axis=1) + 1e-12)
+    db = np.convolve(db, np.ones(2) / 2, mode="same")
+    loud = db > max(db.max() - 12, -45)
+    count, last = 0, -10
+    for i in np.flatnonzero(loud[1:] & ~loud[:-1]) + 1:
+        if i - last >= 3:
+            count += 1
+        last = i
+    return count + bool(loud[0])
+
+
+def laugh_clip(pcm: bytes, last: str = "") -> str | None:
+    """Which laugh to answer his with, or None when the sound isn't a laugh."""
+    if _bursts(pcm) < 2:
+        return None
+    ms = _voiced_ms(pcm)
+    clip = next(name for name, upto in LAUGH_CLIPS if ms < upto)
+    if clip == last:  # the same clip twice in a row sounds canned
+        clip = "laugh" if clip != "laugh" else "chuckle"
+    return clip
+
+
 def _voiced_ms(pcm: bytes) -> int:
     """How much of a clip is clearly sound (32 ms frames above -45 dBFS)."""
     x = np.frombuffer(pcm[: len(pcm) // 2 * 2], dtype=np.int16).astype(np.float32) / 32768
@@ -464,6 +704,17 @@ for _name in ("uvicorn.error", "uvicorn.access"):
 
 router = APIRouter()
 SATELLITES: set["Session"] = set()  # connected satellites, for server-initiated speech (alarms)
+SESSIONS: set["Session"] = set()  # every open voice session (keep_warm)
+# Her first answer after a break (2026-12-23): a conversation's first turn, or the first after 2 h idle (its memory
+# note is rebuilt then, agent_stream.NOTE_REFRESH_H), reads ~3.6 s of prompt that no warm-up had read, and the
+# warm-up only started when he started talking. keep_warm does that work while nobody is talking: each idle session's
+# conversation the moment its note goes stale and every KEEP_WARM_S, plus one spare pre-made conversation per owner
+# that the next session without one takes over (warm: ~190 ms; the cache keeps several prompts, measured). 0 = off.
+KEEP_WARM_S = float(os.getenv("VOICE_KEEP_WARM_S", "900"))
+KEEP_WARM_CHECK_S = 60.0
+SPARE_MAX_AGE_S = 5 * 3600  # before purge_premades (6 h) would take it
+_SPARE: dict[str, tuple[str, float]] = {}  # user id -> (pre-made conversation, created)
+_spare_warmed: dict[str, float] = {}
 RECENT_TURNS: collections.deque = collections.deque(maxlen=50)  # numeric turn timings, for diagnostics.system_status
 # Every turn's timings on disk too (brain/turns.jsonl, one JSON object a line), for the latency chart: time to first
 # audio is the number that matters (CLAUDE.md), so its history has to survive restarts. Trimmed to TURNS_KEEP lines.
@@ -695,6 +946,7 @@ FILLERS = {
     "code_ask": ["I look at my code.", "Checking my code."],
     # Asked to think it over: reasoning first takes ~30-40 s with his full prompt, so he says so up front.
     "_deliberate": ["Big question. I think. Thirty seconds.", "I think hard now. Half a minute."],
+    "_hold": ["Yes?", "I listen."],  # HOLD
 }
 # Tara's fillers: plain, casual English (her voice has no Eridian).
 FILLERS_TARA = {
@@ -707,7 +959,20 @@ FILLERS_TARA = {
     "calendar_delete": ["Let me find it.", "One sec."],
     "code_ask": ["Let me look at my code.", "Oh, okay, let me check."],
     "_deliberate": ["Oh, good one. Give me like thirty seconds.", "Let me really think about that. Half a minute."],
+    "_slow": ["Hm.", "Mm."],  # SLOW_HM ("Hmm." rendered at a third of her level: too quiet on the Pi)
+    "_hold": ["Yeah?", "What's up?"],  # HOLD ("Mm?" rendered too quiet)
 }
+# A reply that's really slow to start (2026-12-23): a person who needs a second says "hm", not a chime. Her first
+# audio is usually ~1.35 s after he stops, so "slow" means no word from the model at all SLOW_HM_MS after he stopped
+# (a cold cache, a hard question); then she says one (a "_slow" filler, both clients), and a tool's "let me look" can
+# still follow it. Tara only; never at night or in a whisper. 0 = off.
+SLOW_HM_S = float(os.getenv("VOICE_SLOW_HM_MS", "1200")) / 1000
+# Cut off with "wait" / "hold on" (2026-12-23): a person stops and says "yeah?" at once. A bare hold right after he
+# talked over her gets a "_hold" filler and she keeps listening: no model turn (that took ~1.3 s and once answered
+# "Wait." with "You okay?"). Anything more ("wait, what's X?") is a normal turn.
+HOLD_WINDOW_S = 6.0
+_HOLD = re.compile(r"\W*(?:(?:oh|ok(?:ay)?|no|um+|uh+)\W+)?(?:wait(?:\W+wait)*|hold\s+(?:on|up)|hang\s+on|one\s+sec(?:ond)?|"
+                   r"just\s+a\s+sec(?:ond)?|wait\s+a\s+(?:sec(?:ond)?|minute)|hold\s+on\s+a\s+sec(?:ond)?)\W*", re.I)
 _FILLERS_BY_VOICE = {"leo": FILLERS, "tara": FILLERS_TARA}
 _filler_audio: dict[tuple[str, str], bytes] = {}  # (voice, line)
 _filler_task: asyncio.Task | None = None
@@ -1075,6 +1340,13 @@ class Session:
         self._eval_text = ""
         self._evals: list[tuple[int, dict]] = []  # (ms of speech, decision) for the current utterance
         self._end_set = -1  # endpointer.voiced at the pause the smart endpoint last decided
+        self._spoke_until = 0.0
+        self._tempo = 1.0  # her speaking pace this session, toward his (tempo_for)
+        self._barged_at = 0.0  # when he last talked over her (HOLD)
+        self._prefill: asyncio.Task | None = None  # his partial sentence going into the cache (PREFILL_AHEAD)
+        self._word: dict | None = None  # a searching pause and her guess (WORD_HELP), until the turn's transcript
+        self._mood: tuple[str, int] | None = None  # her feeling and how many more replies it carries (MOOD_TURNS)
+        self._pause: dict | None = None  # that pause's pitch reading, until he goes on or the turn ends (_log_pause)
         self._turn_tools = False  # a tool ran this turn: house claims may be real
         self.endpointer = Endpointer(VADConfig.from_env())
         self.barge = BargeIn(self.endpointer.cfg) if BARGE_IN else None
@@ -1128,6 +1400,12 @@ class Session:
 
     async def set_state(self, state: str, again: bool = False) -> None:
         was, self.state = self.state, state
+        if was == "speaking" and state != "speaking":
+            self._spoke_until = time.monotonic()  # when her voice stopped: a laugh right after is at her line
+        if state == "listening":
+            self._word = None  # a new utterance: any old searching pause is gone
+        if state != "listening":
+            self._pause = None  # a pause the turn never resolved (idle, barge-in): not his to log
         if self._soft is not None and state != "speaking":
             self._soft = None  # the reply ended (or was cut) while he talked over it: full volume for what's next
             await self.ws.send_json({"type": "duck", "gain": 1.0})
@@ -1275,6 +1553,8 @@ class Session:
                 self._deaf_until = 0.0
             utterance = self.endpointer.feed(frame)
             if utterance is not None:
+                if self._pause:
+                    self._log_pause("ended", self._pause["applied"] * FRAME_MS)
                 self._barge_pcm = None
                 self._speech_end = time.monotonic()
                 self._said = None  # the last turn's; this one's starts with its reply
@@ -1286,6 +1566,19 @@ class Session:
                 self._turn = asyncio.create_task(self._run_turn(utterance, self._take_spec()))
                 return
             ep = self.endpointer
+            if (w := self._word) and ep.in_speech:
+                if ep.voiced > w["voiced"]:  # he found it himself: a guess still running would only take GPU
+                    if w["task"] and not w["task"].done():
+                        w["task"].cancel()
+                elif w["task"] is None and ep.silence_frames >= WORD_PAUSE_FRAMES:
+                    import agent_stream
+                    w["task"] = asyncio.create_task(agent_stream.guess_word(self.user, self._conversation_id,
+                                                                            w["partial"], self._context))
+            if self._pause and ep.in_speech:
+                if ep.voiced > self._pause["voiced"]:
+                    self._log_pause("continued", self._pause["max_sil"] * FRAME_MS)
+                else:
+                    self._pause["max_sil"] = max(self._pause["max_sil"], ep.silence_frames)
             if ep.in_speech:
                 self._barge_pcm = None
                 missions.touch()
@@ -1336,11 +1629,22 @@ class Session:
                 self._end_set = ep.voiced  # once per pause
                 spec = self._spec[0]
                 text = spec.result() if not spec.cancelled() and spec.exception() is None else ""
-                if (frames := _end_frames_for(text)) is not None:
+                frames = _end_frames_for(text)
+                if PREFILL_AHEAD and text.strip() and self._conversation_id and \
+                        (self._prefill is None or self._prefill.done()):
+                    import agent_stream
+                    self._prefill = asyncio.create_task(agent_stream.prefill_ahead(
+                        self.user, self._conversation_id, text, no_wake=self._no_wake and self.role == "satellite",
+                        ctx=self._context))  # exactly as _respond will ask, or the prefixes part ways
+                if PITCH_ENDPOINT != "off" and self.user["id"] == accounts.OWNER and text.strip():
+                    frames = self._pitch_end(ep, text, frames)
+                if frames is not None:
                     ep.end_frames = frames
                     logger.info("smart endpoint: %d ms after %r", frames * FRAME_MS, text[-50:])
                     if frames == HOLD_END_FRAMES:
                         self._bc_window = (ep.voiced, text)  # mid-thought: the moment a listener says "mm"
+                        if WORD_HELP != "off" and self.user["id"] == accounts.OWNER and is_searching(text):
+                            self._word = {"voiced": ep.voiced, "partial": text, "task": None}
             if ep.in_speech and ep.silence_frames == BC_PAUSE_FRAMES and EVALUATOR and self._spec \
                     and self._spec[0].done() and not self._spec[0].cancelled() and self._spec[0].exception() is None:
                 self._start_eval(self._spec[0].result(), ep.voiced * FRAME_MS)
@@ -1403,8 +1707,25 @@ class Session:
         logger.info("soft barge-in: %r, an interruption", said[:60])
         await self._barge_in(soft["frames"])
 
+    async def _hold_on(self, timing: dict) -> bool:
+        """He stopped her with "wait": "Yeah?" at once, then she listens (HOLD). False: no clip, a normal turn."""
+        style = self._style()
+        if not self._chunked or style.get("whisper") or (clip := pick_filler("_hold", style.get("voice", "leo"))) is None:
+            return False
+        if style.get("volume", 1.0) < 1.0:
+            clip = rocky_voice.scale_wav(clip, style["volume"])
+        self._barged_at = 0.0
+        timing["hold"] = True
+        self._timing = timing
+        await self.set_state("speaking")
+        await self._send_audio(clip)
+        await self.ws.send_json({"type": "audio_end", "chunks": 1})
+        logger.info("held on: %r after he cut in", _last_filler)
+        return True
+
     async def _barge_in(self, speech: list[bytes]) -> None:
         """The user talked over her: stop, and listen from where they started."""
+        self._barged_at = time.monotonic()  # a bare "wait" now gets "yeah?" (HOLD)
         self._cut_turn("voice")
         await self.ws.send_json({"type": "barge_in"})
         self._drop_spec()
@@ -1503,12 +1824,14 @@ class Session:
                     self._nonverbal = True
                     logger.info("a sound but no words (a laugh?): still listening")
                     await self.set_state("idle", again=True)
+                    await self._laugh_back(pcm)
                     return
                 logger.info("no speech recognized; back to idle")
                 await self.set_state("idle")
                 return
             self._nonverbal = False
             self.heard_at = time.monotonic()
+            self._log_word_guess(text)
             self._log_partials_vs(text)
             self._log_evals(text, len(pcm) // 32)
             await self.ws.send_json({"type": "transcript", "text": text})
@@ -1516,6 +1839,9 @@ class Session:
                 # Idle without a reply: the satellite goes back to the wake word, no follow-up window.
                 logger.info("closer %r: conversation over, back to the wake word", text)
                 await self.set_state("idle")
+                return
+            if time.monotonic() - self._barged_at < HOLD_WINDOW_S and _HOLD.fullmatch(text) and \
+                    await self._hold_on(timing):
                 return
         except asyncio.CancelledError:
             raise
@@ -1544,9 +1870,84 @@ class Session:
         if level is not None:
             self._level_base = level if self._level_base is None else 0.8 * self._level_base + 0.2 * level
             self._level_turns += 1
+        if (tone := self._tone(pcm, text)):
+            note = f"{note} {tone}" if note else tone
         if note:
             logger.info("delivery: %s", note[:80])
         await self._respond(text, timing, no_wake=self._no_wake and self.role == "satellite", delivery=note)
+
+    async def _laugh_back(self, pcm: bytes) -> None:
+        """He laughed at what she just said: she laughs with him (LAUGH_BACK)."""
+        import night
+        if not LAUGH_BACK or self._style().get("voice") != "tara" or night.is_night():
+            return
+        if time.monotonic() - self._spoke_until > LAUGH_WINDOW_S:
+            return
+        if not (clip := laugh_clip(pcm, self._bc_clip)):
+            return
+        self._bc_clip = clip
+        if self.role == "satellite":
+            self._deaf_until = time.monotonic() + LAUGH_DEAF_S
+        await self.ws.send_json({"type": "overlay", "clip": clip, "gain": 1.0, "voice": "tara", "laugh": True})
+        logger.info("laughing with him: %r after %d ms of his laugh", clip, _voiced_ms(pcm))
+
+    def _pitch_end(self, ep, text: str, frames: int | None) -> int | None:
+        """The pitch's say on this pause (PITCH_ENDPOINT): logged always, acted on only when "on"."""
+        kind = "question" if frames == QUICK_END_FRAMES else "trailing" if frames == HOLD_END_FRAMES else "statement"
+        try:
+            fall = final_fall(ep.snapshot())
+        except Exception:
+            logger.warning("pitch fall failed", exc_info=True)
+            fall = None
+        pitch = None
+        if kind == "statement" and fall is not None:
+            pitch = PITCH_END_FRAMES if fall >= PITCH_FALL_ST else PITCH_HOLD_FRAMES if fall <= PITCH_LEVEL_ST else None
+        use = pitch if PITCH_ENDPOINT == "on" and pitch is not None else frames
+        self._pause = {"voiced": ep.voiced, "kind": kind, "fall": fall, "words": len(text.split()),
+                       "decided_ms": ep.silence_frames * FRAME_MS, "max_sil": ep.silence_frames,
+                       "pitch_ms": pitch * FRAME_MS if pitch else None,
+                       "applied": use if use is not None else ep.end_frames}
+        if pitch is not None:
+            logger.info("pitch endpoint (%s): fall %.1f st -> %d ms", PITCH_ENDPOINT, fall, pitch * FRAME_MS)
+        return use
+
+    def _log_pause(self, outcome: str, silence_ms: int) -> None:
+        """One pause's numbers (no words) and what happened: he went on, or the turn ended."""
+        p, self._pause = self._pause, None
+        row = {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "mic": self.role or "web",
+               "mode": PITCH_ENDPOINT, "outcome": outcome, "silence_ms": silence_ms,
+               **{k: p[k] for k in ("kind", "fall", "words", "decided_ms", "pitch_ms")},
+               "applied_ms": p["applied"] * FRAME_MS}
+        try:
+            with open(_ENDPOINT_LOG, "a", encoding="utf-8") as f:
+                f.write(json.dumps(row) + "\n")
+        except OSError:
+            logger.warning("pause log not saved", exc_info=True)
+
+    def _tone(self, pcm: bytes, text: str) -> str | None:
+        """His pitch, range and pauses against his own normal on this mic (VoiceNorm). Only his turns teach it: the
+        owner's connection, and never a voice the speaker check already called someone else's. ~3 ms."""
+        if self.user["id"] != accounts.OWNER:
+            return None
+        task = getattr(self, "_speaker_task", None)
+        if task and task.done() and not task.cancelled() and not task.exception() and \
+                (task.result() or {}).get("verdict") == "unknown":
+            return None
+        try:
+            feats = prosody(pcm, text)
+            if not feats:
+                return None
+            mic = self.role or "web"
+            z = _VOICE_NORM.z(mic, feats)
+            self._tempo = tempo_for(z, self._tempo)
+            note = tone_note(feats, z)
+            if MOOD_TURNS and note and "lower and flatter" in note:
+                self._mood = ("tender", MOOD_TURNS)  # he sounds down: gentle from this reply on
+            _VOICE_NORM.add(mic, feats, z, note)
+            return note
+        except Exception:
+            logger.warning("tone reading failed", exc_info=True)
+            return None
 
     async def _log_speaker(self, pcm: bytes, text: str) -> dict | None:
         """Who the voice sounds like, logged with the turn (no words: just the first few); the verdict is
@@ -1579,6 +1980,7 @@ class Session:
         """LLM + TTS for one user message, or for a prompt the server writes
         itself (the alarm briefing's live fallback)."""
         stage, input_desc, started = "LLM", f"{len(text)} chars", time.monotonic()
+        slow = asyncio.create_task(self._slow_hm(timing)) if SLOW_HM_S and mode == "voice" and self._chunked else None
         try:
             # Chunked clients get one WAV per piece, synthesized while the LLM
             # is still writing; the rest get the whole reply as one WAV.
@@ -1686,6 +2088,41 @@ class Session:
             raise
         except Exception as exc:
             await self._fail(stage, f"{type(exc).__name__}: {exc}", input_desc, started)
+        finally:
+            if slow:
+                slow.cancel()
+            self._carry_mood(" ".join(str(seg.get("text", "")) if isinstance(seg, dict) else str(seg)
+                                      for seg in self._said or []))
+
+    def _log_word_guess(self, final: str) -> None:
+        """WORD_HELP's shadow log: her guess in his searching pause, and whether he then said it."""
+        w, self._word = self._word, None
+        if not w or not w["task"] or not w["task"].done() or w["task"].cancelled() or not (guess := w["task"].result()):
+            return
+        row = {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "mode": WORD_HELP, "guess": guess,
+               "said_next": " ".join(final.split()[len(w["partial"].split()):][:6]),
+               "hit": word_hit(guess, w["partial"], final)}
+        logger.info("word help (%s): guessed %r, %s", WORD_HELP, guess, "hit" if row["hit"] else "miss")
+        try:
+            with open(_WORD_LOG, "a", encoding="utf-8") as f:
+                f.write(json.dumps(row) + "\n")
+        except OSError:
+            pass
+
+    def _carry_mood(self, reply: str) -> None:
+        """After a reply: a new feeling starts MOOD_TURNS replies of it; otherwise the last one fades by one."""
+        if MOOD_TURNS and (mood := mood_of(reply)):
+            self._mood = (mood, MOOD_TURNS)
+        elif self._mood:
+            self._mood = (self._mood[0], self._mood[1] - 1) if self._mood[1] > 1 else None
+
+    async def _slow_hm(self, timing: dict) -> None:
+        """Her "hm" when the reply is slow to start (SLOW_HM_S after he stopped talking)."""
+        import night
+        await asyncio.sleep(max(0.0, SLOW_HM_S - (time.monotonic() - (self._speech_end or time.monotonic()))))
+        if self.state == "thinking" and "llm_ttft_ms" not in timing and self._style().get("voice") == "tara" \
+                and not night.is_night():
+            await self._say_filler("_slow", timing)
 
     async def _log_partial(self, pcm: bytes) -> None:
         """What the user has said so far, while they're still talking (full duplex, slice 2: logged only)."""
@@ -1866,7 +2303,8 @@ class Session:
         """At most one filler a turn, and only before any of the reply's own audio:
         chunked clients queue it ahead of the reply, back to back."""
         style = self._style()
-        if self.state != "thinking" or (filler := pick_filler(kind, style.get("voice", "leo"))) is None:
+        after_hm = timing.get("filler") == "_slow" and "tts_first_ms" not in timing and kind != "_slow"
+        if (self.state != "thinking" and not after_hm) or (filler := pick_filler(kind, style.get("voice", "leo"))) is None:
             return
         if style.get("whisper"):
             return  # a full-voice "let me see" would break the whisper
@@ -1887,7 +2325,11 @@ class Session:
         try:
             if time.monotonic() < self._alarm_until:
                 return mind.alarm_style(self.user["id"])
-            return mind.voice_style(self.user["id"])
+            style = mind.voice_style(self.user["id"])
+            pace = self._tempo * (MOOD_TEMPO[self._mood[0]] if self._mood else 1.0)
+            if abs(pace - 1.0) > 0.01 and style.get("voice") == "tara":
+                style = {**style, "tempo": style.get("tempo", 1.0) * pace}  # his pace and her mood, on top of his setting
+            return style
         except Exception:  # settings are a nicety: never let them stop a reply
             return {}
 
@@ -1953,10 +2395,16 @@ class Session:
         if self._conversation_id is None:
             # The first turn of a new conversation brings its own memory note: warmed without it, that turn re-read
             # ~2k tokens (2.2-2.6 s to his voice instead of ~1 s, 2026-11-10). Make the conversation now, so the
-            # warm-up caches exactly the prompt his first words will extend.
+            # warm-up caches exactly the prompt his first words will extend; keep_warm's spare is already warm.
             db = initalize_db()
-            db.purge_premades(self.user["id"])
-            self._conversation_id = self._premade = db.create_conversation(db.PREMADE_TITLE, self.user["id"])["id"]
+            spare = _SPARE.pop(self.user["id"], (None, 0.0))[0]
+            conv = db.get_conversation(spare, self.user["id"]) if spare else None
+            if conv and conv["title"] == db.PREMADE_TITLE:
+                self._conversation_id = self._premade = spare
+                logger.info("took the warm spare conversation")
+            else:
+                db.purge_premades(self.user["id"])
+                self._conversation_id = self._premade = db.create_conversation(db.PREMADE_TITLE, self.user["id"])["id"]
         self._warming = asyncio.create_task(warm_cache(self.user, self._context, self._conversation_id))
 
     async def _send_prepared(self, audio: list[bytes]) -> None:
@@ -1968,11 +2416,64 @@ class Session:
 
     async def close(self) -> None:
         SATELLITES.discard(self)
+        SESSIONS.discard(self)
         if self._premade:
             initalize_db().drop_premade(self._premade, self.user["id"])  # nobody spoke in it
         if self._turn and not self._turn.done():
             self._turn.cancel()
         await self.http.aclose()
+
+
+def _busy(s: "Session") -> bool:
+    """Talking or being answered. The web page sits in "listening" all through voice mode, so that alone isn't."""
+    return s.state in ("thinking", "speaking") or (s.state == "listening" and s.endpointer.in_speech)
+
+
+def _stale(user_id: str, cid: str) -> bool:
+    import agent_stream
+    conv = initalize_db().get_conversation(cid, user_id)
+    return bool(conv) and agent_stream._note_stale(conv)
+
+
+async def _warm_spare(user: dict) -> None:
+    """One pre-made conversation for his next session, warm: made, or remade before it's purged, and re-warmed when
+    its note goes stale or KEEP_WARM_S has passed."""
+    db, uid, now = initalize_db(), user["id"], time.monotonic()
+    cid, made = _SPARE.get(uid, (None, 0.0))
+    if cid and (now - made > SPARE_MAX_AGE_S or not db.get_conversation(cid, uid)):
+        db.drop_premade(cid, uid)
+        cid = None
+    if not cid:
+        cid = db.create_conversation(db.PREMADE_TITLE, uid)["id"]
+        _SPARE[uid] = (cid, now)
+        _spare_warmed.pop(uid, None)
+    if now - _spare_warmed.get(uid, -1e9) >= KEEP_WARM_S or _stale(uid, cid):
+        _spare_warmed[uid] = now
+        await warm_cache(user, None, cid)
+
+
+async def keep_warm() -> None:
+    """Her prompts stay read while nobody's talking (KEEP_WARM_S): started with the server."""
+    if not KEEP_WARM_S:
+        return
+    while True:
+        await asyncio.sleep(KEEP_WARM_CHECK_S)
+        try:
+            if any(_busy(s) for s in SESSIONS):
+                continue  # someone's talking: their turn has the GPU
+            for s in list(SESSIONS):
+                if s.user["id"] != accounts.OWNER or not s._conversation_id:
+                    continue
+                if time.monotonic() - s._warmed_at >= KEEP_WARM_S or _stale(s.user["id"], s._conversation_id):
+                    s._warm(force=True)
+                    if s._warming:
+                        await s._warming
+            if owner := accounts.shared().get_user(accounts.OWNER):
+                await _warm_spare(owner)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.warning("keep_warm pass failed", exc_info=True)
 
 
 @router.websocket("/ws/music-tap")
@@ -1994,6 +2495,7 @@ async def voice_ws(ws: WebSocket) -> None:
         return
 
     session = Session(ws, user)
+    SESSIONS.add(session)
     logger.info("voice session opened for %s (frame=%dms, vad=%s)", user["username"], FRAME_MS, session.endpointer.cfg)
     warm_fillers()
     try:

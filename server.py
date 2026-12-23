@@ -46,7 +46,7 @@ import alarms
 from alarms import run_scheduler as run_alarm_scheduler
 from episodic import run_memory_writer
 from mind import run_reflection, voice_style
-from voice_ws import SATELLITES, VOICE_TOKEN, same_origin, synthesize_ahead, router as voice_router
+from voice_ws import SATELLITES, VOICE_TOKEN, keep_warm, same_origin, synthesize_ahead, router as voice_router
 
 logger = logging.getLogger(__name__)
 
@@ -81,8 +81,10 @@ async def lifespan(app: FastAPI):
     on_email = asyncio.create_task(email_threads.run())  # email conversations: replies toward his goal
     on_asks = asyncio.create_task(asks.run())  # he asks first: emails that want an answer, promises not kept
     on_night = asyncio.create_task(night.run())  # night starts and ends for the satellites; the bedtime nudge
+    on_warm = asyncio.create_task(keep_warm())  # her prompts read ahead while nobody talks: fast first answers
     diagnostics.start_watchdog()  # logs any stall of the event loop, with what was running
     yield
+    on_warm.cancel()
     on_greetings.cancel()
     on_reminders.cancel()
     on_proactive.cancel()

@@ -344,7 +344,11 @@ def process(x: np.ndarray, sr: int, text: str = "", final: bool = True, style: d
     question chime and the closing fade. style: his voice settings ({"whisper": bool, "volume": 0-1, "tempo": float})."""
     whisper, volume = bool((style or {}).get("whisper")), float((style or {}).get("volume", 1.0))
     if (style or {}).get("voice") == "tara":
-        # Tara is herself: no shift, chords or chime. Volume only; a whisper is just quieter for now.
+        # Tara is herself: no shift, chords or chime. Volume only; a whisper is just quieter for now. Her pace can
+        # follow his (voice_ws.Session._tempo, a few percent): WSOLA keeps her pitch, and what's sent never changes.
+        tempo = float((style or {}).get("tempo") or 1.0)
+        if abs(tempo - 1.0) > 0.01:
+            x = _stretch(x, 1.0 / tempo, sr, _cache)
         return x * volume * (WHISPER_LEVEL if whisper else 1.0)
     tempo = (style or {}).get("tempo")
     voice = _shift(x, PITCH_SEMITONES, sr, _cache, tempo=tempo)

@@ -3726,7 +3726,7 @@ function playReply(data) {
 // browser's echo cancellation keeps it out of the mic, so listening carries on underneath it.
 const bcClips = {};
 async function playBackchannel(ev) {
-  if (V.state !== "listening" || !V.ctx || !/^[a-z-]+$/.test(ev.clip || "")) return;
+  if ((V.state !== "listening" && !ev.laugh) || !V.ctx || !/^[a-z-]+$/.test(ev.clip || "")) return;
   const name = `thursday-${ev.voice === "tara" ? "tara-" : ""}bc-${ev.clip}.wav`;
   try {
     bcClips[name] ||= await V.ctx.decodeAudioData(await (await fetch(`/assets/sounds/${name}`)).arrayBuffer());

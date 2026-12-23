@@ -172,7 +172,7 @@ OFFLINE_WAV = SOUNDS / "thursday-offline.wav"  # woken while the Mac is unreacha
 ERROR_WAV = SOUNDS / "thursday-error.wav"      # a turn failed on the server
 MIC_OFF_WAV = SOUNDS / "thursday-mic-off.wav"
 MIC_ON_WAV = SOUNDS / "thursday-mic-on.wav"
-BACKCHANNEL_CLIPS = {"mm", "right", "go-on", "copy"}
+BACKCHANNEL_CLIPS = {"mm", "right", "go-on", "copy", "chuckle", "laugh", "laugh-big"}  # laughs: voice_ws LAUGH_BACK
 
 
 def _dbfs(pcm: bytes) -> float:
