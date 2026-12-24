@@ -1,0 +1,96 @@
+# THURSDAY for iPhone, phase 1 (2026-12-23): the web app's own page, full screen, in a native shell.
+# Generate the Xcode project:  cd ios/Thursday && xcodegen
+# Signing: Local.xcconfig (git-ignored) holds DEVELOPMENT_TEAM; copy Local.xcconfig.example and put your team ID in.
+name: Thursday
+options:
+  deploymentTarget:
+    iOS: "18.0"
+  createIntermediateGroups: true
+configFiles:
+  Debug: Local.xcconfig
+  Release: Local.xcconfig
+packages:
+  ThursdayKit:
+    path: ../ThursdayKit
+targets:
+  Thursday:
+    type: application
+    platform: iOS
+    sources:
+      - Thursday
+      - Shared
+    dependencies:
+      - package: ThursdayKit
+      - target: ThursdayWidgets
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.daniel52510.thursday
+        PRODUCT_NAME: THURSDAY
+        MARKETING_VERSION: "0.1"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_PREVIEWS: NO
+    entitlements:
+      # The app group: the widgets read the login and the last snapshot the app shares (Shared/WidgetLink.swift).
+      path: Thursday/Thursday.entitlements
+      properties:
+        com.apple.security.application-groups: [group.io.github.daniel52510.thursday]
+    info:
+      path: Thursday/Info.plist
+      properties:
+        CFBundleDisplayName: THURSDAY
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        UILaunchScreen:
+          UIColorName: Ground
+        UIBackgroundModes: [audio]
+        NSMicrophoneUsageDescription: THURSDAY listens when you talk to her, and for "Hey THURSDAY" on the stand.
+        NSCameraUsageDescription: Only when you turn the camera on, so you can show THURSDAY something.
+        NSLocalNetworkUsageDescription: THURSDAY runs on your Mac at home; the app talks to it over your network.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoadsInWebContent: true
+          NSAllowsLocalNetworking: true
+        CFBundleURLTypes:
+          - CFBundleURLName: io.github.daniel52510.thursday
+            CFBundleURLSchemes: [thursday]
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        ITSAppUsesNonExemptEncryption: false
+        NSSupportsLiveActivities: true
+  ThursdayWidgets:
+    # The Live Activity (lock screen, Dynamic Island, StandBy) and the home screen and StandBy widgets.
+    type: app-extension
+    platform: iOS
+    sources:
+      - Widgets
+      - Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.daniel52510.thursday.widgets
+        PRODUCT_NAME: ThursdayWidgets
+        MARKETING_VERSION: "0.1"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
+        SKIP_INSTALL: YES
+    entitlements:
+      path: Widgets/ThursdayWidgets.entitlements
+      properties:
+        com.apple.security.application-groups: [group.io.github.daniel52510.thursday]
+    info:
+      path: Widgets/Info.plist
+      properties:
+        CFBundleDisplayName: THURSDAY
+        # A new build number each install: iOS caches a widget extension by it (scripts: CURRENT_PROJECT_VERSION=…)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true  # the widgets ask THURSDAY on the LAN, as the app does
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension

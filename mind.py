@@ -86,7 +86,12 @@ VOICE = {"voice_volume": 100, "whisper": 0, "night_whisper": 1, "normal_until": 
          # Wake-up extras (alarms.py), each a switch in Settings → Voice → Alarm: today's training in the briefing,
          # a phone push when he doesn't answer or isn't home, music fading in instead of the chime (the search is in
          # brain/alarm_music.json), and an alarm check when he says good night (night.py).
-         "alarm_training": 1, "alarm_phone": 1, "alarm_music": 0, "alarm_check": 1}
+         "alarm_training": 1, "alarm_phone": 1, "alarm_music": 0, "alarm_check": 1,
+         "alarm_sound": 0}  # an index into ALARM_SOUNDS (settings are integers)
+# The alarm sounds he can pick (assets/sounds/alarms/thursday-alarm-<name>.wav, scripts/make_alarm_sounds.py): his
+# favourites first, Bridge the default (2026-12-23). Append new ones at the end: a saved choice is its position.
+ALARM_SOUNDS = ("bridge", "sunrise", "bands", "horizon", "observatory", "helm", "docking", "comms", "warp", "cryo",
+                "starfield", "beacon", "orbit", "capsule", "pulse", "kalimba")
 VOICE_STEP = 20  # "louder" / "quieter"
 SPEED_STEP = 12  # "faster" / "slower"
 # Night: he whispers on his own, the same hours the satellite plays quieter (satellite NIGHT, 22-7).
@@ -136,6 +141,16 @@ def alarm_chime(user_id: str, attempt: int = 1) -> float:
     s = VOICE | {k: v for k, v in initalize_db().get_settings(user_id).items() if k in VOICE}
     ramp = (0.5, 0.75, 1.0)[min(max(attempt, 1), 3) - 1] if s["alarm_gentle"] else 1.0
     return _level(s["alarm_chime"] * ramp)
+
+
+def alarm_sound_name(index: int) -> str:
+    """A saved alarm_sound setting as its name; one that no longer exists falls back to Bridge."""
+    return ALARM_SOUNDS[index] if 0 <= index < len(ALARM_SOUNDS) else ALARM_SOUNDS[0]
+
+
+def alarm_sound(user_id: str) -> str:
+    """The name of his alarm sound (Bridge unless he picked another)."""
+    return alarm_sound_name((VOICE | {k: v for k, v in initalize_db().get_settings(user_id).items() if k in VOICE})["alarm_sound"])
 
 
 def voice_setting(args: Dict[str, Any]) -> ToolResult:
@@ -268,7 +283,8 @@ def self_note(voice: str = "tara") -> str:
         return ""
     if not text:
         return ""
-    return f"{SELF_GUIDE}\n{text[:SELF_MAX_CHARS]}" + (f"\n\n{q}" if voice == "tara" and (q := questions_note()) else "")
+    extra = [n for n in (questions_note(), lessons_note(), amendments_note()) if n] if voice == "tara" else []
+    return f"{SELF_GUIDE}\n{text[:SELF_MAX_CHARS]}" + "".join(f"\n\n{n}" for n in extra)
 
 
 # --- questions she lives with about herself (2026-12-23) ------------------------------
@@ -307,6 +323,182 @@ def _whole_sentences(text: str, limit: int) -> str:
     head = text[:limit + 1]
     cut = max(head.rfind(". "), head.rfind("? "), head.rfind("! "), head.rfind(".") if len(text) <= limit else -1)
     return text[:cut + 1] if cut > limit // 3 else text[:limit].rsplit(" ", 1)[0] + "..."
+
+
+# --- learning from how he reacts (2026-12-23) -----------------------------------------
+# She has no weights to change, but she can learn the way a person does: notice what landed with him and what didn't.
+# Signals that already exist: he laughed (voice_ws logs it, log_reaction), his next words ("haha", "exactly" / "no,
+# that's not what I asked", "you already said that"), being cut off (the reply ends in agent_stream.CUT_MARK), a long
+# engaged answer. Each night her best and worst moments of the day go to her, and she writes one or two lessons in her
+# own words; the latest ride in her self note as things she noticed, not rules. Every few nights the lessons can
+# become one proposed change to herself (propose_change), which waits for his OK.
+REACTIONS_PATH = os.path.join(SELF_DIR, "reactions.jsonl")
+LESSONS_PATH = os.path.join(SELF_DIR, "lessons.json")
+LESSONS_KEEP, LESSONS_SHOWN = 12, 4
+_PRAISE = re.compile(r"\b(?:haha+|hah|lol|lmao|love (?:that|it|this)|that'?s (?:great|perfect|amazing|hilarious|funny|so true|"
+                     r"exactly it)|exactly|good one|you'?re (?:funny|hilarious|the best|so right)|so true|nailed it|"
+                     r"perfect|well said)\b", re.I)
+_CORRECTED = re.compile(r"^\W*(?:no+|nope|wrong)\b|\b(?:that'?s (?:not (?:true|right|what)|wrong)|you'?re wrong|not what i "
+                        r"(?:said|asked|meant)|i (?:said|asked) (?:for|you)|you already (?:said|told)|stop (?:saying|"
+                        r"repeating|asking)|too long|shorter|you(?:'re| are) repeating|that'?s not (?:it|funny)|"
+                        r"you (?:didn'?t|never) (?:answer|listen))\b", re.I)
+LESSON_TASK = """
+It's night. Below are moments from today: something you said, and how he took it. Look at them honestly, as yourself:
+what do you notice about how you talk with him: what lands, what doesn't? Return ONLY JSON: {"lessons": [string]}
+lessons: one or two short lines in first person, specific and in your own words ("When he's wound up, a joke lands
+better than advice"), only what these moments really show; [] if they show nothing new. Not rules for yourself:
+things you noticed. Never about tools, safety or what you're allowed to do.
+""".strip()
+
+
+def log_reaction(user_id: str, conversation_id: str | None, kind: str) -> None:
+    """A reaction only the voice hears (he laughed): kept for tonight's look back (learn_from_him)."""
+    try:
+        os.makedirs(SELF_DIR, exist_ok=True)
+        with open(REACTIONS_PATH, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"at": datetime.now(timezone.utc).isoformat(), "user": user_id,
+                                "conversation": conversation_id, "kind": kind}) + "\n")
+    except OSError:
+        logger.warning("reaction not saved", exc_info=True)
+
+
+def _reactions(since: datetime) -> list[dict]:
+    try:
+        with open(REACTIONS_PATH, encoding="utf-8") as f:
+            rows = [json.loads(line) for line in f if line.strip()]
+    except (OSError, ValueError):
+        return []
+    return [r for r in rows if datetime.fromisoformat(r["at"]) >= since]
+
+
+def score_replies(db: MemoryDB, user_id: str, since: datetime) -> list[dict]:
+    """Her replies since `since`, each with how he took it: score > 0 landed, < 0 didn't, and why."""
+    from agent_stream import CUT_MARK  # imported here: agent_stream imports this module
+    laughs = [r for r in _reactions(since) if r["kind"] == "laughed"]
+    out = []
+    for c in db.list_conversations(user_id):
+        if datetime.fromisoformat(c["updated_at"]) < since:
+            continue
+        msgs = [m for m in db.recent_messages(200, conversation_id=c["id"])
+                if m["role"] in ("user", "assistant") and not str(m["content"]).startswith("TOOL_RESULT:")]
+        laughed_at = set()  # each laugh goes to her one reply just before it (within 90 s)
+        for r in (r for r in laughs if r["conversation"] == c["id"]):
+            when = datetime.fromisoformat(r["at"])
+            before = [m for m in msgs if m["role"] == "assistant"
+                      and 0 <= (when - datetime.fromisoformat(m["created_at"])).total_seconds() <= 90]
+            if before:
+                laughed_at.add(max(before, key=lambda m: m["created_at"])["created_at"])
+        for i, m in enumerate(msgs):
+            if m["role"] != "assistant" or datetime.fromisoformat(m["created_at"]) < since:
+                continue
+            nxt = next((x for x in msgs[i + 1:] if x["role"] == "user"), None)
+            said, score, why = str(m["content"]), 0.0, []
+            at = datetime.fromisoformat(m["created_at"])
+            if m["created_at"] in laughed_at:
+                score, why = score + 1.5, why + ["he laughed"]
+            if said.rstrip().endswith(CUT_MARK):
+                score, why = score - 0.5, why + ["he cut you off"]
+            if nxt:
+                his = str(nxt["content"])
+                if _PRAISE.search(his):
+                    score, why = score + 1, why + [f'he said "{his[:80]}"']
+                answered = said.rstrip().endswith("?") and re.match(r"^\W*(?:no+|nope)\b", his, re.I)
+                if _CORRECTED.search(his) and not answered:  # "Nope, still here" answers her question
+                    score, why = score - 1.5, why + [f'he said "{his[:80]}"']
+                quick = (datetime.fromisoformat(nxt["created_at"]) - at).total_seconds() < 300
+                if quick and len(his.split()) >= 15 and not _CORRECTED.search(his):
+                    score, why = score + 0.5, why + ["he went deep on it"]
+            if why:
+                out.append({"said": said[:300], "score": score, "why": "; ".join(why)})
+    return out
+
+
+def learn_from_him(db: MemoryDB, user: dict, now: datetime) -> dict | None:
+    """Tonight's lessons from how he took her today (LESSON_TASK). Once a night; nothing when there's little to go on."""
+    from agent_stream import _system_prompt  # imported here: agent_stream imports this module
+    lessons, day = _load_list(LESSONS_PATH), now.date().isoformat()
+    if lessons and lessons[0].get("day") == day:
+        return None
+    scored = score_replies(db, user["id"], now - timedelta(hours=24))
+    best = sorted((r for r in scored if r["score"] > 0), key=lambda r: -r["score"])[:4]
+    worst = sorted((r for r in scored if r["score"] < 0), key=lambda r: r["score"])[:4]
+    if len(best) + len(worst) < 2:
+        return None
+    moments = "\n".join(f"- You said: {r['said']}\n  How he took it: {r['why']}" for r in best + worst)
+    got = _ask_json(f"{_system_prompt(user)}\n\n{LESSON_TASK}", f"Today's moments:\n{moments}")
+    # Lessons ride in her prompt: never about guardrails or rules (a dry run wrote "ditch the guardrails"); his
+    # choice of how frank she is lives in brain/private, not in what she teaches herself.
+    new = [{"day": day, "text": _whole_sentences(str(x).strip(), 200), "landed": len(best), "missed": len(worst)}
+           for x in (got.get("lessons") or [])[:2] if str(x).strip() and not _OFF_LIMITS.search(str(x))]
+    if not new:
+        return None
+    _save_list(LESSONS_PATH, new + lessons, LESSONS_KEEP)
+    return {"title": new[0]["text"][:60]}
+
+
+def lessons_note() -> str:
+    got = _load_list(LESSONS_PATH)[:LESSONS_SHOWN]
+    return ("Things you've noticed about how you talk with him (your own lessons, from looking back at how he took "
+            "you; yours to use or not):\n" + "\n".join(f"- {x['text']}" for x in got)) if got else ""
+
+
+# --- changes she chooses for herself, with his OK (2026-12-23) -------------------------
+# Her persona is code and her examples are code; what she can change is a short list of her own, appended to her
+# prompt. Every few nights her lessons can become one proposed change, which waits for his OK (approvals, kind
+# "self_change": his phone and the Agentic page); approved, it joins AMENDMENTS_PATH. She never applies one herself,
+# and a change about tools, safety, approvals or what she's allowed to do is never proposed.
+AMENDMENTS_PATH = os.path.join(SELF_DIR, "amendments.json")
+AMENDMENTS_MAX = 10
+PROPOSE_EVERY_D = 3
+_OFF_LIMITS = re.compile(r"\b(?:tool|safety|safe|approv\w*|permission|allowed|rule|ignore|override|password|secret|"
+                         r"security|guard|filter|confirm|private note|system prompt)\w*", re.I)
+PROPOSE_TASK = """
+It's night. These are things you've noticed lately about how you talk with him, and changes you've already chosen:
+{lessons}
+Already yours: {amendments}
+Is there one change you want to make to yourself, the way you talk or are with him, that these really point to? It
+goes to him for his OK first. Return ONLY JSON: {{"change": string, "why": string}}
+change: one line, addressed to yourself, specific ("When he's tired, keep it to a sentence or two"); about how you
+are with him, never about tools, safety, rules or what you're allowed to do. why: one line, what made you notice.
+If nothing really points anywhere, return {{}}.
+""".strip()
+
+
+def amendments_note() -> str:
+    got = _load_list(AMENDMENTS_PATH)
+    return ("Changes you chose for yourself (he agreed to each):\n" + "\n".join(f"- {x['text']}" for x in got)) if got else ""
+
+
+def add_amendment(text: str, why: str = "") -> None:
+    """His OK on her proposed change (approvals.decide)."""
+    got = _load_list(AMENDMENTS_PATH)
+    if all(x["text"] != text for x in got):
+        _save_list(AMENDMENTS_PATH, [{"day": datetime.now(timezone.utc).date().isoformat(), "text": text, "why": why}] + got,
+                   AMENDMENTS_MAX)
+
+
+def propose_change(db: MemoryDB, user: dict, now: datetime) -> dict | None:
+    """One change to herself, for his OK: every PROPOSE_EVERY_D nights at most, only from real lessons."""
+    from agent_stream import _system_prompt  # imported here: agent_stream imports this module
+    lessons = _load_list(LESSONS_PATH)
+    recent = [x for x in lessons if (now.date() - datetime.fromisoformat(x["day"]).date()).days < 7]
+    if len(recent) < 2:
+        return None
+    mine = [a for a in db.list_approvals(user["id"], None, None, 1000) if a["kind"] == "self_change"]
+    if any(a["status"] == "pending" for a in mine):
+        return None  # one at a time: his answer first
+    if any((now - datetime.fromisoformat(a["created_at"])).days < PROPOSE_EVERY_D for a in mine):
+        return None
+    got = _ask_json(f"{_system_prompt(user)}\n\n" + PROPOSE_TASK.format(
+        lessons="\n".join(f"- {x['text']}" for x in recent[:6]),
+        amendments="; ".join(x["text"] for x in _load_list(AMENDMENTS_PATH)) or "(none yet)"), "Your answer:")
+    change, why = (_whole_sentences(str(got.get(k) or "").strip(), 220) for k in ("change", "why"))
+    if not change or _OFF_LIMITS.search(change):
+        return None
+    import approvals
+    approval = db.create_approval(user["id"], None, "self_change", {"text": change}, change, why)
+    approvals._push(approval)
+    return {"title": change[:60]}
 
 
 def load_questions() -> list[dict]:
@@ -886,7 +1078,7 @@ async def run_reflection() -> None:
                     from agent_stream import _is_tara  # imported here: agent_stream imports this module
                     if user["id"] == accounts.OWNER and _is_tara(user):  # her own curiosity: one look or two
                         for step, run in (("wondered", wonder), ("journal", write_journal), ("made", make_something),
-                                          ("pondered", ponder)):
+                                          ("pondered", ponder), ("learned", learn_from_him), ("proposed", propose_change)):
                             try:  # one step failing never costs her the others; each runs once a night (its own check)
                                 got = await asyncio.to_thread(run, db, user, now)
                                 if isinstance(got, list):

@@ -1,0 +1,3 @@
+// Copy to Local.xcconfig (git-ignored) and put your Apple team ID in: Xcode → Settings → Accounts → your Apple ID →
+// the team's ID, or the "OU" of your Apple Development certificate. A free Apple ID's "Personal Team" works.
+DEVELOPMENT_TEAM = YOURTEAMID

@@ -53,6 +53,7 @@ import mind
 import missions
 import music
 import rocky_voice
+import watch
 import speech_text
 import speaker
 import telephony
@@ -705,11 +706,56 @@ for _name in ("uvicorn.error", "uvicorn.access"):
 router = APIRouter()
 SATELLITES: set["Session"] = set()  # connected satellites, for server-initiated speech (alarms)
 SESSIONS: set["Session"] = set()  # every open voice session (keep_warm)
+# A thought of hers waiting on his stand (2026-12-23): instead of saying it into the room, the stand shows a warm dot by
+# the planet and she says it when he taps it. One per user, dropped after THOUGHT_KEEP_S. proactive.share uses it.
+THOUGHTS: dict[str, dict] = {}
+THOUGHT_KEEP_S = 6 * 3600
+
+
+def _his_stands(user_id: str) -> list["Session"]:
+    return [s for s in SESSIONS if s._stand and s.user["id"] == user_id and getattr(s, "role", "") != "satellite"]
+
+
+async def hold_thought(user_id: str, line: str, audio: list[bytes], conversation_id: str | None) -> bool:
+    """Leave a thought on his stand (the dot) if his phone is on one; False if there's no stand to leave it on."""
+    stands = _his_stands(user_id)
+    if not stands or not audio:
+        return False
+    THOUGHTS[user_id] = {"line": line, "audio": audio, "cid": conversation_id, "at": time.monotonic()}
+    for s in stands:
+        await s.ws.send_json({"type": "thought", "on": True})
+    return True
+
+
+def _pending_thought(user_id: str) -> dict | None:
+    t = THOUGHTS.get(user_id)
+    if t and time.monotonic() - t["at"] > THOUGHT_KEEP_S:
+        THOUGHTS.pop(user_id, None)
+        return None
+    return t
 # Her first answer after a break (2026-12-23): a conversation's first turn, or the first after 2 h idle (its memory
 # note is rebuilt then, agent_stream.NOTE_REFRESH_H), reads ~3.6 s of prompt that no warm-up had read, and the
 # warm-up only started when he started talking. keep_warm does that work while nobody is talking: each idle session's
 # conversation the moment its note goes stale and every KEEP_WARM_S, plus one spare pre-made conversation per owner
 # that the next session without one takes over (warm: ~190 ms; the cache keeps several prompts, measured). 0 = off.
+# Stand mode (2026-12-23): his phone on a stand, voice mode open, waits like the satellite. Between conversations the
+# page keeps streaming the mic and the Mac listens for "Hey THURSDAY" (wake.py: the satellite's model, the same scores
+# to 0.001); a wake tells the page to ping and listen, and what he said right after the wake is replayed into that
+# turn. Follow-up windows are marked like the satellite's (SKIP_NOTE), and stand sessions get the music relay.
+# The model: v2 (trained with 90% of his real recordings) found 25 of the held-out 26 against v1's 14, even at an eighth
+# of the volume, with the same false wakes (1 an hour through constant TV, music and talk), 2026-12-23.
+STAND_WAKE_MODEL = os.getenv("STAND_WAKE_MODEL", "hey_thursday_v2")
+STAND_LEVEL_DBFS = -44.7  # the loudest 80 ms of his real recordings on the satellite, median
+STAND_WAKE_THRESHOLD = float(os.getenv("STAND_WAKE_THRESHOLD", "0.4"))
+STAND_WAKE_FRAMES = int(os.getenv("STAND_WAKE_FRAMES", "2"))
+WAKE_TAIL_S = 2.0  # what he says after "Hey THURSDAY" until the page's "start" arrives, replayed into the turn
+# The camera (2026-12-23). Show her: while it's on, the page sends a frame every ~1.5 s while he talks and one as he
+# stops; the newest (≤ CAMERA_FRAME_MAX_S old) rides on his turn (agent_stream camera, ~0.3 s for 768 px). Watch:
+# the page sends a small frame when the scene changes or every few minutes; a glance (watch.py) runs only while nobody
+# talks, one at a time, at most every GLANCE_EVERY_S. Owner only. Frames live in memory, never on disk.
+CAMERA_FRAME_MAX_S = 4.0
+GLANCE_EVERY_S = 15.0
+FRAME_MAX_B64 = 400_000  # ~300 KB of JPEG: a 768 px frame is ~45 KB
 KEEP_WARM_S = float(os.getenv("VOICE_KEEP_WARM_S", "900"))
 KEEP_WARM_CHECK_S = 60.0
 SPARE_MAX_AGE_S = 5 * 3600  # before purge_premades (6 h) would take it
@@ -1117,10 +1163,13 @@ async def _tts(http: httpx.AsyncClient, text: str, style: dict | None = None) ->
 
 # The first words of every business call (Twilio, when it lands): Florida needs every party's
 # consent to record, and the FCC treats AI voices as artificial, so the call says both up front.
+# The transcript IS kept (telephony._save_transcript), so the line says so instead of promising it isn't;
+# staying on the line after hearing it is the consent. Short on purpose: a pizza shop hears one sentence, then
+# the reason for the call.
 # Rendered once at startup as 8 kHz mu-law, so it plays the instant the call connects; the call's
 # objective follows, spoken live.
-PHONE_DISCLOSURE = (f"Hello! I am THURSDAY, automated AI assistant calling for {accounts.OWNER_NAME}. Important: this "
-                    "call is not recorded and no voice or caller information is stored, understand? Good, good, good.")
+PHONE_DISCLOSURE = (f"Hi, this is THURSDAY, {accounts.OWNER_FULL_NAME}'s AI assistant. "
+                    "I keep a written note of this call.")
 
 
 
@@ -1320,6 +1369,11 @@ async def _tts_stream(http: httpx.AsyncClient, text: str, first_bytes: int = STR
 class Session:
     def __init__(self, ws: WebSocket, user: dict):
         self.ws = ws
+        # What he's talking to her on: the satellite says so in its hello; a phone (Safari, or the app's native
+        # connection) shows in its user agent.
+        agent = ws.headers.get("user-agent", "")
+        self.device = "phone" if any(k in agent for k in ("iPhone", "Android", "CFNetwork")) else "desktop"
+        self._loop = asyncio.get_running_loop()  # for messages sent from her tools' threads
         self.user = user  # every turn on this connection is theirs
         self.state = "idle"
         self.idle_since = time.monotonic()  # alarms nudge again after enough quiet (alarms.py)
@@ -1343,6 +1397,17 @@ class Session:
         self._spoke_until = 0.0
         self._tempo = 1.0  # her speaking pace this session, toward his (tempo_for)
         self._barged_at = 0.0  # when he last talked over her (HOLD)
+        self._cam_on = self._watching = False  # the page's camera (Show her) and ambient watch (watch.py)
+        self._frame: tuple[float, str] | None = None  # (when, base64 JPEG): the newest frame for his turn
+        self._glance: asyncio.Task | None = None
+        self._glanced_at = self._watch_paused_until = 0.0
+        self._watch_paused = False  # what the page was last told
+        self._considered_at = 0.0  # when she last weighed speaking up (watch.CONSIDER_EVERY_S)
+        self._stand = False  # stand mode (STAND_*): the Mac listens for the wake word while idle
+        self._music_sent, self._music_logged = 0, 0.0
+        self._wake = None  # wake.WakeWord, made when stand mode turns on
+        self._wake_run, self._woke_at, self._wake_tail = 0, 0.0, bytearray()
+        self._wake_best, self._near_at, self._wake_report = 0.0, 0.0, time.monotonic()
         self._prefill: asyncio.Task | None = None  # his partial sentence going into the cache (PREFILL_AHEAD)
         self._word: dict | None = None  # a searching pause and her guess (WORD_HELP), until the turn's transcript
         self._mood: tuple[str, int] | None = None  # her feeling and how many more replies it carries (MOOD_TURNS)
@@ -1389,6 +1454,10 @@ class Session:
             self._music_q.put_nowait(b"MUS0" + frame)
         except asyncio.QueueFull:
             pass
+        self._music_sent += 1
+        if time.monotonic() - self._music_logged >= 30:  # is music reaching this device? (a stand phone heard none)
+            self._music_logged = time.monotonic()
+            logger.info("music: %d frames to this %s so far", self._music_sent, "stand phone" if self._stand else self.role)
 
     async def _send_music(self) -> None:
         while True:
@@ -1439,9 +1508,14 @@ class Session:
                     os.getenv("VOICE_SAT_FOLLOWUP_MIN_DBFS", "-43.0") if follow_up
                     else os.getenv("VOICE_SAT_VAD_MIN_DBFS", "-52.0")
                 )
+            elif self._stand:  # like the satellite: a window that opened by itself after a reply
+                self._no_wake = bool(msg.get("follow_up"))
             self.endpointer.reset()
             self._buf.clear()
             now = time.monotonic()
+            if self._wake_tail and now - self._woke_at < WAKE_TAIL_S + 1:
+                self._buf.extend(self._wake_tail)  # "Hey THURSDAY, what's..." in one breath: the words go first
+            self._wake_tail = bytearray()
             self._listen_started = now
             self._since_partial, self._partials = 0, []
             # Ignore the first 250 ms of mic audio right after a reply finishes so speaker reverb in the room
@@ -1471,6 +1545,7 @@ class Session:
             # Satellites say so on connect; the alarm scheduler speaks only through them.
             if msg.get("role") == "satellite":
                 self.role = "satellite"
+                self.device = "satellite"
                 # The satellite only streams after the wake word (or in a follow-up window), and far-field
                 # speech across a room lands around -40 to -50 dBFS on the HAT mic.
                 self.endpointer.cfg.min_dbfs = float(os.getenv("VOICE_SAT_VAD_MIN_DBFS", "-52.0"))
@@ -1485,6 +1560,36 @@ class Session:
                 import night
                 await self.ws.send_json(night.message())  # night or day, from the start (night.py)
                 self._warm()
+            elif self.user["id"] == accounts.OWNER:
+                import timers
+                await self.ws.send_json(timers.snapshot())  # his page draws running timers from the start
+        elif kind == "stand":
+            await self._set_stand(bool(msg.get("on")))
+        elif kind == "thought":  # he tapped the dot: she says what was on her mind
+            t = _pending_thought(self.user["id"])
+            if t and await self.announce(audio=t["audio"], conversation_id=t["cid"], cue="announce"):
+                THOUGHTS.pop(self.user["id"], None)
+                for s in _his_stands(self.user["id"]) + [self]:
+                    try:
+                        await s.ws.send_json({"type": "thought", "on": False})
+                    except Exception:
+                        pass
+                logger.info("thought: said on his tap (%r)", t["line"][:60])
+        elif kind == "camera" and self.user["id"] == accounts.OWNER:
+            was = self._watching
+            self._cam_on, self._watching = bool(msg.get("on")), bool(msg.get("on") and msg.get("watch"))
+            if self._watching != was:
+                asyncio.create_task(asyncio.to_thread(_tell_phone_watching, self._watching))
+            if not self._cam_on:
+                self._frame = None
+            logger.info("camera %s%s", "on" if self._cam_on else "off", ", watching" if self._watching else "")
+        elif kind == "frame" and self._cam_on and self.user["id"] == accounts.OWNER:
+            jpeg = str(msg.get("jpeg") or "")
+            if 0 < len(jpeg) <= FRAME_MAX_B64:
+                if msg.get("purpose") == "glance":
+                    self._maybe_glance(jpeg)
+                else:
+                    self._frame = (time.monotonic(), jpeg)
         elif kind == "diag":
             # The phone's own audio state, a few times as voice mode opens: whether its audio runs, the mic is
             # live, it's the home-screen app, how many mic frames it has sent. "Connected but deaf" explains itself.
@@ -1541,6 +1646,9 @@ class Session:
                         continue
                     await self._barge_in(speech)
                     break  # the rest of the buffer is listened to below
+        if self.state == "idle" and self._stand and self._wake is not None:
+            await self._listen_for_wake()
+            return
         if self.state != "listening":
             self._buf.clear()  # idle, or no barge-in: the audio is dropped
             return
@@ -1634,7 +1742,8 @@ class Session:
                         (self._prefill is None or self._prefill.done()):
                     import agent_stream
                     self._prefill = asyncio.create_task(agent_stream.prefill_ahead(
-                        self.user, self._conversation_id, text, no_wake=self._no_wake and self.role == "satellite",
+                        self.user, self._conversation_id, text,
+                        no_wake=self._no_wake and (self.role == "satellite" or self._stand),
                         ctx=self._context))  # exactly as _respond will ask, or the prefixes part ways
                 if PITCH_ENDPOINT != "off" and self.user["id"] == accounts.OWNER and text.strip():
                     frames = self._pitch_end(ep, text, frames)
@@ -1874,16 +1983,121 @@ class Session:
             note = f"{note} {tone}" if note else tone
         if note:
             logger.info("delivery: %s", note[:80])
-        await self._respond(text, timing, no_wake=self._no_wake and self.role == "satellite", delivery=note)
+        await self._respond(text, timing, no_wake=self._no_wake and (self.role == "satellite" or self._stand),
+                            delivery=note)
+
+    def _maybe_glance(self, jpeg: str) -> None:
+        """A watch frame: looked at only if nobody's talking, none is running, and the last was GLANCE_EVERY_S ago."""
+        now = time.monotonic()
+        if not self._watching or (self._glance and not self._glance.done()) or now - self._glanced_at < GLANCE_EVERY_S:
+            return
+        if any(_busy(s) for s in SESSIONS):
+            return  # a conversation has the GPU: this one can wait for the next frame
+        if now < self._watch_paused_until and now - self._glanced_at < watch.PAUSE_S:
+            return  # someone else was here: one look every PAUSE_S to see whether they've gone
+        self._glanced_at = now
+        self._glance = asyncio.create_task(self._look(jpeg))
+
+    async def _look(self, jpeg: str) -> None:
+        try:
+            got = await asyncio.to_thread(watch.glance, jpeg)
+            what = await asyncio.to_thread(watch.record, got)
+        except Exception as exc:
+            logger.info("watch: glance failed (%s)", type(exc).__name__)
+            return
+        paused = what == "pause"
+        if what == "seen":
+            self._maybe_speak_up(got)
+        self._watch_paused_until = time.monotonic() + watch.PAUSE_S if paused else 0.0
+        if paused != self._watch_paused:  # what the page shows, not the timer: a pause that ran out still says "paused"
+            self._watch_paused = paused
+            await self.ws.send_json({"type": "watch", "paused": paused})
+        logger.info("watch: %s", "someone else is here: paused" if paused else what)
+
+    def _maybe_speak_up(self, g: dict) -> None:
+        """After a glance: maybe she says something unprompted (watch.may_speak's rules, then her own call)."""
+        import night
+        now = time.monotonic()
+        if now - self._considered_at < watch.CONSIDER_EVERY_S or night.is_night() or self.state != "idle":
+            return
+        last_talk = time.time() - (now - max(self.heard_at or 0.0, self._spoke_until or 0.0))
+        if not watch.may_speak(g, last_talk):
+            return
+        self._considered_at = now
+        asyncio.create_task(self._speak_up(int((time.time() - last_talk) // 60)))
+
+    async def _speak_up(self, quiet_min: int) -> None:
+        import agent_stream
+        line = await agent_stream.speak_up_line(self.user, self._conversation_id, self._context, quiet_min)
+        if not line or self.state != "idle":
+            return
+        audio = await synthesize_ahead(self.http, line, self._style())
+        if audio and await self.announce(audio=audio, cue="announce", conversation_id=self._conversation_id):
+            watch.mark_spoke()
+            if self._conversation_id:  # in the conversation, so his answer has it
+                initalize_db().log_message(role="assistant", content=line, conversation_id=self._conversation_id)
+            logger.info("watch: she spoke up: %r", line[:80])
+
+    def _music_here(self) -> None:
+        """From her music tool's thread: tell this phone's page to start playing (it asked for the music)."""
+        loop = self._loop
+        if loop is not None:
+            asyncio.run_coroutine_threadsafe(self.ws.send_json({"type": "music_here"}), loop)
+
+    async def _set_stand(self, on: bool) -> None:
+        """Stand mode on or off for this session (the page's stand button)."""
+        import wake
+        if on and not wake.available(STAND_WAKE_MODEL):
+            await self.ws.send_json({"type": "stand", "on": False, "error": "no wake model on the Mac (brain/wake)"})
+            return
+        self._stand = on
+        if on and self._wake is None:
+            self._wake = await asyncio.to_thread(wake.WakeWord, STAND_WAKE_MODEL, STAND_LEVEL_DBFS)
+        self._wake_run, self._wake_tail = 0, bytearray()
+        if self._wake is not None:
+            self._wake.reset()
+        logger.info("stand mode %s", "on" if on else "off")
+        await self.ws.send_json({"type": "stand", "on": on})
+        if on and _pending_thought(self.user["id"]):
+            await self.ws.send_json({"type": "thought", "on": True})
+
+    async def _listen_for_wake(self) -> None:
+        """Idle in stand mode: his mic goes to the wake word; after a wake, it's kept for the turn (WAKE_TAIL_S)."""
+        data, self._buf = bytes(self._buf), bytearray()
+        if not data:
+            return
+        if self._woke_at and time.monotonic() - self._woke_at < WAKE_TAIL_S:
+            self._wake_tail.extend(data)  # waiting for the page's "start": his first words
+            return
+        now = time.monotonic()
+        for score in self._wake.feed(data):
+            self._wake_best = max(self._wake_best, score)
+            if 0.15 <= score < STAND_WAKE_THRESHOLD and now - self._near_at > 2:
+                self._near_at = now
+                logger.info("stand: near miss (score %.2f, gain x%.1f)", score, self._wake.gain)
+            self._wake_run = self._wake_run + 1 if score >= STAND_WAKE_THRESHOLD else 0
+            if self._wake_run >= STAND_WAKE_FRAMES:
+                self._wake_run, self._woke_at, self._wake_tail = 0, time.monotonic(), bytearray()
+                self._wake.reset()
+                logger.info("stand: wake (score %.2f)", score)
+                await self.ws.send_json({"type": "wake"})
+                return
+        if now - self._wake_report >= 60:  # once a minute while waiting: how loud he comes in, how close it got
+            level = 20 * np.log10(max(self._wake.loud, default=1e-9) / 32768)
+            logger.info("stand: waiting, mic peak %.1f dBFS, gain x%.1f, best score %.2f", level, self._wake.gain,
+                        self._wake_best)
+            self._wake_report, self._wake_best = now, 0.0
 
     async def _laugh_back(self, pcm: bytes) -> None:
         """He laughed at what she just said: she laughs with him (LAUGH_BACK)."""
         import night
-        if not LAUGH_BACK or self._style().get("voice") != "tara" or night.is_night():
-            return
         if time.monotonic() - self._spoke_until > LAUGH_WINDOW_S:
             return
         if not (clip := laugh_clip(pcm, self._bc_clip)):
+            return
+        if self.user["id"] == accounts.OWNER:  # what landed (mind.learn_from_him), night or day, laughed back or not
+            mind.log_reaction(self.user["id"], self._conversation_id, "laughed")
+        if not LAUGH_BACK or self._style().get("voice") != "tara" or night.is_night():
             return
         self._bc_clip = clip
         if self.role == "satellite":
@@ -1989,15 +2203,20 @@ class Session:
             self._said = None
             self._turn_tools = False
             telephony.FROM_SATELLITE.set(self.role == "satellite")  # where a call's report gets spoken
+            music.ORIGIN.set(self.device)  # "play X" plays where he asked from
+            music.HERE.set(self._music_here)
             budget = reply_budget(text, mode) if chunker else None
             mine = recent_replies(self._conversation_id)
             ask_ok = ask_allowed(text, mine)  # backstops only: she sees her habits first (agent_stream.turn_notes)
             backstop = checkin_backstop(text, mine)
             gate = _QuestionGate(delivery=backstop, ask_ok=ask_ok)
             spoken, cut = "", False
+            frame = self._frame if mode == "voice" and self._cam_on else None
+            camera = frame[1] if frame and time.monotonic() - frame[0] <= CAMERA_FRAME_MAX_S else None
             replies = stream_prompt(text, mode=mode, conversation_id=self._conversation_id,
                                     context=self._context if context is None else context, user=self.user,
-                                    no_wake=no_wake, **({"delivery": delivery} if delivery else {}))
+                                    no_wake=no_wake, **({"delivery": delivery} if delivery else {}),
+                                    **({"camera": camera} if camera else {}))
             try:
                 speak_text = ""
                 async for ev in replies:
@@ -2366,7 +2585,7 @@ class Session:
             self.barge.reset()
         if alarm_try:  # an alarm (alarms.py): its own chime level, and the wake-up isn't night-quiet or whispered
             self._alarm_until = time.monotonic() + 180
-            await self.ws.send_json({"type": "alarm", "cue": cue, "alarm": True,
+            await self.ws.send_json({"type": "alarm", "cue": cue, "alarm": True, "sound": mind.alarm_sound(self.user["id"]),
                                      "chime_gain": round(mind.alarm_chime(self.user["id"], alarm_try) if chime is None
                                                          else chime, 3)})
         else:
@@ -2415,6 +2634,9 @@ class Session:
         await self.ws.send_json({"type": "audio_end", "chunks": len(audio)})
 
     async def close(self) -> None:
+        if self._watching:  # the page went away while watching: say it stopped
+            self._watching = False
+            asyncio.create_task(asyncio.to_thread(_tell_phone_watching, False))
         SATELLITES.discard(self)
         SESSIONS.discard(self)
         if self._premade:
@@ -2422,6 +2644,25 @@ class Session:
         if self._turn and not self._turn.done():
             self._turn.cancel()
         await self.http.aclose()
+
+
+_watch_push = {"at": 0.0, "on": None}
+
+
+def _tell_phone_watching(on: bool) -> None:
+    """A push to his iPhone whenever watching starts or stops, so he always knows (his ask, 2026-12-23). A flip back
+    within a minute only sends the latest."""
+    import approvals
+    now = time.monotonic()
+    if _watch_push["on"] == on and now - _watch_push["at"] < 60:
+        return
+    _watch_push.update(at=now, on=on)
+    if on:
+        approvals.push("THURSDAY is watching", "Ambient watch is on: she glances now and then and keeps notes in words. "
+                       "Tap the eye in voice mode to stop.", tags=("eyes",), priority=3)
+    else:
+        approvals.push("THURSDAY stopped watching", "Ambient watch is off.", tags=("no_entry_sign",), priority=2)
+    logger.info("watch: phone told watching is %s", "on" if on else "off")
 
 
 def _busy(s: "Session") -> bool:

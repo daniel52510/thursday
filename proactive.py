@@ -355,7 +355,8 @@ async def share_rule(now: datetime) -> None:
     if last and last > (datetime.now(timezone.utc) - timedelta(hours=SHARE_QUIET_H)).isoformat():
         return
     idle = [s for s in voice_ws.SATELLITES if s.state == "idle"]
-    if not idle or not (pick := await asyncio.to_thread(share_pick)):
+    on_stand = bool(voice_ws._his_stands(OWNER))  # his phone on its stand: a dot there instead of words in the room
+    if not (idle or on_stand) or not (pick := await asyncio.to_thread(share_pick)):
         return
     line = await asyncio.to_thread(share_line, pick)
     if not line:
@@ -367,6 +368,11 @@ async def share_rule(now: datetime) -> None:
         return
     cid = db.create_conversation(line[:60], OWNER)["id"]
     db.log_message(role="assistant", content=line, conversation_id=cid)  # his answer has what she said as context
+    if on_stand and await voice_ws.hold_thought(OWNER, line, audio, cid):  # he taps the planet when he wants it
+        _first_time(f"share:{now.date().isoformat()}")
+        await asyncio.to_thread(pick["mark"])
+        logger.info("proactive: a %s left on his stand: %r", pick["kind"], line[:80])
+        return
     for sat in idle:
         if await sat.announce(audio=audio, conversation_id=cid, cue="announce"):
             _first_time(f"share:{now.date().isoformat()}")

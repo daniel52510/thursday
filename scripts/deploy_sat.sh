@@ -16,6 +16,9 @@ $SSH "$THURSDAY_SAT_SSH" "cd $DIR && cp satellite.py satellite.py.prev && mkdir 
 rsync -a --checksum -e "$SSH" satellite/satellite.py satellite/aec.py "$THURSDAY_SAT_SSH:$DIR/"
 rsync -a --checksum -e "$SSH" satellite/models/ "$THURSDAY_SAT_SSH:$DIR/models/"
 rsync -a --checksum -e "$SSH" satellite/sounds/ assets/sounds/thursday-{ping,thinking,alarm,close}.wav "$THURSDAY_SAT_SSH:$DIR/sounds/"
+[ -d assets/sounds/alarms ] || python3 scripts/make_alarm_sounds.py  # the alarm sounds he picks from (not in git)
+$SSH "$THURSDAY_SAT_SSH" "mkdir -p $DIR/sounds/alarms"
+rsync -a --checksum -e "$SSH" assets/sounds/alarms/ "$THURSDAY_SAT_SSH:$DIR/sounds/alarms/"
 
 echo "restarting the satellite"
 $SSH "$THURSDAY_SAT_SSH" 'since=$(date "+%F %T"); pkill -f "[p]ython satellite.py" || true  # [p]: never matches this shell itself

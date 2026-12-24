@@ -3,9 +3,11 @@
 // A Core Audio process tap (macOS 14.2+) on the app's own processes only: Chromium plays audio from
 // a helper process, so every process whose binary lives in the app bundle is tapped. When core says
 // mute (the music plays on the satellite), the tap mutes the app on the Mac too, so the soundbar or
-// speakers stay quiet. Audio leaves as 24 kHz mono int16 in 40 ms binary WebSocket frames to
-// ws://127.0.0.1:8000/ws/music-tap with the token in ~/.config/thursday/music_tap_token.
-// Core sends {"mute": true|false}. Needs "System Audio Recording" permission (asked on first tap).
+// speakers stay quiet. Audio leaves as 48 kHz stereo int16 in 40 ms binary WebSocket frames to
+// ws://127.0.0.1:8000/ws/music-tap with the token in ~/.config/thursday/music_tap_token; the first message says so
+// ({"format": "s16le", "rate": 48000, "channels": 2}), and core makes the satellites' 24 kHz mono itself (2026-12-23:
+// the phone's stream was 24 kHz mono, dull above 12 kHz). Core sends {"mute": true|false}.
+// Needs "System Audio Recording" permission (asked on first tap).
 // Built and installed by scripts/build_music_tap.sh; run by launchd (com.thursday.musictap).
 
 import AudioToolbox
@@ -15,8 +17,10 @@ import Foundation
 
 let appMarker = "/YouTube Music Desktop App.app/"
 let coreURL = ProcessInfo.processInfo.environment["MUSIC_TAP_URL"] ?? "ws://127.0.0.1:8000/ws/music-tap"
-let outRate = 24000.0
-let frameBytes = Int(outRate) * 2 * 40 / 1000  // 40 ms
+let outRate = 48000.0
+let outChannels = 2
+let frameBytes = Int(outRate) * outChannels * 2 * 40 / 1000  // 40 ms
+let formatHello = "{\"format\": \"s16le\", \"rate\": \(Int(outRate)), \"channels\": \(outChannels)}"
 
 func log(_ s: String) { FileHandle.standardError.write("music-tap: \(s)\n".data(using: .utf8)!) }
 
@@ -51,27 +55,28 @@ func defaultOutputUID() -> String? {
     return u.takeRetainedValue() as String
 }
 
-/// Float stereo at the tap's rate in; 24 kHz mono int16 out. A one-pole low-pass under the new
-/// Nyquist, then linear interpolation: plenty for the satellite's speaker.
+/// Float at the tap's rate in; 48 kHz stereo int16 out (a mono tap is copied to both sides). At 48 kHz in, which
+/// is the usual, it passes straight through; another rate is linearly interpolated, with a one-pole low-pass under
+/// the new Nyquist only when it's coming down.
 final class Converter {
     let ratio: Double
-    var pos = 0.0, last: Float = 0, lp: Float = 0
+    var pos = 0.0, last: [Float] = [0, 0], lp: [Float] = [0, 0]
     let alpha: Float
     init(inRate: Double) {
         ratio = inRate / outRate
-        let rc = 1.0 / (2 * Double.pi * 10_000), dt = 1.0 / inRate
-        alpha = Float(dt / (rc + dt))
+        let rc = 1.0 / (2 * Double.pi * 20_000), dt = 1.0 / inRate
+        alpha = inRate > outRate ? Float(dt / (rc + dt)) : 1
     }
     func convert(_ ptr: UnsafePointer<Float>, frames: Int, channels: Int) -> Data {
-        var out = Data(capacity: Int(Double(frames) / ratio + 2) * 2)
+        var out = Data(capacity: Int(Double(frames) / ratio + 2) * 2 * outChannels)
         for i in 0..<frames {
-            var s: Float = 0
-            for c in 0..<channels { s += ptr[i * channels + c] }
-            lp += alpha * (s / Float(channels) - lp)
+            for c in 0..<outChannels { lp[c] += alpha * (ptr[i * channels + min(c, channels - 1)] - lp[c]) }
             while pos <= 1 {  // output samples between the last input sample and this one
-                let v = last + (lp - last) * Float(pos)
-                var q = Int16(max(-1, min(1, v)) * 32767).littleEndian
-                withUnsafeBytes(of: &q) { out.append(contentsOf: $0) }
+                for c in 0..<outChannels {
+                    let v = last[c] + (lp[c] - last[c]) * Float(pos)
+                    var q = Int16(max(-1, min(1, v)) * 32767).littleEndian
+                    withUnsafeBytes(of: &q) { out.append(contentsOf: $0) }
+                }
                 pos += ratio
             }
             pos -= 1
@@ -157,8 +162,9 @@ final class Link: NSObject, URLSessionWebSocketDelegate {
     }
 
     func urlSession(_ s: URLSession, webSocketTask: URLSessionWebSocketTask, didOpenWithProtocol p: String?) {
+        webSocketTask.send(.string(formatHello)) { _ in }  // before any audio: core reads the frames by it
         q.async { self.open = true }
-        log("connected to core")
+        log("connected to core (\(formatHello))")
     }
 
     func urlSession(_ s: URLSession, webSocketTask: URLSessionWebSocketTask, didCloseWith c: URLSessionWebSocketTask.CloseCode,

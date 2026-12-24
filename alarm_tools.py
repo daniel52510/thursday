@@ -52,8 +52,8 @@ def _in_minutes(now: datetime, minutes: int) -> datetime:
 
 def _just_rang(user_id: str, now: datetime) -> dict | None:
     """The alarm that just woke them: the latest to ring within SNOOZE_LOOKBACK."""
-    rang = [a for a in initalize_db().list_alarms(user_id) if a.get("last_fired_at")
-            and now - datetime.fromisoformat(a["last_fired_at"]) < SNOOZE_LOOKBACK]
+    rang = [a for a in initalize_db().list_alarms(user_id) if a.get("last_fired_at")  # a skipped ring is in the future
+            and timedelta(0) <= now - datetime.fromisoformat(a["last_fired_at"]) < SNOOZE_LOOKBACK]
     return max(rang, key=lambda a: a["last_fired_at"], default=None)
 
 

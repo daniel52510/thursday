@@ -26,3 +26,5 @@ rocky_preview/
 
 runner-out/
 runner/
+# The iPhone app (Swift, built on the Mac with Xcode): never part of the server image.
+ios/

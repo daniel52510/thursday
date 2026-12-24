@@ -20,9 +20,12 @@ old level after the reply (voice_ws.Session.set_state).
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import hmac
+import json
 import logging
 import os
+import re
 import sys
 import threading
 import time
@@ -44,7 +47,7 @@ PLAYING = 1          # player.trackState: -1 unknown, 0 paused, 1 playing, 2 buf
 TAP_TOKEN = os.getenv("MUSIC_TAP_TOKEN", "")
 TAP_SILENCE_S = 1.5  # this long under SILENT_RMS and the satellite stops getting frames (its buffer drains)
 SILENT_RMS = 30.0
-OUTPUT = {"where": os.getenv("MUSIC_OUTPUT", "satellite")}  # "satellite" or "mac"
+OUTPUT = {"where": os.getenv("MUSIC_OUTPUT", "satellite")}  # "satellite", "mac" or "phone" (phone_stream)
 
 logger = logging.getLogger("thursday.voice")
 _taps: set = set()  # connected music taps (normally one)
@@ -96,6 +99,7 @@ def state(fresh: bool = False) -> dict | None:
             return _state["value"]
         res.raise_for_status()
         _state["value"] = res.json()
+        _log_play(_state["value"])
         return _state["value"]
 
 
@@ -178,7 +182,7 @@ def _ytmusic():
     global _yt
     if _yt is None:
         from ytmusicapi import YTMusic  # signed out: search and radio only
-        _yt = YTMusic()
+        _yt = YTMusic(location="US", language="en")  # moods were Bollywood-first without a location
     return _yt
 
 
@@ -207,11 +211,378 @@ def _find(query: str, kind: str) -> tuple[dict, str] | None:
     return {"videoId": hit["videoId"], "playlistId": f"RDAMVM{hit['videoId']}"}, f"{hit['title']} by {by}"
 
 
+# --- "This iPhone": the Mac's music as an MP3 stream (2026-12-23) ---------------------------------------------
+# Played through voice mode's Web Audio, music on the phone died whenever iOS held that audio (the home-screen app:
+# ctx suspended, mic ended). A plain <audio> stream doesn't need the mic or voice mode, keeps playing with the screen
+# locked and gets the lock-screen controls. The tap's 24 kHz mono PCM goes to each listener's buffer; a clock writes
+# it to ffmpeg in real time, silence when there is none (paused, between songs), so iOS never sees the stream stall.
+# Ducking comes from duck(): the app's own volume goes down while THURSDAY talks, a few seconds late on the phone.
+TAP_RATE = 24000  # the satellites' player rate: what they (and a phone on the stand) get
+# What the tap sends, from its first message: 48 kHz stereo since 2026-12-23 (the phone got 24 kHz mono, dull above
+# 12 kHz). A tap that says nothing is the old one, 24 kHz mono.
+TAP_FORMAT = {"rate": TAP_RATE, "channels": 1}
+PHONE_TICK_S = 0.02
+_phone_listeners: list[bytearray] = []  # one buffer per phone (bytearrays aren't hashable: a list)
+
+
+def _phone_buffer_bytes() -> int:
+    """2 s of the tap's audio: a phone that falls behind skips ahead, never drifts minutes late."""
+    return TAP_FORMAT["rate"] * TAP_FORMAT["channels"] * 2 * 2
+
+
+async def phone_stream():
+    """MP3 bytes for GET /api/music/stream, live, for as long as the phone listens."""
+    buf = bytearray()
+    _phone_listeners.append(buf)
+    rate, channels = TAP_FORMAT["rate"], TAP_FORMAT["channels"]
+    proc = await asyncio.create_subprocess_exec(
+        # No probing: the format is given, and ffmpeg's default look at the input held the first bytes back 4.3 s.
+        "ffmpeg", "-hide_banner", "-loglevel", "error", "-probesize", "32", "-analyzeduration", "0", "-fflags", "nobuffer",
+        "-f", "s16le", "-ar", str(rate), "-ac", str(channels), "-i", "pipe:0",
+        "-codec:a", "libmp3lame", "-b:a", "256k", "-ar", "48000", "-ac", "2", "-f", "mp3", "-flush_packets", "1", "pipe:1",
+        stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
+    step = 2 * channels  # bytes per sample frame
+
+    async def feed() -> None:
+        start, written = time.monotonic(), 0
+        while True:
+            due = int((time.monotonic() - start) * rate) - written  # sample frames the clock says are due
+            if due > 0:
+                take = min(len(buf) // step, due)
+                chunk = bytes(buf[:take * step]) + bytes((due - take) * step)  # his music, then silence for the rest
+                del buf[:take * step]
+                proc.stdin.write(chunk)
+                await proc.stdin.drain()
+                written += due
+            await asyncio.sleep(PHONE_TICK_S)
+
+    feeder = asyncio.create_task(feed())
+    logger.info("music: a phone is listening (%d)", len(_phone_listeners))
+    try:
+        while True:
+            data = await proc.stdout.read(4096)
+            if not data:
+                break
+            yield data
+    finally:
+        _phone_listeners[:] = [b for b in _phone_listeners if b is not buf]
+        feeder.cancel()
+        try:
+            proc.kill()
+        except ProcessLookupError:
+            pass
+        logger.info("music: a phone stopped listening (%d left)", len(_phone_listeners))
+
+
+# --- "This iPhone" as HLS (2026-12-24) ----------------------------------------------------------------------------
+# Safari on his iPhone never kept the endless MP3 above: it opened the stream, dropped it within seconds and retried,
+# over and over (8 tries in a minute). HLS is how iOS plays live audio: short AAC segments and a playlist the phone
+# re-reads, played natively (background, lock screen). One ffmpeg makes the segments while anyone fetches them, fed
+# like phone_stream (the tap's audio, silence between songs) and stopped HLS_IDLE_S after the last fetch.
+# About HLS_SEGMENT_S x 3 behind the Mac: fine for music, a little late for ducking.
+HLS_DIR = os.path.join(os.getenv("TMPDIR", "/tmp"), "thursday-hls")
+HLS_SEGMENT_S = 1
+HLS_IDLE_S = 20.0
+_hls: dict[str, Any] = {"proc": None, "tasks": [], "buf": None, "last": 0.0, "lock": None}
+
+
+async def hls_touch() -> bool:
+    """Make sure the segmenter runs (a fetch keeps it alive); True once its playlist exists."""
+    _hls["last"] = time.monotonic()
+    if _hls["lock"] is None:
+        _hls["lock"] = asyncio.Lock()
+    async with _hls["lock"]:
+        proc = _hls["proc"]
+        if proc is None or proc.returncode is not None:
+            await _hls_start()
+    playlist = os.path.join(HLS_DIR, "index.m3u8")
+    for _ in range(80):  # the first segment takes HLS_SEGMENT_S plus ffmpeg's start
+        if os.path.exists(playlist):
+            return True
+        await asyncio.sleep(0.1)
+    return False
+
+
+async def _hls_start() -> None:
+    import shutil
+    shutil.rmtree(HLS_DIR, ignore_errors=True)
+    os.makedirs(HLS_DIR, exist_ok=True)
+    rate, channels = TAP_FORMAT["rate"], TAP_FORMAT["channels"]
+    proc = await asyncio.create_subprocess_exec(
+        "ffmpeg", "-hide_banner", "-loglevel", "error", "-probesize", "32", "-analyzeduration", "0", "-fflags", "nobuffer",
+        "-f", "s16le", "-ar", str(rate), "-ac", str(channels), "-i", "pipe:0",
+        "-c:a", "aac", "-b:a", "256k", "-ar", "48000", "-ac", "2",
+        "-f", "hls", "-hls_time", str(HLS_SEGMENT_S), "-hls_list_size", "6",
+        "-hls_flags", "delete_segments+independent_segments+omit_endlist",
+        "-hls_segment_filename", os.path.join(HLS_DIR, "s%06d.ts"), os.path.join(HLS_DIR, "index.m3u8"),
+        stdin=asyncio.subprocess.PIPE)
+    buf = bytearray()
+    _phone_listeners.append(buf)
+    step = 2 * channels
+
+    async def feed() -> None:
+        start, written = time.monotonic(), 0
+        while proc.returncode is None:
+            due = int((time.monotonic() - start) * rate) - written
+            if due > 0:
+                take = min(len(buf) // step, due)
+                proc.stdin.write(bytes(buf[:take * step]) + bytes((due - take) * step))
+                del buf[:take * step]
+                await proc.stdin.drain()
+                written += due
+            await asyncio.sleep(PHONE_TICK_S)
+
+    async def idle() -> None:
+        while time.monotonic() - _hls["last"] < HLS_IDLE_S:
+            await asyncio.sleep(2)
+        _hls_stop()
+
+    _hls.update(proc=proc, buf=buf, tasks=[asyncio.create_task(feed()), asyncio.create_task(idle())])
+    logger.info("music: HLS for the phone started")
+
+
+def _hls_stop() -> None:
+    for t in _hls["tasks"]:
+        t.cancel()
+    _phone_listeners[:] = [b for b in _phone_listeners if b is not _hls["buf"]]
+    if _hls["proc"] is not None:
+        try:
+            _hls["proc"].kill()
+        except ProcessLookupError:
+            pass
+    _hls.update(proc=None, buf=None, tasks=[])
+    logger.info("music: HLS for the phone stopped (nobody listening)")
+
+
+def hls_file(name: str) -> str | None:
+    """A segment's path, if it's one of ours and still there."""
+    if not re.fullmatch(r"s\d{6}\.ts", name):
+        return None
+    path = os.path.join(HLS_DIR, name)
+    return path if os.path.exists(path) else None
+
+
+# --- picking music yourself: the music sheet (2026-12-23) ------------------------------------------------------
+# He shouldn't have to ask every time. The sheet searches YouTube Music (songs, artists, albums, playlists: one call),
+# plays YouTube Music's mood playlists, his likes (the signed-in app's "LM" playlist), what he's played lately and
+# most, and what he pinned; and THURSDAY's three picks for right now (time of day, his go-tos, his likes). Every play
+# is one changeVideo, like music_play. History is logged here as the app's state is read (ads skipped).
+BRAIN = os.getenv("THURSDAY_BRAIN_DIR", "./brain")
+HISTORY_PATH = os.path.join(BRAIN, "music_history.jsonl")
+PINS_PATH = os.path.join(BRAIN, "music_pins.json")
+MOODS = ["Chill", "Focus", "Workout", "Energize", "Feel good", "Commute", "Party", "Romance", "Sad", "Sleep"]
+_last_logged = {"id": None}
+_mood_cache: dict[str, tuple[float, list]] = {}
+
+
+def _thumb(item: dict, size: int = 120) -> str:
+    """The smallest thumbnail at least `size` wide (the list's last is the largest)."""
+    th = item.get("thumbnails") or []
+    fit = [t for t in th if (t.get("width") or 0) >= size]
+    return (fit[0] if fit else th[-1])["url"] if th else ""
+
+
+def _log_play(st: dict | None) -> None:
+    video, player = (st or {}).get("video") or {}, (st or {}).get("player") or {}
+    vid = video.get("id")
+    if not vid or vid == _last_logged["id"] or player.get("adPlaying") or player.get("trackState") != PLAYING:
+        return
+    _last_logged["id"] = vid
+    row = {"at": time.time(), "id": vid, "title": video.get("title"), "artist": video.get("author"),
+           "art": (video.get("thumbnails") or [{}])[-1].get("url", "")}
+    try:
+        with open(HISTORY_PATH, "a", encoding="utf-8") as f:
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    except OSError:
+        logger.warning("music history not saved", exc_info=True)
+
+
+def history(days: float = 30) -> list[dict]:
+    try:
+        with open(HISTORY_PATH, encoding="utf-8") as f:
+            rows = [json.loads(line) for line in f if line.strip()]
+    except (OSError, ValueError):
+        return []
+    since = time.time() - days * 86400
+    return [r for r in rows if r.get("at", 0) >= since]
+
+
+def _item(kind: str, id_: str, title: str, subtitle: str = "", art: str = "") -> dict:
+    return {"kind": kind, "id": id_, "title": title or "", "subtitle": subtitle or "", "art": art or ""}
+
+
+def recent(limit: int = 20) -> list[dict]:
+    seen, out = set(), []
+    for r in reversed(history(30)):
+        if r["id"] not in seen:
+            seen.add(r["id"])
+            out.append(_item("song", r["id"], r["title"], r.get("artist") or "", r.get("art") or ""))
+        if len(out) >= limit:
+            break
+    return out
+
+
+def go_tos(limit: int = 20) -> list[dict]:
+    """His most played songs of the last 30 days (twice or more)."""
+    rows, counts = history(30), {}
+    for r in rows:
+        counts[r["id"]] = counts.get(r["id"], 0) + 1
+    last = {r["id"]: r for r in rows}
+    top = sorted((i for i, n in counts.items() if n >= 2), key=lambda i: -counts[i])[:limit]
+    return [_item("song", i, last[i]["title"], f"{last[i].get('artist') or ''} · played {counts[i]}×".strip(" ·"),
+                  last[i].get("art") or "") for i in top]
+
+
+def pins() -> list[dict]:
+    try:
+        with open(PINS_PATH, encoding="utf-8") as f:
+            got = json.load(f)
+        return got if isinstance(got, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def pin(item: dict, on: bool) -> list[dict]:
+    keep = [p for p in pins() if not (p["kind"] == item["kind"] and p["id"] == item["id"])]
+    if on:
+        keep.insert(0, _item(item["kind"], item["id"], item.get("title", ""), item.get("subtitle", ""), item.get("art", "")))
+    tmp = PINS_PATH + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(keep[:60], f, ensure_ascii=False, indent=1)
+    os.replace(tmp, PINS_PATH)
+    return keep
+
+
+def search(query: str) -> dict:
+    """Songs, artists, albums and playlists for the sheet's search box: one YouTube Music call (~2 s)."""
+    out = {"songs": [], "artists": [], "albums": [], "playlists": []}
+    for r in _ytmusic().search(query, limit=20):
+        t = r.get("resultType")
+        by = ", ".join(a["name"] for a in r.get("artists") or [] if a.get("name"))
+        if t in ("song", "video") and r.get("videoId"):
+            out["songs"].append(_item("song", r["videoId"], r.get("title"), " · ".join(x for x in (by, r.get("duration")) if x),
+                                      _thumb(r)))
+        elif t == "artist" and r.get("browseId"):
+            out["artists"].append(_item("artist", r["browseId"], r.get("artist") or r.get("title"), "Artist", _thumb(r)))
+        elif t == "album" and (r.get("playlistId") or r.get("browseId")):
+            out["albums"].append(_item("album", r.get("playlistId") or r["browseId"], r.get("title"),
+                                       " · ".join(x for x in (by, str(r.get("year") or "")) if x), _thumb(r)))
+        elif t == "playlist" and r.get("browseId"):
+            out["playlists"].append(_item("playlist", r["browseId"].removeprefix("VL"), r.get("title"),
+                                          r.get("author") or "Playlist", _thumb(r)))
+    return out
+
+
+def mood_playlists(mood: str, limit: int = 12) -> list[dict]:
+    """YouTube Music's playlists for a mood (Chill, Focus, Workout...), cached for 6 h."""
+    hit = _mood_cache.get(mood)
+    if hit and time.monotonic() - hit[0] < 6 * 3600:
+        return hit[1][:limit]
+    cats = _ytmusic().get_mood_categories()
+    cat = next((c for c in cats.get("Moods & moments", []) + cats.get("Genres", []) if c["title"].lower() == mood.lower()), None)
+    if not cat:
+        return []
+    got = [_item("playlist", p["playlistId"], p["title"], (p.get("description") or "")[:80], _thumb(p))
+           for p in _ytmusic().get_mood_playlists(cat["params"])[:24] if p.get("playlistId")]
+    _mood_cache[mood] = (time.monotonic(), got)  # the whole list: picks asks for 1, the sheet for 12
+    return got[:limit]
+
+
+def _target(kind: str, id_: str) -> dict:
+    """What changeVideo plays for an item of the sheet."""
+    if kind == "song":
+        return {"videoId": id_, "playlistId": f"RDAMVM{id_}"}  # the song, then its radio
+    if kind == "likes":
+        return {"playlistId": "LM"}  # his liked songs, in the app he's signed in to
+    if kind == "artist":
+        songs = (_ytmusic().get_artist(id_).get("songs") or {})
+        if pid := (songs.get("browseId") or "").removeprefix("VL"):
+            return {"playlistId": pid}
+        raise RuntimeError("no songs for this artist")
+    if kind == "album" and id_.startswith("MPREb"):  # an album's page, not its playlist
+        if pid := _ytmusic().get_album(id_).get("audioPlaylistId"):
+            return {"playlistId": pid}
+        raise RuntimeError("no playlist for this album")
+    return {"playlistId": id_}  # album playlist or playlist
+
+
+def play_item(kind: str, id_: str, title: str = "") -> dict:
+    _cmd("changeVideo", _target(kind, id_))
+    _cmd("play")
+    _playing["on"] = True
+    _duck["restore"] = None
+    logger.info("music: playing %s %s from the sheet", kind, title or id_)
+    return {"playing": title or kind}
+
+
+def picks(now: float | None = None) -> list[dict]:
+    """THURSDAY's three for right now: the hour's mood, his go-to artist this week, his likes. Each with why."""
+    from datetime import datetime
+    from mind import VOICE_TZ
+    hour = datetime.fromtimestamp(now or time.time(), VOICE_TZ).hour
+    mood, why = (("Energize", "Morning: something to get going") if 5 <= hour < 10 else
+                 ("Focus", "Middle of the day: something to work to") if 10 <= hour < 17 else
+                 ("Chill", "Evening: something easy") if 17 <= hour < 22 else
+                 ("Sleep", "Late: something quiet"))
+    out = []
+    if mp := mood_playlists(mood, 1):
+        out.append({**mp[0], "why": why})
+    week, artists = history(7), {}
+    for r in week:
+        if r.get("artist"):
+            artists[r["artist"]] = artists.get(r["artist"], 0) + 1
+    if artists and (top := max(artists, key=artists.get)) and artists[top] >= 3:
+        hit = next(iter(_ytmusic().search(top, filter="artists", limit=1)), None)
+        if hit and hit.get("browseId"):
+            out.append({**_item("artist", hit["browseId"], top, "Artist", _thumb(hit)),
+                        "why": f"You've played {top} {artists[top]} times this week"})
+    out.append({**_item("likes", "LM", "Your likes", "Songs you've liked"), "why": "The ones you already love"})
+    return out[:3]
+
+
 # --- the voice model's tools ------------------------------------------------------------------
 
+# Where he asked from (voice_ws sets these per turn): music plays there (2026-12-24: asked on his phone, it went to
+# the speaker in the other room). "satellite", "phone" or "desktop"; HERE tells his phone's page to start listening.
+ORIGIN: contextvars.ContextVar[str] = contextvars.ContextVar("music_origin", default="")
+HERE: contextvars.ContextVar[Any] = contextvars.ContextVar("music_here", default=None)
+_FOLLOW = {"satellite": "satellite", "phone": "phone", "desktop": "mac"}
+
+
+def _follow_origin() -> str:
+    """Point the output at the device he asked from; on his phone, tell it to start playing. Returns where it plays."""
+    where = _FOLLOW.get(ORIGIN.get(), "")
+    if not where:
+        return OUTPUT["where"]
+    if where != OUTPUT["where"]:
+        OUTPUT["where"] = where
+        _tell_taps()
+        logger.info("music: playing where he asked from (%s)", where)
+    if where == "phone" and (here := HERE.get()):
+        here()
+    return where
+
+
 def music_play(args: Dict[str, Any]) -> ToolResult:
+    """Plays what he asked for, on the device he asked from."""
+    result = _music_play(args)
+    if result.ok:
+        result.data["plays_on"] = {"satellite": "the speaker", "phone": "his iPhone", "mac": "the Mac"}[_follow_origin()]
+    return result
+
+
+def _music_play(args: Dict[str, Any]) -> ToolResult:
     query, kind = " ".join(str(args.get("query") or "").split()), str(args.get("kind") or "song")
     try:
+        if kind == "likes" or query.lower() in ("my likes", "my liked songs", "liked songs", "my favorites"):
+            play_item("likes", "LM", "your liked songs")
+            return ToolResult(ok=True, tool_name="music_play", data={"playing": "your liked songs"})
+        if kind == "usual" or query.lower() in ("the usual", "my usual", "my go-tos"):
+            top = (go_tos(1) or recent(1))
+            if not top:
+                return ToolResult(ok=False, tool_name="music_play", error="no_history_yet: ask what he wants to hear")
+            play_item("song", top[0]["id"], top[0]["title"])
+            return ToolResult(ok=True, tool_name="music_play", data={"playing": f"{top[0]['title']}, one of your go-tos"})
         if not query or query.lower() in ("more like this", "similar", "something like this"):
             now = (state() or {}).get("video") or {}
             if not now.get("id"):
@@ -264,15 +635,18 @@ def music_now(args: Dict[str, Any]) -> ToolResult:
 
 
 def music_output(args: Dict[str, Any]) -> ToolResult:
-    """Where music plays: the satellite (the Mac muted) or the Mac's own output."""
+    """Where music plays: the satellite (the Mac muted), his iPhone (an MP3 stream, the Mac muted) or the Mac."""
     where = str(args.get("where") or "")
-    if where not in ("satellite", "mac"):
-        return ToolResult(ok=False, tool_name="music_output", error="where must be satellite or mac")
+    if where not in ("satellite", "mac", "phone"):
+        return ToolResult(ok=False, tool_name="music_output", error="where must be satellite, phone or mac")
     OUTPUT["where"] = where
     _tell_taps()
-    if where == "satellite" and not _taps:
+    if where in ("satellite", "phone") and not _taps:
         return ToolResult(ok=True, tool_name="music_output", data={
-            "where": where, "warning": "the Mac's music tap isn't connected, so the satellite hears nothing yet"})
+            "where": where, "warning": f"the Mac's music tap isn't connected, so the {where} hears nothing yet"})
+    if where == "phone" and not _phone_listeners:
+        return ToolResult(ok=True, tool_name="music_output", data={
+            "where": where, "warning": "his phone isn't listening yet: he taps This iPhone in the music player once"})
     return ToolResult(ok=True, tool_name="music_output", data={"where": where})
 
 
@@ -281,7 +655,36 @@ def _tell_taps() -> None:
     if _loop is None:
         return
     for ws in list(_taps):
-        asyncio.run_coroutine_threadsafe(ws.send_json({"mute": OUTPUT["where"] == "satellite"}), _loop)
+        asyncio.run_coroutine_threadsafe(ws.send_json({"mute": OUTPUT["where"] != "mac"}), _loop)
+
+
+class _ToSatellite:
+    """The tap's stream as the satellites play it: 24 kHz mono int16. Mixed to mono, low-passed under 12 kHz (a short
+    windowed sinc, carried across frames) and resampled; a 24 kHz mono tap passes straight through."""
+
+    def __init__(self, rate: int, channels: int):
+        self.rate, self.channels, self.step = rate, channels, rate / TAP_RATE
+        taps = 31
+        t = np.arange(taps) - (taps - 1) / 2
+        h = np.sinc(2 * (10500 / rate) * t) * np.hamming(taps)
+        self.h = (h / h.sum()).astype(np.float32)
+        self.hist = np.zeros(taps - 1, np.float32)
+        self.pos = 0.0
+
+    def __call__(self, frame: bytes) -> bytes:
+        if self.rate == TAP_RATE and self.channels == 1:
+            return frame
+        whole = len(frame) // (2 * self.channels) * 2 * self.channels
+        x = np.frombuffer(frame[:whole], dtype="<i2").astype(np.float32).reshape(-1, self.channels).mean(axis=1)
+        if not len(x):
+            return b""
+        joined = np.concatenate([self.hist, x])
+        y = np.convolve(joined, self.h, mode="valid")  # one output per new input sample
+        self.hist = joined[-(len(self.h) - 1):]
+        idx = np.arange(self.pos, len(y), self.step)
+        self.pos = (idx[-1] + self.step - len(y)) if len(idx) else self.pos - len(y)
+        out = np.interp(idx, np.arange(len(y)), y)
+        return np.clip(np.round(out), -32768, 32767).astype("<i2").tobytes()
 
 
 async def serve_tap(ws) -> None:
@@ -294,24 +697,45 @@ async def serve_tap(ws) -> None:
     _loop = asyncio.get_running_loop()
     _taps.add(ws)
     logger.info("music tap connected")
-    await ws.send_json({"mute": OUTPUT["where"] == "satellite"})
-    from voice_ws import SATELLITES  # on first use: voice_ws imports this module
+    await ws.send_json({"mute": OUTPUT["where"] != "mac"})
+    from voice_ws import SATELLITES, SESSIONS  # on first use: voice_ws imports this module
     loud_at = 0.0
+    TAP_FORMAT.update(rate=TAP_RATE, channels=1)  # until it says otherwise: the old tap
+    to_satellite = _ToSatellite(TAP_RATE, 1)
     try:
         while True:
             msg = await ws.receive()
             if msg["type"] == "websocket.disconnect":
                 break
+            if msg.get("text"):  # its format, first thing
+                try:
+                    fmt = json.loads(msg["text"])
+                    rate, channels = int(fmt.get("rate", TAP_RATE)), int(fmt.get("channels", 1))
+                    if fmt.get("format", "s16le") == "s16le" and 8000 <= rate <= 96000 and channels in (1, 2):
+                        TAP_FORMAT.update(rate=rate, channels=channels)
+                        to_satellite = _ToSatellite(rate, channels)
+                        logger.info("music tap sends %d Hz x%d", rate, channels)
+                except (ValueError, TypeError, AttributeError):
+                    logger.warning("music tap: unreadable format message")
+                continue
             frame = msg.get("bytes")
-            if not frame or OUTPUT["where"] != "satellite":
+            if not frame or OUTPUT["where"] == "mac":
+                continue
+            if OUTPUT["where"] == "phone":
+                for q in list(_phone_listeners):
+                    q.extend(frame)  # phone_stream paces it and fills silence between songs itself
+                    del q[:max(0, len(q) - _phone_buffer_bytes())]
+                continue
+            frame = to_satellite(frame)
+            if not frame:
                 continue
             x = np.frombuffer(frame[: len(frame) // 2 * 2], dtype="<i2").astype(np.float32)
             if len(x) and float(np.sqrt(np.mean(x * x))) > SILENT_RMS:
                 loud_at = time.monotonic()
             if time.monotonic() - loud_at > TAP_SILENCE_S:
                 continue  # paused or between songs: send nothing, the satellite's music fades out
-            for sat in list(SATELLITES):
-                sat.send_music(frame)
+            for sat in list(SATELLITES) + [s for s in SESSIONS if s._stand and s not in SATELLITES]:
+                sat.send_music(frame)  # a phone in stand mode plays it too, ducked under her voice
     finally:
         _taps.discard(ws)
         logger.info("music tap disconnected")
@@ -378,8 +802,9 @@ TOOL_SCHEMAS = [
         "mood or activity. A song keeps going with its radio. query 'more like this' plays the current song's radio.",
         "parameters": {"type": "object", "properties": {
             "query": {"type": "string", "description": "What to play, e.g. 'Bohemian Rhapsody', 'Daft Punk', 'lofi beats for focus'"},
-            "kind": {"type": "string", "enum": ["song", "artist", "album", "playlist"],
-                     "description": "playlist for a mood, genre or activity"}},
+            "kind": {"type": "string", "enum": ["song", "artist", "album", "playlist", "likes", "usual"],
+                     "description": "playlist for a mood, genre or activity; likes for his liked songs ('play my "
+                                    "likes'); usual for his most played ('the usual')"}},
             "required": ["query"]}}},
     {"type": "function", "function": {
         "name": "music_control",
@@ -391,9 +816,9 @@ TOOL_SCHEMAS = [
             "required": ["action"]}}},
     {"type": "function", "function": {
         "name": "music_output",
-        "description": "Where music plays: 'satellite' (his speaker here, the default) or 'mac' (the Mac's own speakers "
-        "or whatever the Mac outputs to).",
-        "parameters": {"type": "object", "properties": {"where": {"type": "string", "enum": ["satellite", "mac"]}},
+        "description": "Where music plays: 'satellite' (his speaker here, the default), 'phone' (his iPhone, once he's "
+        "tapped This iPhone in the music player) or 'mac' (the Mac's own speakers or whatever the Mac outputs to).",
+        "parameters": {"type": "object", "properties": {"where": {"type": "string", "enum": ["satellite", "phone", "mac"]}},
                        "required": ["where"]}}},
     {"type": "function", "function": {
         "name": "music_now", "description": "What's playing on YouTube Music right now, and whether it's paused.",
@@ -412,7 +837,7 @@ def pair() -> None:
     if not vault.shared().available:
         sys.exit("the vault is off (no master key): pairing needs it to store the token")
     code = httpx.post(f"{YTMD}/auth/requestcode", json=APP, timeout=10).json()
-    if "code" not in code:
+    if not str(code.get("code", "")).isdigit():  # {"code": "AUTHORIZATION_DISABLED"} is a refusal, not a pairing code
         sys.exit(f"the app refused: {code}. In YTMDesktop: Settings > Integrations > Companion server: enable it, "
                  "and enable companion authorization")
     print(f"In YouTube Music Desktop, a window asks to allow THURSDAY. Check it shows code {code['code']}, then Allow.")

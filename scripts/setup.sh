@@ -13,6 +13,7 @@ need docker "install Docker Desktop: https://www.docker.com/products/docker-desk
 need ollama "install Ollama: https://ollama.com/download"
 need python3.12 "brew install python@3.12"
 docker info >/dev/null 2>&1 || { echo "Docker Desktop isn't running: open it and re-run"; exit 1; }
+[ -d assets/sounds/alarms ] || python3 scripts/make_alarm_sounds.py  # alarm sounds: generated, not in git
 [ "$(uname -m)" = arm64 ] || echo "note: built for Apple Silicon; the native GPU services won't be fast elsewhere"
 
 step "Config (.env)"

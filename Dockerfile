@@ -7,8 +7,9 @@ ENV PYTHONUNBUFFERED=1
 WORKDIR /app
 
 # git: the approval gate merges reviewed self-improvement branches (improvements.py)
+# ffmpeg: the Mac's music as an MP3 stream for "This iPhone" (music.phone_stream)
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    curl git \
+    curl git ffmpeg \
   && rm -rf /var/lib/apt/lists/*
 COPY requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt

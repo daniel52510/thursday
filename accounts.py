@@ -33,6 +33,7 @@ OWNER = "owner"                      # the admin's user id
 FAMILY = "family"                    # owner id of the shared family facts
 OWNER_USERNAME = os.getenv("THURSDAY_OWNER_USERNAME", "daniel")
 OWNER_NAME = os.getenv("THURSDAY_OWNER_NAME", "Daniel")
+OWNER_FULL_NAME = os.getenv("THURSDAY_OWNER_FULL_NAME", OWNER_NAME)  # how her phone calls introduce him
 GUEST_DAILY_TOKENS = int(os.getenv("GUEST_DAILY_TOKENS", "20000"))
 SESSION_DAYS = 30
 COOKIE = "thursday_session"

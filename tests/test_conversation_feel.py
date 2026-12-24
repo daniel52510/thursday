@@ -555,3 +555,80 @@ def test_an_open_web_page_waiting_is_not_busy():
     assert not voice_ws._busy(s)
     s.endpointer.in_speech = True
     assert voice_ws._busy(s)
+
+
+# ---------- stand mode: the phone waits for "Hey THURSDAY" (voice_ws STAND_*) ----------
+class _Scores:
+    """A wake word that scores what it's told, one score per 80 ms."""
+    def __init__(self, scores):
+        self.scores, self.fed, self.gain, self.loud = list(scores), 0, 1.0, [328.0]
+
+    def feed(self, data):
+        n = len(data) // 2 // 1280
+        self.fed += n
+        return [self.scores.pop(0) if self.scores else 0.0 for _ in range(n)]
+
+    def reset(self):
+        pass
+
+
+def _stand_session(scores):
+    s = _bare_session(state="idle")
+    s._stand, s._wake, s._wake_run, s._woke_at = True, _Scores(scores), 0, 0.0
+    s._wake_best, s._near_at, s._wake_report = 0.0, 0.0, 0.0
+    s._wake_tail, s._buf, s.events = bytearray(), bytearray(), []
+
+    class WS:
+        async def send_json(self, ev):
+            s.events.append(ev)
+    s.ws = WS()
+    return s
+
+
+def test_two_strong_steps_in_a_row_wake_her():
+    s = _stand_session([0.1, 0.6, 0.2, 0.5, 0.7, 0.0])
+    chunk = bytes(2560)  # 80 ms of 16 kHz int16
+    for _ in range(6):
+        s._buf.extend(chunk)
+        asyncio.run(s._listen_for_wake())
+    assert s.events == [{"type": "wake"}]  # 0.6 alone didn't, 0.5 then 0.7 did
+    assert s._woke_at > 0
+
+
+def test_what_he_says_after_the_wake_is_kept_for_the_turn():
+    s = _stand_session([0.9, 0.9])
+    s._buf.extend(bytes(5120))
+    asyncio.run(s._listen_for_wake())
+    s._buf.extend(b"\x01\x00" * 800)  # "...what's the weather"
+    asyncio.run(s._listen_for_wake())
+    assert s.events == [{"type": "wake"}] and bytes(s._wake_tail) == b"\x01\x00" * 800
+
+
+def test_no_stand_mode_without_the_wake_model(monkeypatch):
+    import wake
+    monkeypatch.setattr(wake, "available", lambda model="hey_thursday": False)
+    s = _stand_session([])
+    s._stand = False
+    asyncio.run(s._set_stand(True))
+    assert s._stand is False and s.events[-1]["on"] is False and "wake model" in s.events[-1]["error"]
+
+
+def test_music_reaches_a_phone_in_stand_mode():
+    s = _stand_session([])
+    s._music_q, s._music_sent, s._music_logged, s.role = None, 0, 0.0, "client"
+    sent = []
+
+    class WS:
+        async def send_bytes(self, data):
+            sent.append(data)
+
+        async def send_json(self, ev):
+            pass
+    s.ws = WS()
+
+    async def go():
+        s.send_music(b"\x01\x00" * 480)
+        await asyncio.sleep(0.05)
+        s._music_sender.cancel()
+    asyncio.run(go())
+    assert sent and sent[0][:4] == b"MUS0" and len(sent[0]) == 4 + 960

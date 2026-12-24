@@ -67,8 +67,10 @@ def push(title: str, message: str, *, click: str | None = None, tags: tuple[str,
 def _push(approval: dict) -> None:
     """Tell his phone something waits for his OK."""
     body = approval["summary"] + (f"\n{approval['why']}" if approval.get("why") else "")
-    tag = "alarm_clock" if approval["kind"] == "reminder" else "calendar"
-    if push("THURSDAY needs your OK", body, tags=(tag,), priority=4):
+    tag = {"reminder": "alarm_clock", "self_change": "seedling"}.get(approval["kind"], "calendar")
+    title = "THURSDAY wants to change something about herself" if approval["kind"] == "self_change" \
+        else "THURSDAY needs your OK"
+    if push(title, body, tags=(tag,), priority=3 if approval["kind"] == "self_change" else 4):
         logger.info("approval %s pushed to phone", approval["id"])
 
 
@@ -92,6 +94,12 @@ def decide(approval_id: str, user_id: str, approve: bool) -> dict | None:
         db.update_approval(approval_id, status="declined", decided_at=now_iso())
     else:
         approval = db.get_approval(approval_id, user_id)
+        if approval["kind"] == "self_change":  # a change she proposed to herself (mind.propose_change)
+            import mind
+            mind.add_amendment(approval["args"]["text"], approval.get("why") or "")
+            db.update_approval(approval_id, status="approved", result="hers now", decided_at=now_iso())
+            logger.info("approval %s: her change is hers now", approval_id)
+            return db.get_approval(approval_id, user_id)
         if approval["kind"] == "reminder":
             at = datetime.fromisoformat(approval["args"]["at_utc"])
             if at <= datetime.now(timezone.utc):

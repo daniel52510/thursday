@@ -1155,6 +1155,9 @@ class Satellite:
                 if alarm:
                     self.player.alarm_until = time.monotonic() + 180
                 sound = PING_WAV if cue == "announce" else ALARM_WAV
+                picked = SOUNDS / "alarms" / f"thursday-alarm-{ev.get('sound', '')}.wav"  # his pick in Settings
+                if alarm and cue == "alarm" and ev.get("sound", "").isalpha() and picked.exists():
+                    sound = picked
                 if alarm and chime == 0:
                     self._chime = asyncio.create_task(asyncio.sleep(0))  # chime off: straight to his voice
                 else:

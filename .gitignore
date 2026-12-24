@@ -68,3 +68,12 @@ rocky_preview/
 # Self-improvement job output (scripts/improve.sh)
 runner-out/
 satellite/_sat_core.so
+
+# Alarm sounds: ~25 MB of WAVs, rebuilt by scripts/make_alarm_sounds.py (setup.sh, deploy_sat.sh)
+assets/sounds/alarms/
+
+# iOS app: the Xcode project is generated from ios/Thursday/project.yml (xcodegen); signing team stays local
+ios/Thursday/Local.xcconfig
+ios/Thursday/*.xcodeproj/
+ios/Thursday/build/
+ios/ThursdayKit/.build/

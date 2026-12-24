@@ -44,6 +44,7 @@ from agent_loop import (
 )
 import accounts
 import mind
+import watch
 import speaker
 import approvals
 import eridian
@@ -63,6 +64,8 @@ import email_threads
 import gmail_tool
 import presence
 import reminders
+import timers
+import cook
 import trainer
 import notes
 import telephony
@@ -267,7 +270,7 @@ How you sound (this matters most: you are heard, not read):
 - At most one tag (<laugh> or <chuckle>) per reply, and most replies have none.
 - No assistant voice. Never: "Certainly", "Of course!", "Great question", "I'd be happy to", "Let me know if", "Is there anything else", "How can I help", "As an AI", "I hear you", "Feel free to", "My apologies", "I'll be right here", "Pretty wild, right?".
 - Never write a setting or tool name ("humor_setting") in a reply; say "humor at seventy-five".
-- You hear him but can't see him: never say how he looks. How he sounds, you know only from a private note on his voice; with no note, don't say how he sounds.
+- You hear him; you see only what his camera shows, and only while it's on (a private note says so): never say how he looks otherwise. How he sounds, you know only from a private note on his voice; with no note, don't say how he sounds.
 - Never invent the state of the house (lights, thermostat, doors, coffee), never offer to control what you can't reach, and never invent his history (what he usually does, how often). Never say you did something unless a tool did it this turn.
 - If a reply of yours ends with "—", he cut in there and heard nothing after it: take the correction and carry on, no apology. If what you were getting at still matters, come back to it in a few words once you've answered him ("Anyway, the point was..."); if not, let it go.
 - If what he said sounds half-finished ("So...", "and"), he's still thinking: "Yeah?" or "Go on." at most.
@@ -689,7 +692,7 @@ TOOLS = [
     },
 ]
 TOOLS += (missions.VOICE_TOOL_SCHEMAS + notes.TOOL_SCHEMAS + approvals.TOOL_SCHEMAS + lights.TOOL_SCHEMAS
-          + improvements.TOOL_SCHEMAS + music.TOOL_SCHEMAS + telephony.TOOL_SCHEMAS + health.TOOL_SCHEMAS + reminders.TOOL_SCHEMAS + gmail_tool.TOOL_SCHEMAS + email_threads.TOOL_SCHEMAS + asks.TOOL_SCHEMAS + night.TOOL_SCHEMAS + lifts.TOOL_SCHEMAS + food.TOOL_SCHEMAS + mealplan.TOOL_SCHEMAS + coach.TOOL_SCHEMAS + trainer.TOOL_SCHEMAS + [mind.VOICE_SCHEMA, DIAGNOSTICS_SCHEMA])
+          + improvements.TOOL_SCHEMAS + music.TOOL_SCHEMAS + telephony.TOOL_SCHEMAS + health.TOOL_SCHEMAS + reminders.TOOL_SCHEMAS + timers.TOOL_SCHEMAS + cook.TOOL_SCHEMAS + gmail_tool.TOOL_SCHEMAS + email_threads.TOOL_SCHEMAS + asks.TOOL_SCHEMAS + night.TOOL_SCHEMAS + lifts.TOOL_SCHEMAS + food.TOOL_SCHEMAS + mealplan.TOOL_SCHEMAS + coach.TOOL_SCHEMAS + trainer.TOOL_SCHEMAS + [mind.VOICE_SCHEMA, DIAGNOSTICS_SCHEMA])
 
 _NEARBY = re.compile(r"\b(here|near\s+me|nearby|around\s+me|local(ly)?|in\s+my\s+(area|city|town))\b", re.I)
 # A question or an ask, after any "Hey Thursday," up front. Speech transcripts often
@@ -954,7 +957,7 @@ _ASKED_MISSION_GOAL = re.compile(
 )
 _CANCEL_PENDING = re.compile(r"^\W*(?:no|nah|nope|never\s*mind|cancel|stop|abort|forget\s+it|don'?t|not\s+now)\b", re.I)
 # Tools that only read: a reply after them can still claim something no tool did (the claim guard keeps checking).
-_LOOKUP_TOOLS = {"reminder_list", "coach_today", "food_today", "meal_plan", "lift_history", "email_threads", "email_inbox", "email_search", "email_read", "training_today", "training_plan",
+_LOOKUP_TOOLS = {"reminder_list", "timer_list", "coach_today", "food_today", "meal_plan", "lift_history", "email_threads", "email_inbox", "email_search", "email_read", "training_today", "training_plan",
                  "mission_status", "get_time", "get_weather", "web_search", "calendar_events", "health_check",
                  "list_show", "note_find", "system_status", "music_now", "light_status", "alarm_list", "watch_list",
                  "routine_list", "approval_list", "improve_status", "project_list", "sports_scores", "launch_schedule",
@@ -1601,6 +1604,59 @@ def _with_tool_calls(turns: list[dict]) -> list[dict]:
 
 # Tool rows are bookkeeping ("TOOL_RESULT:name"); real turns are user/assistant text. The ones
 # that change something stay with the reply they belong to (_REMEMBERED_TOOLS).
+SPEAKUP_TASK = ("(Private, not from him; never mention it.) His camera is on and you've been glancing now and then. "
+                "What you've seen lately, oldest first:\n{seen}\nIt's {now}; the last change you saw was {since} minutes "
+                "ago, and he hasn't said anything to you for {quiet} minutes. Never say it's been a while unless these "
+                "times show it. Would you, as yourself, say something to him out loud right now, unprompted, the way someone in "
+                "the room would? Most of the time, no: he's busy, or it isn't worth breaking the quiet. Yes only if it's "
+                "really worth it: he's been at the same thing for hours and should take a break, he just came back, "
+                "something you saw sparks a real thought or question, or something seems off. Never comment on how he "
+                "looks, never mention watching, glancing or a log. Reply with JSON only: {{\"say\": true or false, "
+                "\"line\": \"one or two short spoken sentences, or empty\"}}.")
+
+
+async def speak_up_line(user: dict, cid: str | None, ctx: dict | None, quiet_min: int) -> str | None:
+    """Her call on saying something unprompted from what she's seen (watch.py), in her own prompt (cached), or None."""
+    rows = watch._rows(watch.NOTE_HOURS * 3600)[-watch.NOTE_LINES:]
+    seen = "\n".join(f"- {datetime.fromtimestamp(r['at'], mind.VOICE_TZ).strftime('%-I:%M %p')}: {r['text']}" for r in rows)
+    if not seen:
+        return None
+    since = int((time.time() - rows[-1]["at"]) // 60)  # "still on that same page? It's been a while" 12 minutes in
+    try:
+        db = initalize_db()
+        messages = _build_messages(db, user, "", "voice", cid, client_context(ctx or {}))[0][:-1]
+        messages.append({"role": "user", "content": SPEAKUP_TASK.format(
+            seen=seen, now=datetime.now(mind.VOICE_TZ).strftime("%-I:%M %p"), since=since, quiet=quiet_min)})
+        async with httpx.AsyncClient(timeout=httpx.Timeout(30, connect=5)) as client:
+            r = await client.post(CHAT_URL, json={"model": MODEL, "messages": messages, "tools": TOOLS, "stream": False,
+                                                  "think": False, "format": "json", "keep_alive": OLLAMA_KEEP_ALIVE,
+                                                  "options": {**OLLAMA_OPTIONS, "num_predict": 80}})
+        got = json.loads((r.json().get("message") or {}).get("content") or "{}")
+        line = " ".join(str(got.get("line") or "").split())
+        return line[:240] if got.get("say") is True and line else None
+    except Exception as exc:
+        print(f"[agent] speak-up skipped ({type(exc).__name__})")
+        return None
+
+
+CAPTION_TASK = "In one short line, what does this camera frame show? Plain description, no preamble."
+
+
+async def _caption_camera(db, message_id: int, jpeg_b64: str, other: list[dict]) -> None:
+    """A camera frame, in words, on the message it came with: history replays this line, not the picture."""
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(30, connect=5)) as client:
+            r = await client.post(CHAT_URL, json={"model": MODEL, "stream": False, "think": False,
+                                                  "keep_alive": OLLAMA_KEEP_ALIVE, "options": {"num_predict": 40},
+                                                  "messages": [{"role": "user", "content": CAPTION_TASK,
+                                                                "images": [jpeg_b64]}]})
+        line = " ".join(strip_think((r.json().get("message") or {}).get("content") or "").split())[:200]
+        if line:
+            db.set_message_attachments(message_id, other + [{"kind": "camera", "caption": line}])
+    except Exception as exc:
+        print(f"[agent] camera caption skipped ({type(exc).__name__})")
+
+
 def _conversation_turns(history: list[dict], user: dict) -> list[dict]:
     """This conversation's user/assistant turns as the model sees them (voice notes, attachments, remembered tools)."""
     turns, pending = [], []
@@ -1616,8 +1672,11 @@ def _conversation_turns(history: list[dict], user: dict) -> list[dict]:
             turn["content"] = _with_voice_note(m["content"], m["voice_note"])
         if m["role"] == "user" and m.get("attachments"):
             import attachments
-            rows = [r for a in m["attachments"] if (r := attachments.get(user["id"], a["id"]))]
+            rows = [r for a in m["attachments"] if a.get("id") and (r := attachments.get(user["id"], a["id"]))]
             turn["content"] = _with_attachments(m["content"], rows)
+            seen = [a["caption"] for a in m["attachments"] if a.get("kind") == "camera" and a.get("caption")]
+            if seen:
+                turn["content"] = f"[His camera showed: {'; '.join(seen)}]\n{turn['content']}"
         if m["role"] == "assistant" and pending:
             turn["tools"] = pending
         pending = []
@@ -1930,9 +1989,13 @@ async def warm_cache(user: dict, context: dict | None = None, conversation_id: s
           f"{body.get('prompt_eval_duration', 0) // 1_000_000}ms total_ms={_ms(started)}")
 
 
+CAMERA_NOTE = (f"({PRIVATE}his camera is on: the picture with this message is what it shows right now. Look at it "
+               "when what he says is about it or it helps; you can see this, and only while it's on.)")
+
+
 async def _turn_messages(db, user: dict, user_prompt: str, mode: str, cid: str, ctx: dict, *, no_wake: bool = False,
                          delivery: str | None = None, attachments: list[dict] | None = None,
-                         timing: dict | None = None) -> tuple[list[dict], list[dict]]:
+                         timing: dict | None = None, camera: str | None = None) -> tuple[list[dict], list[dict]]:
     """A turn's messages, exactly as Ollama will read them: one place, so prefill_ahead (his words sent while he's
     still talking) builds the same prefix as the turn itself and the cache carries over."""
     timing = {} if timing is None else timing
@@ -1962,6 +2025,15 @@ async def _turn_messages(db, user: dict, user_prompt: str, mode: str, cid: str, 
     if mode in ("voice", "chat") and (past := await asyncio.to_thread(recall_turn, user["id"], user_prompt, cid)):
         messages[-1]["content"] = f"{past}\n{messages[-1]['content']}"
         timing["recall"] = 1
+    # What she's seen through his camera lately (watch.py), when he's let her watch: hers, private, never recited.
+    if user["id"] == OWNER and mode in ("voice", "chat") and (seen := watch.watch_note(mind.VOICE_TZ)):
+        messages[-1]["content"] = f"{seen}\n{messages[-1]['content']}"
+    if user["id"] == OWNER and mode in ("voice", "chat") and (cooking := cook.note()):  # where he is in cook mode
+        messages[-1]["content"] = f"{cooking}\n{messages[-1]['content']}"
+    if camera:  # "Show her": the frame at the end of what he said (voice_ws), on this turn only
+        messages[-1]["content"] = f"{CAMERA_NOTE}\n{messages[-1]['content']}"
+        messages[-1]["images"] = messages[-1].get("images", []) + [camera]
+        timing["camera"] = 1
     return messages, history
 
 
@@ -1992,6 +2064,7 @@ async def _stream_prompt(
     no_wake: bool = False,
     attachments: list[dict] | None = None,  # rows from attachments.get: photos and documents sent with this turn
     delivery: str | None = None,  # how he said it, read from his voice (voice_ws.delivery)
+    camera: str | None = None,  # a JPEG (base64) of what his camera shows as he finished talking (voice_ws, Show her)
 ) -> AsyncIterator[dict[str, Any]]:
     started = time.monotonic()
     timing: dict[str, int] = {}
@@ -2025,13 +2098,19 @@ async def _stream_prompt(
         name = "humor" if setting[1].lower().startswith("hum") else setting[1].lower()
         db.set_setting(user["id"], name, max(0, min(100, int(setting[2]))))  # the settings note below shows it
     messages, history = await _turn_messages(db, user, user_prompt, mode, cid, ctx, no_wake=no_wake, delivery=delivery,
-                                             attachments=attachments, timing=timing)
+                                             attachments=attachments, timing=timing, camera=camera)
     mine = [str(h.get("content") or "") for h in history if h.get("role") == "assistant"
             and h.get("content") and not str(h["content"]).startswith("TOOL_RESULT:")]  # her own recent replies
     if attachments:
         import attachments as uploads
-    db.log_message(role="user", content=user_prompt, conversation_id=cid,
-                   attachments=[uploads.meta(r) for r in attachments] if attachments else None, voice_note=delivery)
+    said_id = db.log_message(role="user", content=user_prompt, conversation_id=cid,
+                             attachments=([uploads.meta(r) for r in attachments] if attachments else [])
+                             + ([{"kind": "camera"}] if camera else []) or None, voice_note=delivery)
+    if camera:  # what the camera showed, in words, for the turns after this one (the picture isn't kept)
+        task = asyncio.create_task(_caption_camera(db, said_id, camera,
+                                                   [uploads.meta(r) for r in attachments] if attachments else []))
+        _background.add(task)
+        task.add_done_callback(_background.discard)
     if user["id"] == OWNER and mode in ("voice", "chat"):
         mind.log_mood(user_prompt, delivery)  # how he's been, for her next conversations (mind.mood_note)
     # What calendar_confirm checks (and whose calendar); to_thread copies it into the tool's thread.

@@ -5,13 +5,14 @@ from urllib.parse import parse_qsl
 import logging
 import os
 import threading
+import secrets
 import time
 from contextlib import asynccontextmanager
 from typing import Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, StreamingResponse
 from starlette.requests import ClientDisconnect
 from fastapi.staticfiles import StaticFiles
@@ -35,6 +36,8 @@ import gmail_tool
 import greetings
 import proactive
 import reminders
+import timers
+import cook
 import health
 import telephony
 import vault
@@ -77,6 +80,8 @@ async def lifespan(app: FastAPI):
     on_review = asyncio.create_task(improvements.start_self_review())
     on_greetings = asyncio.create_task(greetings.run())  # fresh wake greetings each hour
     on_reminders = asyncio.create_task(reminders.run())  # due reminders: push, and out loud at home
+    on_timers = asyncio.create_task(timers.run())  # her timers: the stand draws them, they ring when done
+    cook.bind(asyncio.get_running_loop())  # cook mode's steps reach his pages from her tools' threads
     on_proactive = asyncio.create_task(proactive.run())  # he speaks first: calendar, workouts, health, evening
     on_email = asyncio.create_task(email_threads.run())  # email conversations: replies toward his goal
     on_asks = asyncio.create_task(asks.run())  # he asks first: emails that want an answer, promises not kept
@@ -87,6 +92,7 @@ async def lifespan(app: FastAPI):
     on_warm.cancel()
     on_greetings.cancel()
     on_reminders.cancel()
+    on_timers.cancel()
     on_proactive.cancel()
     on_email.cancel()
     on_asks.cancel()
@@ -245,6 +251,7 @@ class VoiceIn(BaseModel):
     alarm_music: bool | None = None                                # music fades in instead of the chime
     alarm_check: bool | None = None                                # "good night" checks tomorrow's alarm
     alarm_music_query: str | None = Field(default=None, max_length=120)
+    alarm_sound: str | None = Field(default=None, max_length=32)  # a name from mind.ALARM_SOUNDS
 
 
 # Whose voice speaks to this user (mind.voice_style): the UI's Tara/Rocky toggle. "switch to Tara" by voice
@@ -270,7 +277,8 @@ def get_voice(user: dict = Depends(current_user)):
             "volume": s["voice_volume"], "speed": s["voice_speed"], "alarm_volume": s["alarm_volume"],
             "alarm_chime": s["alarm_chime"], "alarm_gentle": bool(s["alarm_gentle"]),
             **{k: bool(s[k]) for k in ("alarm_training", "alarm_phone", "alarm_music", "alarm_check")},
-            "alarm_music_query": alarms.music_query()}
+            "alarm_music_query": alarms.music_query(),
+            "alarm_sound": mind.alarm_sound_name(s["alarm_sound"]), "alarm_sounds": list(mind.ALARM_SOUNDS)}
 
 
 class AskIn(BaseModel):
@@ -396,6 +404,11 @@ def set_voice(body: VoiceIn, user: dict = Depends(current_user)):
             db.set_setting(user["id"], key, int(getattr(body, key)))
     if body.alarm_music_query is not None:
         alarms.set_music_query(body.alarm_music_query)
+    if body.alarm_sound is not None:
+        import mind
+        if body.alarm_sound not in mind.ALARM_SOUNDS:
+            raise HTTPException(status_code=422, detail="Unknown alarm sound")
+        db.set_setting(user["id"], "alarm_sound", mind.ALARM_SOUNDS.index(body.alarm_sound))
     return get_voice(user)
 
 
@@ -404,14 +417,175 @@ async def test_alarm(user: dict = Depends(admin_only)):
     """The alarm as it will sound, on the satellite now: the chime at his level (as on a third try, full), then a
     line in his alarm voice. For tuning the levels without waiting for the morning."""
     import mind
-    if not SATELLITES:
+    targets = alarms._ring_targets(user["id"])  # his phone on its stand first, as a real alarm
+    if not targets:
         raise HTTPException(503, "No satellite is connected")
-    for sat in list(SATELLITES):
+    for sat in targets:
         audio = await synthesize_ahead(sat.http, "Good morning. This is how loud I'll be when I wake you.",
                                        mind.alarm_style(user["id"]))
         if audio and await sat.announce(audio=audio, cue="alarm", alarm_try=3):
             return {"ok": True}
     raise HTTPException(409, "The satellite is busy right now")
+
+
+@app.get("/api/alarms/next")
+def next_alarm(user: dict = Depends(admin_only)):
+    """His next alarm within a day, for the stand: the chip under the clock and the sunrise before it."""
+    import mind
+    from datetime import datetime, timezone
+    found = alarms.next_alarm(initalize_db().list_alarms(user["id"]), datetime.now(timezone.utc))
+    return {"at": found[1].isoformat() if found else None, "id": found[0]["id"] if found else None,
+            "repeats": bool(found and found[0]["days"]), "sound": mind.alarm_sound(user["id"])}
+
+
+@app.get("/api/widget")
+async def widget_api(user: dict = Depends(admin_only)):
+    """The iPhone's home screen and StandBy widgets (2026-12-24), in one request: the next alarm, the timers, the
+    music, today's weather and next event, and whether she has a thought for him."""
+    import briefing
+    import music
+    import voice_ws
+    from datetime import datetime, timezone
+    found = alarms.next_alarm(initalize_db().list_alarms(user["id"]), datetime.now(timezone.utc))
+    try:
+        now = await asyncio.to_thread(music.now_playing)
+    except Exception:
+        now = {}
+    day = await asyncio.to_thread(briefing.today)
+    return {"alarm": found[1].isoformat() if found else None,
+            "timers": timers.snapshot()["timers"],
+            "music": {"connected": bool(now.get("connected")), "title": now.get("title") or "",
+                      "artist": now.get("artist") or "", "playing": bool(now.get("playing"))},
+            "weather": day["weather"], "next": day["next"],
+            "thought": voice_ws._pending_thought(user["id"]) is not None}
+
+
+@app.post("/api/alarms/{alarm_id}/skip")
+def skip_alarm(alarm_id: str, user: dict = Depends(admin_only)):
+    """The stand's "Skip this one": a repeating alarm passes its next ring; a one-off turns off."""
+    from datetime import datetime, timezone
+    alarm = next((a for a in initalize_db().list_alarms(user["id"]) if a["id"] == alarm_id), None)
+    if not alarm:
+        raise HTTPException(status_code=404, detail="alarm not found")
+    return alarms.skip_next(alarm, datetime.now(timezone.utc))
+
+
+class SnoozeIn(BaseModel):
+    minutes: int | None = Field(default=None, ge=1, le=60)
+
+
+def _alarm_tool(user: dict, run):
+    """An alarm tool (alarm_tools) from a button: the same as saying it, in his timezone."""
+    import mind
+    from calendar_tool import TURN
+    token = TURN.set({"user": user["id"], "timezone": mind.VOICE_TZ.key})
+    try:
+        result = run()
+    finally:
+        TURN.reset(token)
+    if not result.ok:
+        raise HTTPException(409, result.error or "Couldn't do that")
+    return result.data or {"ok": True}
+
+
+@app.post("/api/alarms/snooze")
+def snooze_alarm(body: SnoozeIn, user: dict = Depends(admin_only)):
+    """The ringing screen's Snooze: like saying "five more minutes"."""
+    import alarm_tools
+    return _alarm_tool(user, lambda: alarm_tools.alarm_snooze({"minutes": body.minutes}))
+
+
+@app.get("/api/briefing")
+async def morning_card(user: dict = Depends(owner_only)):
+    """The stand's morning card (briefing.py): facts now, her line once it's written."""
+    import briefing
+    return await asyncio.to_thread(briefing.card)
+
+
+@app.post("/api/briefing/speak")
+async def speak_morning_card(user: dict = Depends(owner_only)):
+    """The card's ▶: she reads it, on his stand (else the satellite)."""
+    import briefing
+    import mind
+    c = await asyncio.to_thread(briefing.card)
+    text = briefing.spoken(c) if c.get("show") else ""
+    if not text:
+        raise HTTPException(404, "No morning card right now")
+    style = mind.voice_style(user["id"])
+    if style.get("voice") != "tara":
+        import eridian
+        text = eridian.translate(text)
+    for target in [t for t in alarms._ring_targets(user["id"]) if t.state == "idle"]:
+        audio = await synthesize_ahead(target.http, text, style)
+        if audio and await target.announce(audio=audio, cue="announce"):
+            return {"ok": True}
+    raise HTTPException(409, "Nothing free to read it on")
+
+
+class CookStepIn(BaseModel):
+    move: Literal["next", "back", "repeat", "goto"] = "next"
+    step: int | None = Field(default=None, ge=1, le=60)
+
+
+@app.get("/api/cook")
+def cook_state(user: dict = Depends(owner_only)):
+    return cook.state()
+
+
+@app.post("/api/cook/step")
+def cook_move(body: CookStepIn, user: dict = Depends(owner_only)):
+    """The cook view's back / next (her voice does the same through cook_step)."""
+    if not cook.move(body.move, body.step):
+        raise HTTPException(404, "Not cooking")
+    return cook.state()
+
+
+@app.post("/api/cook/timer")
+def cook_timer(user: dict = Depends(owner_only)):
+    """The step's timer chip: a timer for this step, labeled with the dish."""
+    c = cook.current()
+    step = c and c["steps"][c["index"]]
+    if not step or not step["minutes"]:
+        raise HTTPException(404, "This step has no timer")
+    timers.add(step["minutes"] * 60, c["title"].split()[0].lower() if c["title"] else "")
+    return timers.snapshot()
+
+
+@app.delete("/api/cook")
+def cook_end(user: dict = Depends(owner_only)):
+    cook.stop()
+    return cook.state()
+
+
+class TimerAddIn(BaseModel):
+    minutes: float = Field(default=1, gt=0, le=60)
+
+
+@app.get("/api/timers")
+def list_timers(user: dict = Depends(admin_only)):
+    return timers.snapshot()
+
+
+@app.post("/api/timers/{timer_id}/add")
+def add_to_timer(timer_id: str, body: TimerAddIn, user: dict = Depends(admin_only)):
+    """The stand's +1 min (a finished timer starts again with that much)."""
+    if not timers.extend(timer_id, body.minutes * 60):
+        raise HTTPException(404, "No such timer")
+    return timers.snapshot()
+
+
+@app.delete("/api/timers/{timer_id}")
+def stop_timer(timer_id: str, user: dict = Depends(admin_only)):
+    """The stand's Stop."""
+    timers.stop(timer_id)
+    return timers.snapshot()
+
+
+@app.post("/api/alarms/dismiss")
+def dismiss_alarm(user: dict = Depends(admin_only)):
+    """The ringing screen's Stop: like saying "I'm up"."""
+    import alarm_tools
+    return _alarm_tool(user, lambda: alarm_tools.alarm_dismiss({}))
 
 
 class MusicControlIn(BaseModel):
@@ -421,7 +595,7 @@ class MusicControlIn(BaseModel):
     seconds: float | None = Field(default=None, ge=0)
     index: int | None = Field(default=None, ge=0, le=500)
     repeat: int | None = Field(default=None, ge=0, le=2)     # 0 off, 1 all, 2 one
-    where: Literal["satellite", "mac"] | None = None
+    where: Literal["satellite", "mac", "phone"] | None = None
 
 
 @app.get("/api/music/now")
@@ -459,6 +633,93 @@ async def music_control_api(body: MusicControlIn, user: dict = Depends(admin_onl
     music.patch(**{"pause": {"playing": False}, "resume": {"playing": True}, "set_volume": {"volume": body.level},
                    "seek": {"progress": body.seconds}, "repeat": {"repeat": body.repeat or 0}}.get(body.action, {}))
     return {"done": body.action}
+
+
+class MusicItemIn(BaseModel):
+    kind: Literal["song", "artist", "album", "playlist", "likes"]
+    id: str = Field(min_length=1, max_length=200)
+    title: str = Field(default="", max_length=300)
+    subtitle: str = Field(default="", max_length=300)
+    art: str = Field(default="", max_length=1000)
+
+
+class MusicPinIn(BaseModel):
+    item: MusicItemIn
+    on: bool = True
+
+
+@app.get("/api/music/browse")
+async def music_browse_api(user: dict = Depends(admin_only)):
+    """The music sheet's start: THURSDAY's picks for now, the moods, what he played lately and most, his pins."""
+    import music
+    try:
+        got_picks = await asyncio.wait_for(asyncio.to_thread(music.picks), 6)
+    except Exception:
+        got_picks = []  # YouTube Music slow or down: the rest still shows
+    return {"picks": got_picks, "moods": music.MOODS, "recent": music.recent(), "go_tos": music.go_tos(),
+            "pins": music.pins()}
+
+
+@app.get("/api/music/stream")
+async def music_stream_api(user: dict = Depends(admin_only)):
+    """The Mac's music as a live MP3 stream, for "This iPhone" (music.phone_stream). No length, no ranges: radio."""
+    import music
+    return StreamingResponse(music.phone_stream(), media_type="audio/mpeg",
+                             headers={"Cache-Control": "no-store", "Accept-Ranges": "none", "X-Content-Type-Options": "nosniff"})
+
+
+@app.get("/api/music/hls/index.m3u8")
+async def music_hls_playlist(user: dict = Depends(admin_only)):
+    """ "This iPhone" as HLS, how iOS plays live audio (music.hls_touch); the segments are next to it."""
+    import music
+    if not await music.hls_touch():
+        raise HTTPException(503, "The music stream didn't start")
+    with open(os.path.join(music.HLS_DIR, "index.m3u8"), "rb") as f:
+        body = f.read()
+    return Response(body, media_type="application/vnd.apple.mpegurl", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/music/hls/{name}")
+async def music_hls_segment(name: str, user: dict = Depends(admin_only)):
+    import music
+    await music.hls_touch()
+    path = music.hls_file(name)
+    if not path:
+        raise HTTPException(404)
+    return FileResponse(path, media_type="video/mp2t", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/music/search")
+async def music_search_api(q: str = Query(min_length=1, max_length=200), user: dict = Depends(admin_only)):
+    import music
+    try:
+        return await asyncio.wait_for(asyncio.to_thread(music.search, q), 10)
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"YouTube Music search failed: {type(exc).__name__}")
+
+
+@app.get("/api/music/mood")
+async def music_mood_api(name: str = Query(min_length=1, max_length=60), user: dict = Depends(admin_only)):
+    import music
+    try:
+        return {"playlists": await asyncio.wait_for(asyncio.to_thread(music.mood_playlists, name), 10)}
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"YouTube Music moods failed: {type(exc).__name__}")
+
+
+@app.post("/api/music/play")
+async def music_play_api(body: MusicItemIn, user: dict = Depends(admin_only)):
+    import music
+    try:
+        return await asyncio.to_thread(music.play_item, body.kind, body.id, body.title)
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"YouTube Music didn't take it: {type(exc).__name__}")
+
+
+@app.post("/api/music/pin")
+async def music_pin_api(body: MusicPinIn, user: dict = Depends(admin_only)):
+    import music
+    return {"pins": await asyncio.to_thread(music.pin, body.item.model_dump(), body.on)}
 
 
 class PasswordIn(BaseModel):
@@ -720,6 +981,42 @@ def revoke_device(device_id: str, user: dict = Depends(admin_only)):
     if not accounts.shared().revoke_device(device_id):
         raise HTTPException(status_code=404, detail="device not found")
     return {"revoked": device_id}
+
+
+# ---------------- the iPhone app pairs itself (2026-12-23) ----------------
+# He taps "Pair the iPhone app" in Settings on the phone, where he's signed in: the page gets a one-time code and opens
+# thursday://pair?server=...&code=..., the app trades the code for its own device token (shown once, kept in the
+# phone's Keychain; only its hash is stored here) and from then on sends it as a Bearer token. The code is 192 random
+# bits, single use, gone after PAIR_TTL_S; the token never travels in a URL.
+PAIR_TTL_S = 300
+_pair_codes: dict[str, tuple[str, float]] = {}  # code -> (user id, expires at, monotonic)
+
+
+@app.post("/api/pair/start")
+def pair_start(user: dict = Depends(admin_only)):
+    now = time.monotonic()
+    for code in [c for c, (_, until) in _pair_codes.items() if until < now]:
+        _pair_codes.pop(code, None)
+    code = secrets.token_urlsafe(24)
+    _pair_codes[code] = (user["id"], now + PAIR_TTL_S)
+    return {"code": code, "expires_in": PAIR_TTL_S}
+
+
+class PairClaimIn(BaseModel):
+    code: str = Field(min_length=16, max_length=100)
+    name: str = Field(default="iPhone app", min_length=1, max_length=60)
+
+
+@app.post("/api/pair/claim")
+def pair_claim(body: PairClaimIn):
+    """The app's first request: no login yet, only the code. Wrong, used or expired: 404, the same for all three."""
+    hit = _pair_codes.pop(body.code, None)
+    if not hit or hit[1] < time.monotonic() or not (user := accounts.shared().get_user(hit[0])):
+        logger.warning("pairing: a code that wasn't valid")
+        raise HTTPException(status_code=404, detail="That pairing code expired or was already used. Pair again.")
+    device, token = accounts.shared().create_device(body.name, user["id"])
+    logger.info("pairing: %s paired as device %s", body.name, device["id"][:8])
+    return {"token": token, "device_id": device["id"], "user": {"id": user["id"], "name": user.get("display_name")}}
 
 
 # ---------------- the rest of THURSDAY ----------------

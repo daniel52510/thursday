@@ -197,11 +197,54 @@
   .mv-q b { display: block; font-weight: 500; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .mv-q span { display: block; font-size: 12.5px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .mv-q small { font-size: 12px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
-  .np-mini { display: inline-flex; align-items: center; gap: 8px; max-width: 240px; padding: 4px 10px 4px 4px; border-radius: 999px;
-             border: 1px solid var(--rule-strong); font-size: 13px; color: var(--text); }
-  .np-mini img { width: 28px; height: 28px; border-radius: 999px; object-fit: cover; }
-  .np-mini span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* Picking music yourself (2026-12-23): search, quick picks, THURSDAY's picks, pins. */
+  .mv-browse { display: grid; gap: 10px; margin-top: 10px; min-width: 0; }
+  .mv-search { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px; border-radius: 999px; background: var(--mv-soft); }
+  .mv-search svg { width: 17px; height: 17px; color: var(--text-faint); flex: none; }
+  .mv-search input { flex: 1; min-width: 0; border: 0; background: none; font: 400 15px var(--sans); color: var(--text); outline: none; }
+  .mv-chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 -2px; padding: 0 2px; }
+  .mv-chips::-webkit-scrollbar { display: none; }
+  .mv-chips .mv-chip { flex: none; height: 32px; font-size: 13px; }
+  .mv-chips .mv-chip.mood { background: none; box-shadow: inset 0 0 0 1px var(--mv-on); }
+  .mv-lists { min-width: 0; }
+  .mv-list { display: grid; gap: 2px; margin: 0 -8px; }
+  .mv-list .mv-sub { padding: 10px 8px 2px; font: 600 12px var(--sans); color: var(--text-faint); text-transform: uppercase; letter-spacing: .04em; }
+  .mv-q.mv-row { cursor: pointer; }
+  .mv-q .mv-why { color: var(--text-muted); }
+  .mv-pin { width: 34px; height: 34px; border-radius: 999px; display: grid; place-items: center; color: var(--text-faint); font-size: 17px; }
+  .mv-pin:hover { background: var(--mv-soft); }
+  .mv-pin[aria-pressed="true"] { color: var(--signal-text, #d1495b); }
+  .mv-pin svg { width: 18px; height: 18px; }
+  .mv-pin[aria-pressed="true"] svg { fill: currentColor; }
+  .mv-chip svg { width: 15px; height: 15px; flex: none; }
+  .mv-q .mv-tile { width: 44px; height: 44px; border-radius: 8px; display: grid; place-items: center; color: #fff;
+             background: linear-gradient(135deg, #d1495b, #6b3fa0); }
+  .mv-q .mv-tile svg { width: 20px; height: 20px; fill: currentColor; }
+  .mv-rhead { align-items: center; }
+  .mv-rhead small:empty { display: none; }
+  .mv-done { margin-left: auto; height: 28px; padding: 0 12px; border-radius: 999px; background: var(--mv-soft); font: 500 12.5px var(--sans); }
+  .np-mini { display: inline-flex; align-items: center; gap: 9px; max-width: 300px; padding: 4px; border-radius: 999px;
+             background: color-mix(in srgb, var(--text) 7%, transparent); font: 500 13.5px var(--sans); color: var(--text); }
+  .np-mini img { width: 30px; height: 30px; border-radius: 999px; object-fit: cover; flex: none; }
+  .np-mini span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .np-mini .np-mini-a { color: var(--text-muted); font-weight: 400; }
+  .np-mini-btn { width: 30px; height: 30px; border-radius: 999px; display: grid; place-items: center; flex: none;
+                 background: var(--text); color: var(--bg); }
   .np-mini svg { width: 14px; height: 14px; flex: none; }
+  /* Now-playing card (2026-12-23): docked above the chat composer while music plays, and under the stand clock. */
+  .np-card { position: relative; display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 16px; overflow: hidden;
+             background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--text); text-align: left; }
+  .np-c-art { width: 40px; height: 40px; border-radius: 10px; object-fit: cover; background: var(--deep); flex: none; cursor: pointer; }
+  .np-c-meta { flex: 1; min-width: 0; display: grid; cursor: pointer; }
+  .np-c-meta b { font: 600 14.5px/1.3 var(--sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .np-c-meta span { font: 400 12.5px/1.35 var(--sans); color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .np-card button { width: 34px; height: 34px; border-radius: 999px; display: grid; place-items: center; color: var(--text); flex: none; }
+  .np-card button svg { width: 16px; height: 16px; }
+  .np-card .np-c-play { background: var(--text); color: var(--bg); }
+  .np-c-bar { position: absolute; left: 0; bottom: 0; height: 2px; width: 0; background: var(--text); opacity: .55; }
+  .np-dock { max-width: 760px; margin: 0 auto 8px; background: var(--surface); border: 1px solid var(--rule);
+             box-shadow: 0 10px 30px -16px rgba(0,0,0,.25); }
+  .np-dock .np-c-prev { display: none; }
   .stripe-bar { height: 3px; border-radius: 3px; background: linear-gradient(90deg, var(--stripe-blue), var(--stripe-green),
       var(--stripe-amber), var(--stripe-orange), var(--stripe-red));
     -webkit-mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent);
@@ -423,6 +466,103 @@
   #voice .ghost:hover { background: var(--soft); color: var(--text); }
   #voice .ghost svg { width: 20px; height: 20px; }
   #voice .np-mini { min-width: 0; flex: 0 1 auto; }
+  /* On a phone the top bar has no room for it (it was squeezed down to its cover): its own centred row below. */
+  @media (max-width: 640px) {
+    #voice .top { flex-wrap: wrap; row-gap: 8px; }
+    #voice .top:has(#npMini:not([hidden]))::after { content: ""; order: 8; flex-basis: 100%; height: 0; }
+    #voice .np-mini { order: 9; flex: none; margin: 0 auto; max-width: min(320px, 100%); }
+  }
+  #voice.waiting .np-mini, #voice.stand .np-mini { display: none; }  /* on the stand the clock's music card shows it */
+  /* In a conversation on the stand the clock steps aside but the music card stays, under her words (2026-12-23). */
+  #voice.stand:not(.waiting) #standClock { display: block; }
+  #voice.stand:not(.waiting) #standClock > :not(.np-card) { display: none; }
+  /* Alarms on the stand (2026-12-23): the next one as a chip under the clock; the screen warms like a sunrise over its
+     last 10 minutes (--sun 0 -> .85) and is at full while it rings, with Snooze big and Stop smaller. */
+  #voice::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: var(--sun, 0);
+    transition: opacity 20s linear;
+    background: radial-gradient(ellipse 100% 85% at 28% 118%, rgba(245, 150, 70, .5), rgba(236, 110, 60, .2) 50%, transparent 80%); }
+  .alarm-chip { display: inline-flex; align-items: center; gap: 8px; margin-top: 14px; height: 36px; padding: 0 14px; border-radius: 18px;
+    background: color-mix(in srgb, var(--text) 8%, transparent); font: 500 14px var(--sans); color: var(--text); }
+  .alarm-chip svg { width: 15px; height: 15px; }
+  .alarm-chip small { font-size: 13.5px; color: var(--text-muted); }
+  .alarm-chip { cursor: pointer; }
+  .alarm-chip button { height: 28px; padding: 0 12px; margin-left: 2px; border-radius: 14px; font: 600 13px var(--sans); white-space: nowrap;
+    background: color-mix(in srgb, var(--text) 12%, transparent); color: var(--text); }
+  .alarm-chip button.go { background: var(--text); color: var(--bg); }
+  .alarm-ring { display: flex; gap: 10px; margin-top: 16px; width: min(320px, 100%); }
+  .alarm-ring button { height: 46px; border-radius: 23px; padding: 0 20px; font: 600 15px var(--sans); }
+  .alarm-ring #arSnooze { flex: 1; background: var(--text); color: var(--bg); }
+  .alarm-ring #arStop { background: var(--signal); color: #fff; }
+  /* Timers on the stand (timers.py, 2026-12-23): the soonest (or the one that just finished) as a ring, the rest as
+     cards; a finished one glows with +1 min and Stop. With timers up, the clock shrinks and the music card steps aside. */
+  .timers { display: flex; align-items: center; gap: 16px; margin-top: 12px; text-align: left; }
+  .tm-ring { position: relative; width: 96px; height: 96px; flex: none; border-radius: 50%; }
+  #voice .tm-ring svg { width: 96px !important; height: 96px !important; display: block; transform: rotate(-90deg); }
+  .tm-ring .bg { stroke: color-mix(in srgb, var(--text) 12%, transparent); }
+  .tm-ring .fg { stroke: #F07A2B; transition: stroke-dashoffset 1s linear; }
+  .tm-ring.done { box-shadow: 0 0 34px 4px rgba(240, 122, 43, .45); }
+  .tm-ring .in { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; }
+  .tm-ring b { display: block; font: 500 21px/1.1 var(--sans); letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+  .tm-ring small { display: block; font: 500 12px var(--sans); color: var(--text-muted); max-width: 76px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tm-side { display: grid; gap: 8px; min-width: 0; }
+  .tm-card { display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 14px; border-radius: 14px; min-width: 150px;
+    background: color-mix(in srgb, var(--text) 6%, transparent); font: 500 14px var(--sans); color: var(--text); }
+  .tm-card i { width: 8px; height: 8px; border-radius: 50%; background: #2D6BD6; flex: none; }
+  .tm-card span { margin-left: auto; padding-left: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+  .tm-btns { display: flex; gap: 8px; }
+  .tm-btns button { height: 42px; padding: 0 18px; border-radius: 21px; font: 600 14.5px var(--sans); }
+  .tm-btns .tm-add { background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text); }
+  .tm-btns .tm-stop { background: var(--text); color: var(--bg); }
+  #voice.has-timers #standClock .t { font-size: clamp(48px, 7vw, 64px); }
+  #voice.has-timers #standClock .d, #voice.has-timers.waiting #standClock .np-card { display: none; }
+  /* A thought of hers waiting on the stand (voice_ws.hold_thought): a warm dot by the planet; a tap and she says it. */
+  #voice .vfig { position: relative; }
+  #voice.has-thought .vfig::after { content: ""; position: absolute; left: 21%; top: 14%; width: 14px; height: 14px; border-radius: 50%;
+    background: #F5B43C; box-shadow: 0 0 0 6px rgba(245, 180, 60, .18), 0 0 22px 6px rgba(245, 180, 60, .45);
+    animation: thought-pulse 2.6s var(--ease) infinite; }
+  #voice.has-thought.waiting .vfig { opacity: .75; }
+  /* The morning card (briefing.py): weather, the first event and when to leave, last night's sleep, and her line. */
+  .brief { margin: 10px auto 0; width: min(330px, 100%); padding: 12px 14px; border-radius: 18px; display: grid; gap: 10px; text-align: left;
+    background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--text); }
+  .brief .rows { display: grid; grid-template-columns: auto 1fr; gap: 5px 12px; font: 400 13.5px var(--sans); color: var(--text-muted); }
+  .brief .rows b { color: var(--text); font-weight: 500; font-variant-numeric: tabular-nums; }
+  .brief .foot { display: flex; align-items: center; gap: 8px; padding-top: 10px; border-top: 1px solid color-mix(in srgb, var(--text) 10%, transparent); }
+  .brief .foot p { flex: 1; margin: 0; font: 500 14px/1.35 var(--sans); }
+  .brief .foot p:empty::before { content: "She's looking over your day…"; color: var(--text-muted); font-weight: 400; }
+  .brief button { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; flex: none; }
+  .brief button svg { width: 15px; height: 15px; }
+  .brief .play { background: var(--text); color: var(--bg); }
+  .brief .close { color: var(--text-muted); }
+  #voice.has-brief #standClock .t { font-size: clamp(44px, 6vw, 56px); }
+  #voice.has-brief #standClock .d, #voice.has-brief.waiting #standClock .np-card { display: none; }
+  /* Cook mode (cook.py): one step at a time, big enough to read from the stove; the clock and captions step aside. */
+  .cook { width: min(560px, 100%); margin-top: 14px; display: grid; gap: 12px; text-align: left; color: var(--text); }
+  .cook .ck-head { font: 600 11px var(--tight); letter-spacing: .2em; text-transform: uppercase; color: var(--text-muted); }
+  .cook .ck-dots { display: flex; flex-wrap: wrap; gap: 5px; }
+  .cook .ck-dots i { width: 8px; height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--text) 14%, transparent); }
+  .cook .ck-dots i.done { background: color-mix(in srgb, var(--text) 55%, transparent); }
+  .cook .ck-dots i.on { width: 22px; background: #F07A2B; }
+  .cook .ck-text { font: 500 clamp(20px, 2.6vw, 26px)/1.28 var(--sans); letter-spacing: -.015em; }
+  .cook .ck-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .cook .ck-chips:empty { display: none; }
+  .cook .ck-chips span, .cook .ck-chips button { height: 32px; padding: 0 12px; border-radius: 16px; display: inline-flex; align-items: center;
+    font: 500 13.5px var(--sans); background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
+  .cook .ck-chips button { background: #F07A2B; color: #16150F; font-weight: 600; }
+  .cook .ck-foot { display: flex; align-items: center; gap: 8px; font: 500 13px var(--sans); color: var(--text-muted); }
+  .cook .ck-foot span { flex: 1; min-width: 0; }
+  .cook .ck-foot button { height: 32px; padding: 0 12px; border-radius: 16px; font: 600 13px var(--sans); color: var(--text);
+    background: color-mix(in srgb, var(--text) 8%, transparent); }
+  #voice.cooking #standClock, #voice.cooking #voiceCaption, #voice.cooking #voiceHeard { display: none !important; }
+  .cook-bar { max-width: 760px; margin: 0 auto 8px; display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; border-radius: 16px;
+    background: var(--surface); border: 1px solid var(--rule); font: 500 14px var(--sans); color: var(--text); }
+  .cook-bar span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cook-bar small { color: var(--text-muted); font-size: 13px; }
+  .cook-bar button, .cook-offer { height: 34px; padding: 0 14px; border-radius: 17px; background: var(--text); color: var(--bg); font: 600 13.5px var(--sans); }
+  .cook-offer { margin-top: 10px; display: inline-flex; align-items: center; align-self: flex-start; width: auto; }
+  #voice.has-thought.waiting #voiceState::after { content: " · she has a thought, tap the planet"; }
+  @keyframes thought-pulse { 50% { transform: scale(1.18); opacity: .8; } }
+  @media (prefers-reduced-motion: reduce) { #voice.has-thought .vfig::after { animation: none; } }
+  #standClock .np-card { width: min(320px, 100%); margin: 16px auto 0; cursor: default; }
   .stage { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; min-height: 0; gap: 0; }
   .vfig { width: min(460px, 92vw, 62vh); aspect-ratio: 1.6; padding: 0; border: 0; background: none; border-radius: 40%; cursor: pointer;
           -webkit-tap-highlight-color: transparent; flex: none; }
@@ -443,7 +583,70 @@
   #voice.no-cc #voiceCaption, #voice.no-cc #voiceHeard { visibility: hidden; }
   @media (max-width: 520px) { #voiceCaption { font-size: 20px; } }
   @media (max-height: 640px) { #voiceCaption { height: 2.9em; } #voiceHeard { display: none; } }
+  /* Landscape on a phone (2026-12-23): stacked, the caption got one line and ran under the buttons. Side by side
+     instead: the orb on the left, what she's saying on the right as reading text, the controls in a column at the
+     edge like the camera's. The stage's children join the grid (display: contents); the markup is unchanged. */
+  @media (orientation: landscape) and (max-height: 560px) {
+    #voice {
+      display: grid; align-items: center; justify-content: center;
+      grid-template-columns: minmax(0, 400px) minmax(0, 520px) auto;
+      grid-template-rows: auto 1fr auto auto auto 1fr;
+      column-gap: clamp(20px, 4.5vw, 64px);
+      padding: max(10px, env(safe-area-inset-top)) max(22px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom))
+               max(22px, env(safe-area-inset-left));
+    }
+    #voice .top { grid-column: 1 / -1; grid-row: 1; max-width: none; }
+    #voice .stage { display: contents; }
+    #voice .vfig { grid-column: 1; grid-row: 2 / 7; justify-self: center; width: min(400px, 40vw, 128vh); }
+    #voiceState { grid-column: 2; grid-row: 3; margin: 0 0 6px; text-align: left; font-size: 13.5px; }
+    #voiceCaption { grid-column: 2; grid-row: 4; width: 100%; margin: 0; padding: 0; text-align: left; height: 4.35em;
+                    font-size: clamp(18px, 2.4vw, 22px); }
+    #voiceHeard { grid-column: 2; grid-row: 5; display: -webkit-box; margin: 10px 0 0; padding: 0; text-align: left; max-width: none;
+                  -webkit-line-clamp: 1; font-size: 13.5px; }
+    #voice .controls { grid-column: 3; grid-row: 2 / 7; flex-direction: column; gap: 16px; }
+    #voice #standClock { grid-column: 2; grid-row: 4 / 6; margin: 0; text-align: left; }
+    #voice #standClock .t { font-size: clamp(64px, 11vw, 108px); margin-left: -.04em; }
+    #voice #standClock .np-card { margin-left: 0; width: min(360px, 100%); }
+    #voice .brief { margin-left: 0; }
+    #voice .cook { grid-column: 2; grid-row: 2 / 7; margin: 0; align-self: center; gap: 10px; }
+    #voice .cook .ck-text { font-size: clamp(19px, 2.3vw, 23px); }
+    #voice.cooking #voiceState { display: none; }
+    #voice .alarm-ring { grid-column: 2; grid-row: 6; margin-top: 12px; }
+    #voice.stand:not(.waiting) #standClock { grid-row: 6; }
+    #voice .round { width: 50px; height: 50px; }
+    #voice .talk { width: 64px; height: 64px; }
+  }
   #voice .controls { display: flex; gap: 26px; align-items: center; }
+  /* Stand mode (2026-12-23): on a stand between conversations she waits for "Hey THURSDAY" (voice_ws STAND_*): a
+     clock, the orb at rest, no captions. Night (data-night) dims it like the rest of voice mode. */
+  #voice .ghost[aria-pressed="true"] { color: var(--text); background: var(--soft); }
+  #standClock { display: none; text-align: center; margin-top: 18px; cursor: pointer; }
+  /* The camera (2026-12-23): a small live view in the corner while it's on. */
+  .cam-pip { position: absolute; left: max(16px, env(safe-area-inset-left)); bottom: calc(118px + env(safe-area-inset-bottom));
+             width: 112px; aspect-ratio: 3 / 4; border-radius: 18px; overflow: hidden; background: #000; z-index: 3;
+             box-shadow: 0 8px 28px rgba(0,0,0,.28); }
+  .cam-pip video { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .cam-pip.mirror video { transform: scaleX(-1); }
+  .cam-badge { position: absolute; top: 6px; left: 6px; padding: 3px 8px 3px 18px; border-radius: 999px; font: 600 10.5px/1.3 var(--sans);
+               color: #fff; background: rgba(0,0,0,.5); }
+  .cam-badge::before { content: ""; position: absolute; left: 7px; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%;
+                       background: #3ccf6e; }
+  .cam-pip.paused .cam-badge::before { background: #f2b23c; }
+  .cam-bar { position: absolute; left: 6px; right: 6px; bottom: 6px; display: flex; justify-content: space-between; }
+  .cam-bar button { width: 30px; height: 30px; border-radius: 999px; display: grid; place-items: center; color: #fff; background: rgba(0,0,0,.45); }
+  .cam-bar button svg { width: 16px; height: 16px; }
+  .cam-bar button[aria-pressed="true"] { background: #fff; color: #111; }
+  @media (orientation: landscape) and (max-height: 560px) {
+    .cam-pip { width: 150px; aspect-ratio: 4 / 3; bottom: max(12px, env(safe-area-inset-bottom)); }
+  }
+  #voice.waiting #standClock { display: block; }
+  #voice.waiting #voiceCaption, #voice.waiting #voiceHeard { display: none; }
+  #voice.waiting .vfig { opacity: .5; transform: scale(.84); }
+  #voice .vfig { transition: opacity .6s var(--ease), transform .6s var(--ease); }
+  #standClock .t { font: 300 clamp(56px, 15vw, 112px)/1 var(--sans); letter-spacing: -.045em; color: var(--text);
+                   font-variant-numeric: tabular-nums; }
+  #standClock .d { margin-top: 10px; font: 500 15px/1.4 var(--sans); color: var(--text-muted); }
+  :root[data-night] #standClock .t { color: var(--text-muted); }
   .round { width: 56px; height: 56px; border-radius: 999px; display: grid; place-items: center; background: var(--soft); color: var(--text);
            transition: background .15s var(--ease), transform .12s var(--ease); }
   .round:hover { background: var(--soft-2); }
@@ -890,6 +1093,68 @@
     .msg.user .actions { display: none; }
     .msg.user.tapped .actions { display: flex; }
   }
+  /* Music on a phone upright (2026-12-23 redesign): search and close share the top row, the chips run to the edge and
+     fade instead of clipping, a smaller cover, Like as a round button beside the title, and the speaker switch as one
+     full-width bar, so the player fits one screen with For you showing below. */
+  @media (max-width: 640px) and (orientation: portrait) {
+    dialog.music .alarms-head { position: absolute; top: 22px; right: 16px; margin: 0; z-index: 2; }
+    dialog.music .alarms-head h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    dialog.music #musicClose { width: 42px; height: 42px; border-radius: 999px; background: var(--mv-soft); }
+    dialog.music .mv-browse { margin-top: 0; }
+    dialog.music .mv-search { height: 42px; margin-right: 52px; }
+    dialog.music .mv-chips { margin-right: -18px; padding-right: 36px;
+      -webkit-mask-image: linear-gradient(90deg, #000 82%, transparent); mask-image: linear-gradient(90deg, #000 82%, transparent); }
+    dialog.music .mv { gap: 18px; margin-top: 18px; }
+    dialog.music .mv-art { max-width: 240px; }
+    dialog.music .mv-side { position: relative; gap: 12px; }
+    dialog.music .mv-meta { padding-right: 54px; }
+    dialog.music #mvLike { position: absolute; top: 2px; right: 0; width: 44px; height: 44px; padding: 0; justify-content: center; border-radius: 999px; }
+    dialog.music #mvLike span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    dialog.music #mvLike svg { width: 19px; height: 19px; }
+    dialog.music .mv-row2 { display: block; }
+    dialog.music .mv-seg { display: grid; grid-template-columns: repeat(3, 1fr); width: 100%; padding: 4px; border-radius: 16px; }
+    dialog.music .mv-seg button { height: 38px; border-radius: 12px; font-size: 13.5px; }
+    dialog.music .mv-seg button[aria-pressed="true"] { background: var(--inverse-bg); color: var(--inverse-text); }
+  }
+  /* Music on a phone in landscape (2026-12-23): an iPhone on its side is wider than 800 px, so it got the desktop
+     window, too tall for a 393 px screen: the cover filled it and Like / Speaker and the queue were off the bottom.
+     Side by side instead: cover, song and controls on the left, Up next scrolling on its own on the right, filling the
+     screen. No grab handle (the close button stays). After the phone sheet rules, so it wins on small phones too. */
+  @media (orientation: landscape) and (max-height: 560px) {
+    dialog.alarms.music {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); grid-template-rows: auto auto minmax(0, 1fr);
+      column-gap: 26px; width: calc(100vw - 16px); max-width: 980px; min-height: 0; max-height: none;
+      height: calc(100dvh - env(safe-area-inset-top) - 12px); margin: auto; border-radius: 24px; overflow: hidden;
+      padding: 8px max(20px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+    }
+    dialog.alarms.music[open] { display: grid; animation: none; }
+    dialog.alarms.music::before { display: none; }
+    dialog.music .alarms-head { grid-column: 1 / -1; grid-row: 1; }
+    /* A compact player: the cover small beside the title, then seek, controls, volume and Like / Speaker in full
+       rows (a big cover beside a full player ran into the list on a 852 px iPhone, 2026-12-23). */
+    dialog.music .mv { grid-column: 1; grid-row: 2 / 4; margin: 0; align-self: center; gap: 10px 14px;
+                       grid-template-columns: 76px minmax(0, 1fr); }
+    dialog.music .mv-side { display: contents; }
+    dialog.music .mv-art { grid-column: 1; grid-row: 1; width: 76px; max-width: none; border-radius: 12px; }
+    dialog.music .mv-meta { grid-column: 2; grid-row: 1; align-self: center; }
+    dialog.music .mv-seekbox, dialog.music .mv-ctl, dialog.music .mv-vol, dialog.music .mv-row2 { grid-column: 1 / -1; }
+    dialog.music .mv-meta b { font-size: 18px; }
+    dialog.music .mv-meta small { margin-top: 4px; }
+    dialog.music .mv-ctl { gap: 8px; }
+    dialog.music .mv-ctl .icon-btn { width: 40px; height: 40px; }
+    dialog.music .mv-ctl .mv-play { width: 52px; height: 52px; }
+    dialog.music .mv-seg button { padding: 0 10px; }
+    dialog.music .mv-browse { grid-column: 2; grid-row: 2; margin: 0 0 6px; }
+    dialog.music .mv-lists { grid-column: 2; grid-row: 3; min-height: 0; overflow-y: auto; }
+    dialog.music .mv-qhead { margin: 8px 0 4px; }
+    dialog.music .mv-queue { max-height: none; overflow: visible; }
+  }
+  @media (orientation: landscape) and (max-height: 560px) and (max-width: 760px) {  /* the small phones: SE, mini */
+    dialog.alarms.music { column-gap: 18px; }
+    dialog.music .mv { grid-template-columns: 60px minmax(0, 1fr); }
+    dialog.music .mv-art { width: 60px; }
+    dialog.music .mv-ctl { gap: 2px; }
+  }
   /* ---------- agentic mode (DESIGN.md section 8): one calm column ---------- */
   #agentic { display: none; flex: 1; overflow-y: auto; }
   body.is-agentic #agentic { display: block; }
@@ -1238,6 +1503,8 @@
   </section>
 
   <div class="composer-wrap">
+    <div class="cook-bar" id="cookBar" hidden></div>
+    <div class="np-card np-dock" data-np data-dock hidden></div>
     <form class="composer" id="composer">
       <div class="tray" id="tray"></div>
       <button type="button" class="attach-btn" id="attachBtn" title="Add photos or files" aria-label="Add photos or files"><svg><use href="#i-plus"/></svg></button>
@@ -1253,10 +1520,13 @@
 <section id="voice" aria-hidden="true" data-state="standby">
   <div class="top">
     <div class="brand"><svg class="mark"><use href="#mark"/></svg><span class="wordmark">THURSDAY</span></div>
-    <button class="np-mini" id="npMini" hidden aria-label="Play or pause the music"><img alt="" id="npMiniArt" referrerpolicy="no-referrer"><span id="npMiniTitle"></span><svg><use href="#i-pause" id="npMiniIcon"/></svg></button>
+    <button class="np-mini" id="npMini" hidden aria-label="Play or pause the music"><img alt="" id="npMiniArt" referrerpolicy="no-referrer"><span id="npMiniTitle"></span><span class="np-mini-a" id="npMiniArtist"></span><i class="np-mini-btn"><svg><use href="#i-pause" id="npMiniIcon"/></svg></i></button>
     <button class="v-mission" id="voiceMission" hidden><span class="live-dot" aria-hidden="true"></span><span id="voiceMissionText"></span></button>
     <div class="readouts">
       <span id="voiceConn"></span><span id="voiceLoc" hidden></span><span id="voiceTurn" hidden></span>
+      <button class="ghost" id="voiceCam" title="Camera: show THURSDAY something" aria-label="Camera" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5A2.5 2.5 0 0 1 5.5 6h1.8l1.4-2h6.6l1.4 2h1.8A2.5 2.5 0 0 1 21 8.5v9A2.5 2.5 0 0 1 18.5 20h-13A2.5 2.5 0 0 1 3 17.5z"/><circle cx="12" cy="12.5" r="3.6"/></svg></button>
+      <button class="ghost" id="voiceMusic" title="Music" aria-label="Music"><svg><use href="#i-music"/></svg></button>
+      <button class="ghost" id="voiceStand" title="Stand mode: wait for “Hey THURSDAY”" aria-label="Stand mode" aria-pressed="false"><svg><use href="#i-clock"/></svg></button>
       <button class="ghost" id="voiceKeys" title="Type instead" aria-label="Type instead"><svg><use href="#i-keyboard"/></svg></button>
     </div>
   </div>
@@ -1264,14 +1534,25 @@
     <!-- ChatGPT / Sesame style: one living orb in THURSDAY's colours (drawOrb). data-state on #voice and the live
          sound level drive it; tapping it interrupts, like the centre button. -->
     <button class="vfig" id="vfig" aria-label="Tap to interrupt" tabindex="-1"><canvas id="vorb" aria-hidden="true"></canvas></button>
+    <div id="standClock"><div class="t" aria-hidden="true"></div><div class="d" aria-hidden="true"></div><div class="alarm-chip" id="alarmChip" hidden></div><div class="timers" id="timers" hidden></div><div class="brief" id="brief" hidden></div><div class="np-card" data-np hidden></div></div>
     <div id="voiceState" role="status" aria-live="polite">Connecting…</div>
     <div id="voiceCaption"></div>
     <div id="voiceHeard"></div>
+    <div class="cook" id="cook" hidden></div>
+    <div class="alarm-ring" id="alarmRing" hidden><button type="button" id="arSnooze">Snooze · 9 min</button><button type="button" id="arStop">Stop</button></div>
   </div>
   <div class="controls">
     <button class="round" id="voiceCC" title="Captions" aria-label="Captions" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 10.2a2.4 2.4 0 1 0 0 3.6M16.5 10.2a2.4 2.4 0 1 0 0 3.6"/></svg></button>
     <button class="talk" id="voiceOrbBtn" aria-label="Mute microphone"><svg><use href="#i-mic"/></svg></button>
     <button class="round end" id="voiceEnd" title="End voice mode" aria-label="End voice mode"><svg><use href="#i-x"/></svg></button>
+  </div>
+  <div class="cam-pip" id="camPip" hidden>
+    <video id="camVideo" playsinline muted autoplay></video>
+    <span class="cam-badge" id="camBadge">Camera on</span>
+    <div class="cam-bar">
+      <button type="button" id="camFlip" aria-label="Switch camera" title="Switch camera"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 0 1 13.7-5.6L20 8.7M20 4v4.7h-4.7M20 12a8 8 0 0 1-13.7 5.6L4 15.3M4 20v-4.7h4.7"/></svg></button>
+      <button type="button" id="camWatch" aria-pressed="false" aria-label="Watch" title="Watch: THURSDAY glances now and then and remembers what she saw (words only)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
+    </div>
   </div>
 </section>
 
@@ -1317,6 +1598,13 @@
 <dialog id="musicDialog" class="alarms music">
   <img class="mv-glow" id="mvGlow" alt="" aria-hidden="true" referrerpolicy="no-referrer">
   <div class="alarms-head"><h2>Music</h2><button class="icon-btn" id="musicClose" aria-label="Close"><svg><use href="#i-x"/></svg></button></div>
+  <div class="mv-browse">
+    <form class="mv-search" id="mvSearchForm" role="search">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <input type="search" id="mvSearch" placeholder="Songs, artists, albums" autocomplete="off" enterkeyhint="search" aria-label="Search music">
+    </form>
+    <div class="mv-chips" id="mvChips" role="group" aria-label="Quick picks"></div>
+  </div>
   <div class="mv" id="mv">
     <img class="mv-art" id="mvArt" alt="" referrerpolicy="no-referrer">
     <div class="mv-side">
@@ -1335,12 +1623,22 @@
       <label class="mv-vol"><svg><use href="#i-vol"/></svg><input type="range" class="slim" id="mvVol" min="0" max="100" aria-label="Music volume"><span id="mvVolVal"></span></label>
       <div class="mv-row2">
         <button class="mv-chip" id="mvLike"><svg><use href="#i-like"/></svg><span>Like</span></button>
-        <div class="mv-seg" role="group" aria-label="Plays on"><button type="button" data-where="satellite">Speaker</button><button type="button" data-where="mac">Mac</button></div>
+        <div class="mv-seg" role="group" aria-label="Plays on"><button type="button" data-where="phone">This iPhone</button><button type="button" data-where="satellite">Speaker</button><button type="button" data-where="mac">Mac</button></div>
       </div>
     </div>
   </div>
-  <div class="mv-qhead">Up next <small id="mvQCount"></small></div>
-  <div id="mvQueue" class="mv-queue"></div>
+  <div class="mv-lists" id="mvLists">
+    <div id="mvHome">
+      <div class="mv-qhead" id="mvFHead" hidden>For you <small>THURSDAY's picks right now</small></div>
+      <div id="mvForYou" class="mv-list"></div>
+      <div class="mv-qhead">Up next <small id="mvQCount"></small></div>
+      <div id="mvQueue" class="mv-queue"></div>
+    </div>
+    <div id="mvBrowsing" hidden>
+      <div class="mv-qhead mv-rhead"><span id="mvRTitle"></span><small id="mvRNote"></small><button type="button" class="mv-done" id="mvDone">Done</button></div>
+      <div id="mvResults" class="mv-list"></div>
+    </div>
+  </div>
 </dialog>
 
 <dialog id="emailDialog" class="alarms email">
@@ -2125,6 +2423,22 @@ $("bodyNav").onclick = () => { closeNav(); $("bodyDialog").showModal(); loadBody
 // on locally between polls. Buttons answer at once and refresh the state a moment later.
 const NP = { st: null, at: 0, timer: 0, dragging: false };
 const fmtClock = (s) => s == null ? "" : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+// The now-playing cards ([data-np]): the chat's dock (only while it plays) and the stand clock's card. The cover and
+// title open the music sheet; the buttons don't let a tap reach the stand clock (a tap there means "listen").
+const npCards = [...document.querySelectorAll("[data-np]")].map((el) => {
+  el.innerHTML = `<img class="np-c-art" alt="" referrerpolicy="no-referrer"><span class="np-c-meta"><b></b><span></span></span>
+    <button type="button" class="np-c-prev" aria-label="Previous"><svg><use href="#i-prev"/></svg></button>
+    <button type="button" class="np-c-play" aria-label="Pause"><svg><use href="#i-pause"/></svg></button>
+    <button type="button" class="np-c-next" aria-label="Next"><svg><use href="#i-next"/></svg></button><i class="np-c-bar"></i>`;
+  const tap = (sel, fn) => { el.querySelector(sel).onclick = (e) => { e.stopPropagation(); fn(); }; };
+  tap(".np-c-prev", () => npCommand({ action: "previous" }));
+  tap(".np-c-play", () => npToggle());
+  tap(".np-c-next", () => npCommand({ action: "next" }));
+  tap(".np-c-art", () => openMusic());
+  tap(".np-c-meta", () => openMusic());
+  return { el, dock: el.hasAttribute("data-dock"), art: el.querySelector(".np-c-art"), title: el.querySelector(".np-c-meta b"),
+           artist: el.querySelector(".np-c-meta span"), play: el.querySelector(".np-c-play"), bar: el.querySelector(".np-c-bar") };
+});
 async function loadNowPlaying() {
   if (document.hidden || ME?.role !== "admin") return;
   try { const res = await api("/api/music/now"); if (res.ok) { NP.st = await res.json(); NP.at = performance.now(); } } catch {}
@@ -2133,16 +2447,25 @@ async function loadNowPlaying() {
 function drawNowPlaying() {
   const st = NP.st, show = !!(st && st.connected && st.title);
   $("np").hidden = !show; $("npMini").hidden = !show;
+  for (const c of npCards) c.el.hidden = !show || (c.dock && !st.playing);
   if (!show) return;
   const pos = Math.min(st.duration || 0, (st.progress || 0) + (st.playing ? (performance.now() - NP.at) / 1000 : 0));
   if (st.art && $("npArt").src !== st.art) { $("npArt").src = st.art; $("npMiniArt").src = st.art; }
   $("npTitle").textContent = st.title; $("npArtist").textContent = [st.artist, st.album].filter(Boolean).join(" · ");
-  $("npMiniTitle").textContent = st.title;
-  $("npProg").style.width = st.duration ? `${(pos / st.duration) * 100}%` : "0";
+  $("npMiniTitle").textContent = st.title; $("npMiniArtist").textContent = st.artist || "";
+  const prog = st.duration ? `${(pos / st.duration) * 100}%` : "0";
+  $("npProg").style.width = prog;
   $("npTime").textContent = fmtClock(pos); $("npDur").textContent = fmtClock(st.duration);
   const icon = st.playing ? "#i-pause" : "#i-play";
   $("npPlay").innerHTML = `<svg><use href="${icon}"/></svg>`; $("npPlay").setAttribute("aria-label", st.playing ? "Pause" : "Play");
   $("npMiniIcon").setAttribute("href", icon);
+  for (const c of npCards) {
+    if (st.art && c.art.getAttribute("src") !== st.art) c.art.src = st.art;
+    c.title.textContent = st.title;
+    c.artist.textContent = !c.dock && V.stand && V.state === "speaking" && st.playing ? "Lowered for her" : st.artist || "";
+    c.play.innerHTML = `<svg><use href="${icon}"/></svg>`; c.play.setAttribute("aria-label", st.playing ? "Pause" : "Play");
+    c.bar.style.width = prog;
+  }
   if (!NP.dragging && st.volume != null) $("npVol").value = st.volume;
   if ($("musicDialog").open) drawMusicView(pos);
 }
@@ -2164,6 +2487,9 @@ function drawMusicView(pos) {
   if (!NP.dragging && st.volume != null) { $("mvVol").value = st.volume; $("mvVolVal").textContent = `${st.volume}%`; fillRange($("mvVol")); }
   $("mvLike").classList.toggle("on", !!st.liked);
   for (const b of document.querySelectorAll("#musicDialog [data-where]")) b.setAttribute("aria-pressed", String(b.dataset.where === st.output));
+  if (st.output === "phone" && !PH.want && !st.ducked) $("mvState").textContent = "Tap This iPhone to listen here";
+  if (st.output !== "phone" && PH.want) phoneStop();  // switched away (by voice, or another device)
+  if (PH.want) phoneMeta();
   const key = (st.up_next || []).map((q) => q.index + q.title).join("|");
   if (key !== NP.queueKey) {
     NP.queueKey = key;
@@ -2194,8 +2520,96 @@ function npToggle() {
   npCommand({ action: NP.st.playing ? "resume" : "pause" });
 }
 $("npPlay").onclick = npToggle; $("npMini").onclick = npToggle; $("mvPlay").onclick = npToggle;
-const openMusic = () => { closeNav(); NP.queueKey = ""; $("musicDialog").showModal(); loadNowPlaying(); clearInterval(NP.fast); NP.fast = setInterval(loadNowPlaying, 2500); };
-$("musicNav").onclick = openMusic; $("npArt").onclick = openMusic; document.querySelector(".np-meta").onclick = openMusic;
+const openMusic = () => { closeNav(); NP.queueKey = ""; $("musicDialog").showModal(); loadNowPlaying(); clearInterval(NP.fast); NP.fast = setInterval(loadNowPlaying, 2500); loadBrowse(); };
+// ---- picking music yourself (music.py: search, moods, likes, recent, go-tos, pins, THURSDAY's picks) ----
+const MB = { data: null, pins: [] };
+const MB_STAR = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="m12 3.5 2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.8l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></svg>`;
+const MB_HEART = `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 20.5s-7.5-4.4-9.3-9.1C1.5 8.2 3.6 5 6.9 5c2 0 3.6 1.1 5.1 3 1.5-1.9 3.1-3 5.1-3 3.3 0 5.4 3.2 4.2 6.4-1.8 4.7-9.3 9.1-9.3 9.1z"/></svg>`;
+const isPinned = (it) => MB.pins.some((p) => p.kind === it.kind && p.id === it.id);
+async function mbGet(url) { try { const r = await api(url); return r.ok ? await r.json() : null; } catch { return null; } }
+async function loadBrowse() {
+  const d = await mbGet("/api/music/browse");
+  if (!d) return;
+  MB.data = d; MB.pins = d.pins || [];
+  const chips = $("mvChips"); chips.innerHTML = "";
+  const chip = (label, fn, cls = "", icon = "") => { const b = document.createElement("button"); b.type = "button"; b.className = `mv-chip ${cls}`;
+    b.innerHTML = icon; b.append(label); b.onclick = fn; chips.append(b); };
+  // Icons, not ♥ / ☆ characters: iOS drew the heart as an emoji over the text.
+  chip("Your likes", () => mbPlay({ kind: "likes", id: "LM", title: "Your likes" }), "", MB_HEART);
+  if (d.recent?.length) chip("Recent", () => mbShow("Recently played", d.recent));
+  if (d.go_tos?.length) chip("Go-tos", () => mbShow("Your go-tos", d.go_tos, "Most played, last 30 days"));
+  chip("Pinned", () => mbShow("Pinned", MB.pins, MB.pins.length ? "" : "Tap the star on anything to keep it here"), "", MB_STAR);
+  for (const m of d.moods || []) chip(m, () => mbMood(m), "mood");
+  const fy = $("mvForYou"); fy.innerHTML = "";
+  $("mvFHead").hidden = !d.picks?.length;
+  for (const it of d.picks || []) fy.append(mbRow(it, it.why));
+}
+function mbRow(it, sub) {
+  const row = document.createElement("div"); row.className = "mv-q mv-row"; row.tabIndex = 0; row.setAttribute("role", "button");
+  row.innerHTML = `<img alt="" referrerpolicy="no-referrer"><div><b></b><span></span></div><button type="button" class="mv-pin" aria-pressed="false">${MB_STAR}</button>`;
+  if (it.art) row.querySelector("img").src = it.art;
+  else { const t = document.createElement("span"); t.className = "mv-tile"; t.innerHTML = it.kind === "likes" ? MB_HEART : MB_STAR;
+         row.querySelector("img").replaceWith(t); }
+  row.querySelector("b").textContent = it.title; row.querySelector("span").textContent = sub ?? it.subtitle;
+  if (sub) row.querySelector("span").className = "mv-why";
+  const pin = row.querySelector(".mv-pin");
+  if (it.kind === "likes") pin.remove();
+  const drawPin = () => { const on = isPinned(it); pin.setAttribute("aria-pressed", String(on));
+                          pin.setAttribute("aria-label", on ? "Unpin" : "Pin"); };
+  drawPin();
+  pin.onclick = async (e) => {
+    e.stopPropagation();
+    const on = !isPinned(it);
+    const r = await mbPost("/api/music/pin", { item: { kind: it.kind, id: it.id, title: it.title, subtitle: it.subtitle || "", art: it.art || "" }, on });
+    if (r) { MB.pins = r.pins; drawPin(); }
+  };
+  row.onclick = () => mbPlay(it);
+  row.onkeydown = (e) => { if (e.key === "Enter") mbPlay(it); };
+  return row;
+}
+async function mbPost(url, body) {
+  try { const r = await api(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        return r.ok ? await r.json() : null; } catch { return null; }
+}
+async function mbPlay(it) {
+  $("mvState").textContent = `Starting ${it.title}…`;
+  const r = await mbPost("/api/music/play", { kind: it.kind, id: it.id, title: it.title });
+  $("mvState").textContent = r ? "" : "YouTube Music didn't take it";
+  NP.queueKey = ""; setTimeout(loadNowPlaying, 600); setTimeout(loadNowPlaying, 5600);
+}
+function mbShow(title, items, note = "", groups = null) {
+  $("mvHome").hidden = true; $("mvBrowsing").hidden = false;
+  $("mvRTitle").textContent = title; $("mvRNote").textContent = note;
+  const box = $("mvResults"); box.innerHTML = "";
+  const add = (list) => { for (const it of list) box.append(mbRow(it)); };
+  if (groups) for (const [name, list] of groups) { if (!list.length) continue;
+    const h = document.createElement("div"); h.className = "mv-sub"; h.textContent = name; box.append(h); add(list); }
+  else add(items || []);
+  if (!box.childElementCount) box.innerHTML = `<div class="health-warn">${note || "Nothing here yet."}</div>`;
+  $("mvLists").scrollTop = 0;
+}
+function mbHome() { $("mvHome").hidden = false; $("mvBrowsing").hidden = true; $("mvSearch").value = ""; }
+async function mbMood(m) {
+  mbShow(m, [], "Loading…");
+  const d = await mbGet(`/api/music/mood?name=${encodeURIComponent(m)}`);
+  const list = d?.playlists || [];
+  mbShow(m, list, list.length ? "Playing the first; tap another to switch" : "YouTube Music didn't answer");
+  if (list[0]) mbPlay(list[0]);
+}
+$("mvDone").onclick = mbHome;
+$("mvSearchForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const q = $("mvSearch").value.trim();
+  if (!q) { mbHome(); return; }
+  $("mvSearch").blur();
+  mbShow(`“${q}”`, [], "Searching…");
+  const d = await mbGet(`/api/music/search?q=${encodeURIComponent(q)}`);
+  if (!d) { mbShow(`“${q}”`, [], "Search didn't work; try again"); return; }
+  mbShow(`“${q}”`, null, "", [["Songs", d.songs.slice(0, 6)], ["Artists", d.artists.slice(0, 3)], ["Albums", d.albums.slice(0, 4)],
+                              ["Playlists", d.playlists.slice(0, 4)]]);
+};
+$("mvSearch").addEventListener("search", () => { if (!$("mvSearch").value) mbHome(); });
+$("musicNav").onclick = openMusic; $("npArt").onclick = openMusic; $("voiceMusic").onclick = openMusic; document.querySelector(".np-meta").onclick = openMusic;
 $("musicClose").onclick = () => $("musicDialog").close();
 $("musicDialog").addEventListener("close", () => clearInterval(NP.fast));
 $("mvNext").onclick = () => npCommand({ action: "next" });
@@ -2203,7 +2617,57 @@ $("mvPrev").onclick = () => npCommand({ action: "previous" });
 $("mvShuffle").onclick = () => npCommand({ action: "shuffle" });
 $("mvRepeat").onclick = () => { if (!NP.st) return; NP.st.repeat = ((NP.st.repeat || 0) + 1) % 3; drawNowPlaying(); npCommand({ action: "repeat", repeat: NP.st.repeat }); };
 $("mvLike").onclick = () => { if (!NP.st) return; NP.st.liked = !NP.st.liked; drawNowPlaying(); npCommand({ action: "like" }); };
-for (const b of document.querySelectorAll("#musicDialog [data-where]")) b.onclick = () => { if (NP.st) NP.st.output = b.dataset.where; drawNowPlaying(); npCommand({ action: "output", where: b.dataset.where }); };
+for (const b of document.querySelectorAll("#musicDialog [data-where]")) b.onclick = () => {
+  if (b.dataset.where === "phone") phoneListen(); else phoneStop();  // inside the tap: iOS lets audio start here
+  if (NP.st) NP.st.output = b.dataset.where; drawNowPlaying(); npCommand({ action: "output", where: b.dataset.where });
+};
+// ---- "This iPhone": the Mac's music as a live MP3 stream in a plain <audio> (music.phone_stream) ----
+// Not voice mode's Web Audio: iOS held that whenever the mic was refused, so nothing played. A media element needs no
+// mic, keeps playing with the screen locked and gets the lock-screen controls; pausing there pauses the Mac's player
+// (the stream stays connected, so it comes back at once).
+const PH = { audio: null, want: false, retry: 0 };
+function phoneListen() {
+  // In the app it plays natively (PhoneMusic.swift): as page audio, iOS's Now Playing took StandBy and the lock screen
+  // from THURSDAY's own card.
+  if (NATIVE) { native({ cmd: "phone-music", on: true }); return; }
+  PH.want = true;
+  if (!PH.audio) {
+    PH.audio = new Audio(); PH.audio.preload = "none";
+    for (const ev of ["error", "ended", "stalled"]) PH.audio.addEventListener(ev, () => {
+      vdiag("phone-music", { ev, code: PH.audio.error?.code ?? 0, net: PH.audio.networkState, ready: PH.audio.readyState });
+      if (!PH.want) return;
+      clearTimeout(PH.retry); PH.retry = setTimeout(phoneReconnect, 1500);  // a dropped stream comes back by itself
+    });
+    PH.audio.addEventListener("playing", () => { vdiag("phone-music", { ev: "playing" }); phoneMeta(); });
+  }
+  phoneReconnect();
+}
+function phoneReconnect() {
+  if (!PH.want || !PH.audio) return;
+  // iOS plays live audio as HLS (music.hls_touch); it dropped the endless MP3 within seconds, over and over.
+  const hls = PH.audio.canPlayType("application/vnd.apple.mpegurl") !== "";
+  PH.audio.src = hls ? `/api/music/hls/index.m3u8?t=${Date.now()}` : `/api/music/stream?t=${Date.now()}`;
+  vdiag("phone-music", { ev: "start", kind: hls ? "hls" : "mp3" });
+  PH.audio.play().catch((e) => { vdiag("phone-music", { ev: "play-refused", why: String(e?.name || e) }); $("mvState").textContent = "Tap This iPhone to listen here"; });
+}
+function phoneStop() {
+  if (NATIVE) { native({ cmd: "phone-music", on: false }); return; }
+  PH.want = false; clearTimeout(PH.retry);
+  if (PH.audio) { PH.audio.pause(); PH.audio.removeAttribute("src"); PH.audio.load(); }
+}
+function phoneMeta() {
+  const st = NP.st; if (!("mediaSession" in navigator) || !st?.title) return;
+  navigator.mediaSession.metadata = new MediaMetadata({ title: st.title, artist: st.artist || "", album: st.album || "",
+                                                        artwork: st.art ? [{ src: st.art, sizes: "512x512" }] : [] });
+  navigator.mediaSession.playbackState = st.playing ? "playing" : "paused";
+}
+if ("mediaSession" in navigator) {
+  const ms = navigator.mediaSession;
+  ms.setActionHandler("play", () => { PH.audio?.play().catch(() => {}); npCommand({ action: "resume" }); });
+  ms.setActionHandler("pause", () => npCommand({ action: "pause" }));  // the Mac pauses; the stream stays connected
+  ms.setActionHandler("nexttrack", () => npCommand({ action: "next" }));
+  ms.setActionHandler("previoustrack", () => npCommand({ action: "previous" }));
+}
 $("mvSeek").addEventListener("input", () => { NP.seeking = true; fillRange($("mvSeek")); $("mvTime").textContent = fmtClock(+$("mvSeek").value); });
 $("mvSeek").addEventListener("change", () => { NP.seeking = false; const sec = +$("mvSeek").value; if (NP.st) { NP.st.progress = sec; NP.at = performance.now(); } drawNowPlaying(); npCommand({ action: "seek", seconds: sec }); });
 for (const id of ["npVol", "mvVol"]) {
@@ -2637,6 +3101,7 @@ function addAssistant() {
       renderMd(md, text);  // replaces the shimmer, also when the reply was empty or failed
       md.classList.remove("cursor");
       decorateCode(md);
+      offerCook(m, md, text);
       if (meta) m.querySelector(".meta").textContent = meta;
       scrollDown();
     },
@@ -2667,6 +3132,10 @@ const TOOL_LABELS = {
   alarm_dismiss: ["i-bell", "Turning the alarm off", "Alarm off"],
   reminder_set: ["i-bell", "Setting a reminder", "Reminder set"], reminder_list: ["i-bell", "Checking reminders", "Checked reminders"],
   reminder_cancel: ["i-bell", "Cancelling the reminder", "Reminder cancelled"],
+  timer_set: ["i-clock", "Starting a timer", "Timer started"], timer_list: ["i-clock", "Checking timers", "Checked timers"],
+  timer_add: ["i-clock", "Adding time", "Time added"], timer_cancel: ["i-clock", "Stopping the timer", "Timer stopped"],
+  cook_start: ["i-clock", "Starting cook mode", "Cook mode on"], cook_step: ["i-clock", "Next step", "Step shown"],
+  cook_stop: ["i-clock", "Ending cook mode", "Cook mode off"],
   email_inbox: ["i-mail", "Checking your inbox", "Checked your inbox"], email_search: ["i-mail", "Searching your email", "Searched your email"],
   email_read: ["i-mail", "Reading the email", "Read the email"], email_draft: ["i-mail", "Drafting the email", "Drafted the email"],
   email_send: ["i-mail", "Preparing to send", "Ready to send"], email_confirm: ["i-mail", "Sending the email", "Email sent", "Not sent"],
@@ -3244,10 +3713,11 @@ const V = {
   turns: 0,
 };
 const vFig = $("voice"), vState = $("voiceState"), vCaption = $("voiceCaption"), vHeard = $("voiceHeard");
-const STATE_TEXT = { idle: "", listening: "Listening", thinking: "Thinking", speaking: "Tap to interrupt" };
+const STATE_TEXT = { idle: "", listening: "Listening", thinking: "Thinking", speaking: "Tap to interrupt",
+                     wake: "Say “Hey THURSDAY”" };
 // The figure's six states (DESIGN.md section 8); alert is reserved for alarms.
-const FIG_STATE = { idle: "standby", listening: "listening", thinking: "thinking", speaking: "speaking" };
-function figError(text, detail) { vFig.dataset.state = "error"; vState.textContent = text; resetCaption(detail || ""); }
+const FIG_STATE = { idle: "standby", listening: "listening", thinking: "thinking", speaking: "speaking", wake: "standby" };
+function figError(text, detail) { vFig.classList.remove("waiting"); vFig.dataset.state = "error"; vState.textContent = text; resetCaption(detail || ""); }
 function showTurn() { $("voiceTurn").textContent = V.turns ? `Turn ${V.turns}` : ""; }
 
 // The centre button: interrupt while she thinks or speaks, otherwise mute / unmute.
@@ -3258,28 +3728,415 @@ function syncTalk() {
   btn.setAttribute("aria-label", busy ? "Interrupt" : V.muted ? "Unmute microphone" : "Mute microphone");
 }
 
+// In the iPhone app, voice mode's mic, sound and connection are native (see NativeSocket below).
+const NATIVE = !!window.webkit?.messageHandlers?.thursday;
+function native(msg) { try { window.webkit.messageHandlers.thursday.postMessage(msg); } catch {} }
+
 function setVoiceState(next) {
   const prev = V.state;
   if (next === prev) return;  // cues fire on transitions only
   V.state = next;
+  if (NATIVE) native({ cmd: "state", state: next });  // the native mic streams in the same states as the page's
   vState.textContent = V.muted && next === "idle" ? "Microphone off" : STATE_TEXT[next] ?? next;
   vFig.dataset.state = FIG_STATE[next] || "standby";
   syncTalk();
   // The ping marks the start of a conversation (opening voice mode, tapping to
   // talk, unmuting). Follow-up turns go back to listening silently, like a call.
   if (next === "listening" && V.cue) {
+    // A greeting opens a conversation; unmuting (V.cue "ping") is the same conversation going on: the ping only.
+    const greet = V.cue !== "ping";
     V.cue = false;
-    if (G.bufs.length && !NIGHT.on) V.greetAt = performance.now() + GREET_WAIT_MS;  // the mic decides: a pause gets a greeting (never at night)
+    if (greet && G.bufs.length && !NIGHT.on) V.greetAt = performance.now() + GREET_WAIT_MS;  // the mic decides: a pause gets a greeting (never at night)
     else { ping.currentTime = 0; ping.play().catch(() => {}); }
   }
   // No looping cue while she thinks: the server speaks a short filler in her own
   // voice when she reaches for a tool or a reply is slow to start.
+  vFig.classList.toggle("waiting", next === "wake");
+  if (next === "thinking" && prev === "listening") camSend("turn");
+  if (next === "thinking" && Alm.ringing) endRing();  // he answered her: the buttons have done their job
+  if (V.stand && NP.st) drawNowPlaying();  // the stand card's "Lowered for her" follows her speaking  // the moment he stopped: what he's showing
+  V.musicNode?.port.postMessage({ cmd: "duck", to: next === "wake" || next === "idle" ? 1 : MUSIC_DUCK });
+  if (next === "wake") tickClock();
   if (next === "idle") {
     stopThinking();
     // Stay in the conversation: after a reply, a silence timeout or an error,
-    // listen again. Only Mute or End stops listening.
-    if (V.open && !V.muted) startListening();
+    // listen again. Only Mute or End stops listening. On a stand, only right after a reply (a follow-up, like the
+    // satellite's); otherwise she waits for "Hey THURSDAY".
+    if (V.open && !V.muted) {
+      if (V.stand && prev !== "speaking") enterWake();
+      else startListening(V.stand && prev === "speaking");
+    }
   }
+}
+
+// ---- The camera (voice_ws CAMERA_*, watch.py): show her something, or let her watch ----
+// Show her: while it's on, a 768 px frame every 1.5 s as he talks and one the moment he stops (the newest rides on
+// his turn). Watch: a 32x24 grey copy compared on the phone twice a second; only a real change (at most every 20 s)
+// or every 5 minutes sends a 384 px frame for a glance. Nothing is kept: she writes down what she saw, in words.
+const CAM_TITLE = document.title;
+const Cam = { on: false, watch: store.get("thursdayWatch") === "1", facing: "user", stream: null, timer: 0, prev: null,
+              lastTurn: 0, lastGlance: 0, paused: false, canvas: document.createElement("canvas"), small: document.createElement("canvas") };
+function camShow() {
+  $("voiceCam").setAttribute("aria-pressed", String(Cam.on));
+  $("camPip").hidden = !Cam.on; $("camPip").classList.toggle("mirror", Cam.facing === "user");
+  $("camPip").classList.toggle("paused", Cam.watch && Cam.paused);
+  $("camWatch").setAttribute("aria-pressed", String(Cam.watch));
+  $("camBadge").textContent = !Cam.watch ? "Camera on" : Cam.paused ? "Paused · someone's here" : "Watching";
+  document.title = Cam.on && Cam.watch ? `👁 ${CAM_TITLE}` : CAM_TITLE;  // the app switcher shows it too
+}
+function camTell() { if (V.ws?.readyState === WebSocket.OPEN) V.ws.send(JSON.stringify({ type: "camera", on: Cam.on, watch: Cam.watch })); }
+async function camStart() {
+  if (!navigator.mediaDevices?.getUserMedia) return;
+  try {
+    Cam.stream?.getTracks().forEach((t) => t.stop());
+    // The shape of the way he's holding it: iOS keeps a stream in the orientation it started in, so a landscape-shaped
+    // request on an upright phone (or a stream from before he turned it) came out sideways, for the preview and for
+    // her. camRotated() restarts it when the phone turns.
+    const wide = matchMedia("(orientation: landscape)").matches;
+    Cam.stream = await navigator.mediaDevices.getUserMedia({ audio: false,
+      video: { facingMode: Cam.facing, width: { ideal: wide ? 1280 : 720 }, height: { ideal: wide ? 720 : 1280 } } });
+    Cam.wide = wide;
+  } catch (err) { Cam.on = false; camShow(); vState.textContent = "Camera unavailable"; return; }
+  Cam.on = true; Cam.prev = null; Cam.paused = false;
+  const v = $("camVideo"); v.srcObject = Cam.stream; v.play().catch(() => {});
+  v.onloadedmetadata = () => vdiag("camera", { cam: `${v.videoWidth}x${v.videoHeight}`, phone: Cam.wide ? "landscape" : "portrait",
+                                               facing: Cam.facing });  // a sideways stream shows up in the server log
+  camShow(); camTell();
+  clearInterval(Cam.timer); Cam.timer = setInterval(camTick, 500);
+}
+function camStop() {
+  Cam.stream?.getTracks().forEach((t) => t.stop()); Cam.stream = null;
+  Cam.on = false; clearInterval(Cam.timer); $("camVideo").srcObject = null;
+  camShow(); camTell();
+}
+function camFrame(width) {
+  const v = $("camVideo");
+  if (!v.videoWidth) return "";
+  const c = Cam.canvas; c.width = width; c.height = Math.round(width * v.videoHeight / v.videoWidth);
+  c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", 0.7).split(",")[1] || "";
+}
+function camSend(purpose) {
+  if (!Cam.on || V.ws?.readyState !== WebSocket.OPEN) return;
+  const jpeg = camFrame(purpose === "glance" ? 384 : 768);
+  if (jpeg) V.ws.send(JSON.stringify({ type: "frame", purpose, jpeg }));
+}
+function camChanged() {  // the mean difference of a 32x24 grey copy from the last one, 0-255
+  const v = $("camVideo"), c = Cam.small;
+  if (!v.videoWidth) return 0;
+  c.width = 32; c.height = 24;
+  const g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(v, 0, 0, 32, 24);
+  const px = g.getImageData(0, 0, 32, 24).data, grey = new Uint8Array(768);
+  for (let i = 0; i < 768; i++) grey[i] = (px[i * 4] * 3 + px[i * 4 + 1] * 6 + px[i * 4 + 2]) / 10;
+  let d = 0;
+  if (Cam.prev) for (let i = 0; i < 768; i++) d += Math.abs(grey[i] - Cam.prev[i]);
+  Cam.prev = grey;
+  return Cam.prev && d ? d / 768 : 0;
+}
+function camTick() {
+  if (!Cam.on || document.hidden) return;
+  const now = performance.now();
+  if (V.state === "listening" && now - Cam.lastTurn > 1500) { Cam.lastTurn = now; camSend("turn"); }
+  if (Cam.watch) {
+    const moved = camChanged() > 12;
+    if ((moved && now - Cam.lastGlance > 20000) || now - Cam.lastGlance > 300000) { Cam.lastGlance = now; camSend("glance"); }
+  }
+}
+$("voiceCam").onclick = () => Cam.on ? camStop() : camStart();
+function camRotated() {  // the phone turned: a fresh stream in the new orientation (a ~0.3 s blink in the preview)
+  const wide = matchMedia("(orientation: landscape)").matches;
+  if (!Cam.on || wide === Cam.wide) return;
+  clearTimeout(Cam.turnTimer); Cam.turnTimer = setTimeout(() => { if (Cam.on) camStart(); }, 350);  // after the turn settles
+}
+matchMedia("(orientation: landscape)").addEventListener("change", camRotated);
+$("camFlip").onclick = () => { Cam.facing = Cam.facing === "user" ? "environment" : "user"; if (Cam.on) camStart(); };
+$("camWatch").onclick = () => {
+  Cam.watch = !Cam.watch; store.set("thursdayWatch", Cam.watch ? "1" : null); Cam.paused = false; Cam.lastGlance = 0;
+  camShow(); camTell();
+};
+
+// ---- Stand mode: the phone on a stand waits for "Hey THURSDAY" (voice_ws STAND_*) ----
+// The clock only when the phone can really hear and play: reopened from the home screen, iOS kept the audio suspended
+// and the mic ended (frames=0), and the clock covered "tap to resume", so neither the wake word nor music worked
+// (2026-12-23). Otherwise: paused, and a tap anywhere brings it back (recoverAudio).
+// In the app the mic is native: its audio is live while native voice runs (the page has no mic track of its own).
+const audioLive = () => NATIVE ? V.ctx?.state === "running"
+  : V.ctx?.state === "running" && V.mic?.getAudioTracks()[0]?.readyState === "live";
+function enterWake() {
+  if (audioLive()) setVoiceState("wake");
+  else { V.state = "paused"; figError(...micProblem()); }
+}
+const MUSIC_DUCK = 0.15;
+V.stand = store.get("thursdayStand") === "1";
+function showStand() { $("voiceStand").setAttribute("aria-pressed", String(V.stand)); $("voice").classList.toggle("stand", V.stand); }
+function sendStand() { if (V.ws?.readyState === WebSocket.OPEN) V.ws.send(JSON.stringify({ type: "stand", on: V.stand })); }
+$("standClock").onclick = () => $("voiceOrbBtn").click();  // a tap on the stand: resume if paused, else listen
+$("voiceStand").onclick = () => {
+  V.stand = !V.stand; Alm.loaded = 0; store.set("thursdayStand", V.stand ? "1" : null); showStand(); sendStand();
+  if (!V.stand) { V.musicNode?.port.postMessage({ cmd: "stop" }); if (V.state === "wake") { V.state = "idle"; startListening(); } }
+  else if (!audioLive()) { V.state = "paused"; figError(...micProblem()); }
+};
+showStand();
+function tickClock() {
+  if (!vFig.classList.contains("waiting")) return;
+  const now = new Date();
+  $("standClock").querySelector(".t").textContent = now.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).replace(/\s?[AP]M$/i, "");
+  $("standClock").querySelector(".d").textContent = now.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" });
+  if (Date.now() - Alm.loaded > 10 * 60e3) loadNextAlarm();
+  drawAlarm();
+  if (Date.now() - Br.at > 20 * 60e3) loadBrief();
+  drawBrief();
+}
+setInterval(tickClock, 15000);
+
+// ---- Alarms on the stand (2026-12-23; alarms._ring_targets rings his phone on its stand first) ----
+// The next alarm (GET /api/alarms/next) shows as a chip under the clock, and the screen warms like a sunrise over its
+// last 10 minutes. His alarm sound is fetched ahead, so when the ring arrives it goes into the voice player at once and
+// her first words queue straight after it. Snooze and Stop are the same as saying "five more minutes" / "I'm up".
+const SUNRISE_MIN = 10, RING_UI_MS = 5 * 60e3;
+const Alm = { at: 0, loaded: 0, name: "", pcm: null, rate: 0, ringing: 0, id: "", repeats: false, menu: false };
+async function loadNextAlarm() {
+  Alm.loaded = Date.now();
+  if (ME?.role !== "admin") return;
+  try {
+    const r = await (await api("/api/alarms/next")).json();
+    Alm.at = r.at ? Date.parse(r.at) : 0;
+    Alm.id = r.id || ""; Alm.repeats = !!r.repeats;
+    if (r.sound && r.sound !== Alm.name) preloadAlarmSound(r.sound);
+  } catch {}
+  drawAlarm();
+}
+async function preloadAlarmSound(name) {
+  try {
+    const wav = wavSamples(await (await fetch(`/assets/sounds/alarms/thursday-alarm-${name}.wav`)).arrayBuffer());
+    if (wav) { Alm.pcm = wav.samples; Alm.rate = wav.rate; Alm.name = name; }
+  } catch {}
+}
+function toCtxRate(samples, rate) {  // the alarm WAV at the voice player's rate (linear: it's music, not her voice)
+  const out = V.ctx.sampleRate;
+  if (rate === out) return samples.slice();
+  const n = Math.floor(samples.length * out / rate), y = new Float32Array(n), step = rate / out;
+  for (let i = 0; i < n; i++) { const p = i * step, k = Math.floor(p), f = p - k; y[i] = samples[k] * (1 - f) + (samples[k + 1] ?? samples[k]) * f; }
+  return y;
+}
+function drawAlarm() {
+  const ringing = Alm.ringing && Date.now() - Alm.ringing < RING_UI_MS;
+  if (Alm.ringing && !ringing) endRing();
+  const left = Alm.at ? (Alm.at - Date.now()) / 60e3 : Infinity;
+  const sun = ringing ? 1 : left <= SUNRISE_MIN && left > -1 ? 0.85 * (1 - Math.max(0, left) / SUNRISE_MIN) : 0;
+  $("voice").style.setProperty("--sun", V.stand ? sun.toFixed(3) : "0");
+  const chip = $("alarmChip"), show = V.stand && !ringing && left > 0 && left < 12 * 60;
+  chip.hidden = !show;
+  if (!show) Alm.menu = false;
+  if (show && Alm.menu) {  // tapped: what to do about it (a one-off alarm only turns off)
+    chip.innerHTML = (Alm.repeats ? `<button type="button" class="go" data-a="skip">Skip this one</button>` : "") +
+      `<button type="button" class="${Alm.repeats ? "" : "go"}" data-a="off">Turn off</button><button type="button" data-a="keep">Keep it</button>`;
+  } else if (show) {
+    const t = new Date(Alm.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).replace(/\s?[AP]M$/i, "");
+    chip.innerHTML = `<svg><use href="#i-bell"/></svg>Alarm ${t}${left < 60 ? ` <small>in ${Math.max(1, Math.round(left))} min</small>` : ""}` +
+      (left <= SUNRISE_MIN ? ` <button type="button" class="go" data-a="${Alm.repeats ? "skip" : "off"}">Skip</button>` : "");
+  }
+}
+$("alarmChip").onclick = async (e) => {
+  e.stopPropagation();  // a tap on the stand clock otherwise means "listen"
+  const a = e.target.closest("button")?.dataset.a;
+  if (!a) { Alm.menu = !Alm.menu; return drawAlarm(); }
+  Alm.menu = false;
+  if (a === "keep" || !Alm.id) return drawAlarm();
+  const id = encodeURIComponent(Alm.id);
+  try {
+    await (a === "skip" ? call(`/api/alarms/${id}/skip`, { method: "POST" }) : call(`/api/alarms/${id}`, jsonReq("PATCH", { enabled: false })));
+    vState.textContent = a === "skip" ? "Skipped. It's back the time after." : "Alarm off.";
+  } catch (err) { vState.textContent = err.message; }
+  loadNextAlarm();
+};
+function ringAlarm(ev) {
+  Alm.ringing = Date.now();
+  $("alarmRing").hidden = false;
+  drawAlarm();
+  const gain = ev.chime_gain ?? 1;
+  if (NATIVE) { if (ev.cue !== "alarm") ping.play(); return; }  // the app plays his alarm sound natively
+  if (ev.cue === "alarm" && gain > 0 && Alm.pcm && Alm.name === ev.sound && V.outNode && V.ctx) {
+    const pcm = toCtxRate(Alm.pcm, Alm.rate);
+    for (let i = 0; i < pcm.length; i++) pcm[i] *= gain;
+    const at = Math.max(V.ctx.currentTime, V.nextAt);
+    V.alarmUntil = at + pcm.length / V.ctx.sampleRate;  // her first words start after it (scheduleChunk)
+    V.outNode.port.postMessage({ pcm }, [pcm.buffer]);
+  } else {
+    ping.currentTime = 0; ping.play().catch(() => {});
+    if (ev.sound && ev.sound !== Alm.name) preloadAlarmSound(ev.sound);  // ready for the next try
+  }
+}
+function endRing() { Alm.ringing = 0; $("alarmRing").hidden = true; drawAlarm(); }
+async function alarmButton(path, body, said) {
+  endRing();
+  if (V.state === "speaking" || V.state === "thinking") interrupt();
+  try { await call(path, jsonReq("POST", body)); vState.textContent = said; } catch (e) { vState.textContent = e.message; }
+  loadNextAlarm();
+}
+$("arSnooze").onclick = () => alarmButton("/api/alarms/snooze", { minutes: 9 }, "Snoozed for 9 minutes");
+$("arStop").onclick = () => alarmButton("/api/alarms/dismiss", {}, "Alarm off. Good morning.");
+
+// ---- Timers on the stand (timers.py, 2026-12-23) ----
+// The server sends the list whenever it changes ({"type": "timers"}); the page counts down locally, corrected for
+// the Mac's clock. The ring is the timer that just finished, else the soonest; labels go in as text, never HTML.
+const TIMER_SHOW_S = 120;
+const Tm = { list: [], skew: 0, tick: 0 };
+function setTimers(ev) {
+  Tm.list = ev.timers || [];
+  Tm.skew = (ev.now ? ev.now * 1000 : Date.now()) - Date.now();
+  clearInterval(Tm.tick);
+  if (Tm.list.length) Tm.tick = setInterval(drawTimers, 1000);
+  drawTimers();
+}
+async function loadTimers() {
+  if (ME?.role !== "admin") return;
+  try { setTimers(await (await api("/api/timers")).json()); } catch {}
+}
+const fmtLeft = (s) => {
+  s = Math.max(0, Math.ceil(s));
+  const mm = String(Math.floor(s % 3600 / 60)), ss = String(s % 60).padStart(2, "0");
+  return s >= 3600 ? `${Math.floor(s / 3600)}:${mm.padStart(2, "0")}:${ss}` : `${mm}:${ss}`;
+};
+function tmNode(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
+function drawTimers() {
+  const box = $("timers"), now = (Date.now() + Tm.skew) / 1000;
+  const list = Tm.list.filter((t) => !t.done || now - t.done < TIMER_SHOW_S);
+  $("voice").classList.toggle("has-timers", list.length > 0);
+  box.hidden = !list.length;
+  box.replaceChildren();
+  if (!list.length) { clearInterval(Tm.tick); return; }
+  const first = list.find((t) => t.done) || list[0], rest = list.filter((t) => t !== first);
+  const C = 2 * Math.PI * 40, left = first.done ? 0 : first.ends - now;
+  const elapsed = first.done ? 0 : Math.max(0, Math.min(1, 1 - left / first.total));  // the arc is what's left
+  const ring = tmNode("div", `tm-ring${first.done ? " done" : ""}`);
+  ring.innerHTML = `<svg viewBox="0 0 104 104" aria-hidden="true"><circle class="bg" cx="52" cy="52" r="40" fill="none" stroke-width="7"/>` +
+    `<circle class="fg" cx="52" cy="52" r="40" fill="none" stroke-width="7" stroke-linecap="round" stroke-dasharray="${C.toFixed(2)}" stroke-dashoffset="${(C * elapsed).toFixed(2)}"/></svg>`;
+  const inner = tmNode("div", "in"), txt = tmNode("div");
+  txt.append(tmNode("b", "", first.done ? "Done" : fmtLeft(left)), tmNode("small", "", first.label || "Timer"));
+  inner.append(txt); ring.append(inner);
+  const side = tmNode("div", "tm-side");
+  if (first.done) {
+    const btns = tmNode("div", "tm-btns"), add = tmNode("button", "tm-add", "+1 min"), stop = tmNode("button", "tm-stop", "Stop");
+    add.type = stop.type = "button"; add.dataset.id = stop.dataset.id = first.id;
+    btns.append(add, stop); side.append(btns);
+  }
+  for (const t of rest) {
+    const card = tmNode("div", "tm-card");
+    card.append(tmNode("i"), document.createTextNode(t.label || "Timer"), tmNode("span", "", t.done ? "done" : fmtLeft(t.ends - now)));
+    side.append(card);
+  }
+  box.append(ring, side);
+}
+// ---- The morning card on the stand (briefing.py, 2026-12-23) ----
+// Shown in the morning while the stand waits, unless a timer is running or he closed it today (remembered per date).
+// The facts come at once; her line joins when she's written it (checked again in 20 s).
+const Br = { at: 0, data: null, closed: (() => { try { return localStorage.getItem("thursdayBriefClosed") || ""; } catch { return ""; } })() };
+async function loadBrief() {
+  Br.at = Date.now();
+  if (ME?.id !== "owner") return;
+  try { Br.data = await (await api("/api/briefing")).json(); } catch { Br.data = null; }
+  drawBrief();
+  if (Br.data?.show && !Br.data.line) setTimeout(loadBrief, 20000);
+}
+function drawBrief() {
+  const c = Br.data, box = $("brief");
+  const show = !!(V.stand && c?.show && Br.closed !== c.date && !Alm.ringing && !$("voice").classList.contains("has-timers"));
+  $("voice").classList.toggle("has-brief", show);
+  box.hidden = !show;
+  box.replaceChildren();
+  if (!show) return;
+  const rows = tmNode("div", "rows");
+  const row = (b, span) => rows.append(tmNode("b", "", b), tmNode("span", "", span));
+  if (c.weather) row(c.weather.temps, c.weather.note);
+  if (c.first) row(c.first.time, `${c.first.title} · leave by ${c.first.leave}`);
+  if (c.sleep) row(c.sleep.slept, c.sleep.readiness != null ? `Slept · readiness ${c.sleep.readiness}` : "Slept");
+  const foot = tmNode("div", "foot"), play = tmNode("button", "play"), close = tmNode("button", "close");
+  play.type = close.type = "button";
+  play.innerHTML = '<svg><use href="#i-play"/></svg>'; play.setAttribute("aria-label", "Hear it");
+  close.innerHTML = '<svg><use href="#i-x"/></svg>'; close.setAttribute("aria-label", "Hide until tomorrow");
+  play.onclick = async (e) => { e.stopPropagation(); try { await call("/api/briefing/speak", { method: "POST" }); } catch (err) { vState.textContent = err.message; } };
+  close.onclick = (e) => { e.stopPropagation(); Br.closed = c.date; try { localStorage.setItem("thursdayBriefClosed", c.date); } catch {} drawBrief(); };
+  foot.append(tmNode("p", "", c.line || ""), play, close);
+  box.append(rows, foot);
+}
+// ---- Cook mode (cook.py, 2026-12-23) ----
+// She starts it (cook_start) when he wants to cook a recipe along with her; the step shows in voice mode, the chat
+// gets a bar to open it, and a recipe reply offers it. Back / Next / Done here do what "back" / "next" / "done" do.
+const Ck = { s: null };
+const COOK_WORDS = /\b(tsp|tbsp|teaspoons?|tablespoons?|cups?|grams?|oven|boil|simmer|saut[eé]|whisk|stir|bake|minutes?)\b/i;
+function setCook(ev) { Ck.s = ev && ev.active ? ev : null; drawCook(); }
+async function loadCook() {
+  if (ME?.id !== "owner") return;
+  try { setCook(await (await api("/api/cook")).json()); } catch {}
+}
+function cookCall(path, opts) { call(path, opts).then(setCook).catch((e) => { vState.textContent = e.message; }); }
+function drawCook() {
+  const c = Ck.s, box = $("cook"), bar = $("cookBar");
+  $("voice").classList.toggle("cooking", !!c);
+  box.hidden = bar.hidden = !c;
+  box.replaceChildren(); bar.replaceChildren();
+  if (!c) return;
+  const step = c.steps[c.index], n = c.steps.length;
+  const dots = tmNode("div", "ck-dots");
+  c.steps.forEach((_, i) => dots.append(tmNode("i", i < c.index ? "done" : i === c.index ? "on" : "")));
+  const chips = tmNode("div", "ck-chips");
+  if (step.needs) chips.append(tmNode("span", "", step.needs));
+  if (step.minutes) {
+    const t = tmNode("button", "", `▶ ${fmtLeft(step.minutes * 60)} timer`);
+    t.type = "button";
+    t.onclick = (e) => { e.stopPropagation(); call("/api/cook/timer", { method: "POST" }).then(setTimers).catch(() => {}); };
+    chips.append(t);
+  }
+  const foot = tmNode("div", "ck-foot"), btn = (label, fn) => { const b = tmNode("button", "", label); b.type = "button"; b.onclick = (e) => { e.stopPropagation(); fn(); }; return b; };
+  foot.append(tmNode("span", "", "Say “next”, “back”, or ask anything"),
+    ...(c.index > 0 ? [btn("Back", () => cookCall("/api/cook/step", jsonReq("POST", { move: "back" })))] : []),
+    c.index < n - 1 ? btn("Next", () => cookCall("/api/cook/step", jsonReq("POST", { move: "next" })))
+                    : btn("Done", () => cookCall("/api/cook", { method: "DELETE" })));
+  box.append(tmNode("div", "ck-head", `Step ${c.index + 1} of ${n} · ${c.title}`), dots, tmNode("div", "ck-text", step.text), chips, foot);
+  const open = tmNode("button", "", "Open"); open.type = "button";
+  open.onclick = () => { if (!V.open) openVoice(); };
+  const label = tmNode("span", "", `Cooking ${c.title} `); label.append(tmNode("small", "", `· step ${c.index + 1} of ${n}`));
+  bar.append(label, open);
+}
+// A reply that reads like a recipe (a numbered list of 3+ steps, with cooking words) offers to cook it along with her.
+function offerCook(m, md, text) {
+  if (ME?.id !== "owner" || Ck.s || m.querySelector(".cook-offer")) return;
+  const steps = md.querySelectorAll("ol > li").length;
+  if (steps < 3 || !COOK_WORDS.test(text)) return;
+  const b = tmNode("button", "cook-offer", "Cook mode"); b.type = "button";
+  b.onclick = () => { b.remove(); send("Let's cook this, step by step."); };
+  md.after(b);
+}
+$("timers").onclick = async (e) => {
+  const b = e.target.closest("button[data-id]");
+  if (!b) return;
+  e.stopPropagation();  // a tap on the stand clock otherwise means "listen"
+  const id = encodeURIComponent(b.dataset.id);
+  try {
+    setTimers(b.classList.contains("tm-add") ? await call(`/api/timers/${id}/add`, jsonReq("POST", { minutes: 1 }))
+                                             : await call(`/api/timers/${id}`, { method: "DELETE" }));
+  } catch {}
+};
+// Her music on the stand (music.serve_tap: "MUS0" + 24 kHz mono PCM), in its own player so her voice never queues
+// behind it, ducked while they talk.
+const Mus = { rate: 24000, last: 0, pos: 0 };
+function playMusic(buf) {
+  if (!V.ctx || !V.stand || V.ctx.state !== "running") return;  // suspended: frames would pile up and play minutes late
+  if (!V.musicNode) {
+    V.musicNode = new AudioWorkletNode(V.ctx, "pcmout");
+    V.musicNode.connect(V.ctx.destination);
+    V.musicNode.port.postMessage({ cmd: "duck", to: V.state === "wake" || V.state === "idle" ? 1 : MUSIC_DUCK });
+  }
+  const pcm = new Int16Array(buf, 4, (buf.byteLength - 4) >> 1), step = Mus.rate / V.ctx.sampleRate, last = pcm.length - 1;
+  if (last < 0) return;
+  // Linear, sample -1 being the previous frame's last, so frames join without a click.
+  const at = (k) => (k < 0 ? Mus.last : pcm[Math.min(k, last)] / 32768), out = [];
+  let p = Mus.pos;
+  for (; p <= last; p += step) { const i = Math.floor(p), f = p - i; out.push(at(i) + (at(i + 1) - at(i)) * f); }
+  Mus.pos = p - pcm.length; Mus.last = pcm[last] / 32768;
+  const f32 = Float32Array.from(out);
+  V.musicNode.port.postMessage({ pcm: f32 }, [f32.buffer]);
 }
 
 // Five log-spaced bands across the voice range, one per stripe: blue = lows ... red = highs.
@@ -3462,11 +4319,20 @@ function animateOrb() {
 async function startAudio() {
   if (!V.ctx || V.ctx.state === "closed") V.ctx = new AudioContext();
   if (V.micNode && V.mic?.getAudioTracks()[0]?.readyState === "live") return;  // already wired, mic still live
-  const stream = await navigator.mediaDevices.getUserMedia({
-    // Echo cancellation keeps the cues and THURSDAY's own voice out of the mic; AGC is off so silence
-    // doesn't pump speaker bleed or room hiss up into the VAD.
+  // Echo cancellation keeps the cues and THURSDAY's own voice out of the mic; AGC is off so silence
+  // doesn't pump speaker bleed or room hiss up into the VAD.
+  const ask = () => navigator.mediaDevices.getUserMedia({
     audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: false },
   });
+  let stream = await ask();
+  // The home-screen app is sometimes handed a mic that's already ended, with no prompt (8 of 8 sessions on
+  // 2026-12-23; Safari got a live one). Let it go and ask once more before giving up.
+  if (stream.getAudioTracks()[0]?.readyState === "ended") {
+    vdiag("mic-ended-retry");
+    stream.getTracks().forEach((t) => t.stop());
+    await new Promise((r) => setTimeout(r, 250));
+    stream = await ask();
+  }
   V.mic = stream;
   stream.getAudioTracks()[0]?.addEventListener("ended", () => recoverAudio());
   // One context at the device rate (Firefox refuses a 16 kHz context fed by a
@@ -3568,7 +4434,7 @@ async function startAudio() {
   V.micNode = new AudioWorkletNode(V.ctx, "pcm16");
   // Stream during a turn too, so talking over her stops her (barge-in). Nothing
   // leaves the browser while muted, in standby, or once voice mode is closed.
-  const LIVE = new Set(["listening", "thinking", "speaking"]);
+  const LIVE = new Set(["listening", "thinking", "speaking", "wake"]);  // wake: only on a stand
   V.micNode.port.onmessage = (e) => {
     V.frames = (V.frames || 0) + 1;
     if (V.greetAt) maybeGreet(e.data);
@@ -3588,11 +4454,12 @@ async function startAudio() {
   V.outBands = bandMeter(V.ctx, V.out);
 }
 
-function startListening() {
+function startListening(followUp = false) {
   if (V.ws?.readyState !== WebSocket.OPEN || V.state !== "idle" || V.muted || V.interrupting) return;
   setVoiceState("listening");  // start streaming now; the server confirms with the same state
   if (V.tapAt) { vdiag("listening"); V.tapAt = 0; }  // tap-to-listening, once per open
-  V.ws.send(JSON.stringify({ type: "start", chunked: true, conversation_id: conversationId, context: clientContext() }));
+  V.ws.send(JSON.stringify({ type: "start", chunked: true, conversation_id: conversationId, context: clientContext(),
+                            follow_up: followUp }));
 }
 
 let voiceView = null;  // the assistant message the current voice turn writes into
@@ -3603,6 +4470,26 @@ function onVoiceEvent(ev) {
     return;
   }
   if (ev.type === "conversation") touchConversation(ev.id, ev.title);
+  else if (ev.type === "wake") {  // "Hey THURSDAY" heard on the Mac: ping, then listen
+    if (V.state !== "wake") return;
+    V.state = "idle"; ping.currentTime = 0; ping.play().catch(() => {}); startListening();
+  }
+  else if (ev.type === "watch") { Cam.paused = !!ev.paused; camShow(); }
+  else if (ev.type === "alarm" && ev.alarm) ringAlarm(ev);
+  else if (ev.type === "timers") setTimers(ev);  // timers.py: the stand draws them
+  else if (ev.type === "cook") setCook(ev);  // cook.py: the step on the stand, the bar in chat
+  else if (ev.type === "music_here") {  // he asked for music on this phone (music.HERE): it plays here
+    if (NP.st) NP.st.output = "phone";
+    phoneListen(); drawNowPlaying();
+  }
+  else if (ev.type === "thought") { V.thought = !!ev.on; $("voice").classList.toggle("has-thought", V.thought); }  // an alarm on this stand: his sound, then her
+  else if (ev.type === "alarm" && ev.cue === "announce" && !ev.alarm) {  // she's about to speak first: a soft ping
+    ping.currentTime = 0; ping.play().catch(() => {});
+  }
+  else if (ev.type === "stand") {
+    if (!ev.on && V.stand && ev.error) { V.stand = false; store.set("thursdayStand", null); showStand(); }
+    if (!ev.on && V.state === "wake") { V.state = "idle"; startListening(); }
+  }
   else if (ev.type === "state") {
     // No captions this turn (no audio, or TTS failed): show the reply as plain text.
     if (ev.state === "idle" && V.replyText && !Cap.segs.length) resetCaption(V.replyText);
@@ -3718,6 +4605,11 @@ function freezeCaption(all) {
 }
 
 // Chunks go through one promise chain: each is scheduled only after the previous one.
+function isMusic(buf) {  // "MUS0"
+  if (buf.byteLength < 4) return false;
+  const h = new Uint8Array(buf, 0, 4);
+  return h[0] === 77 && h[1] === 85 && h[2] === 83 && h[3] === 48;
+}
 function playReply(data) {
   V.chain = V.chain.then(() => scheduleChunk(data)).catch(() => {});
 }
@@ -3802,7 +4694,7 @@ async function scheduleChunk(data) {
   if (V.interrupting || !V.open || V.state !== "speaking") return;  // cut off meanwhile
   if (!pcm.length) return;
   const duration = pcm.length / V.ctx.sampleRate;
-  const at = Math.max(V.ctx.currentTime, V.nextAt);
+  const at = Math.max(V.ctx.currentTime, V.nextAt, V.alarmUntil || 0);  // after an alarm sound still playing
   V.nextAt = at + duration;
   V.outNode.port.postMessage({ pcm }, [pcm.buffer]);
   captionAudio(at, duration);
@@ -3824,21 +4716,76 @@ function maybePlaybackEnded(stats) {
 }
 
 function stopReplyAudio() {
+  if (NATIVE) native({ cmd: "stop-audio" });
   rsReset();
   V.outNode?.port.postMessage({ cmd: "stop" });
   V.srcs = []; V.nextAt = 0; V.started = false; V.audioEnd = false;
 }
 
+// ---- Native voice in the iPhone app (ios/Thursday NativeVoice.swift, 2026-12-24) ----
+// In the app, voice mode's connection, mic and sound are native, so they keep going with the screen locked; the page
+// still draws everything. NativeSocket stands in for the WebSocket (same handlers), the server's messages come back
+// through window.__thursdayNative, her reply's timing arrives as "piece" events for the captions, and the levels feed
+// the planet. Outside the app none of this exists.
+class NativeSocket {
+  constructor() { this.readyState = 0; this.binaryType = "arraybuffer"; NativeSocket.current = this; native({ cmd: "open" }); }
+  send(data) { if (typeof data === "string" && this.readyState === 1) native({ cmd: "send", text: data }); }
+  close() {
+    const was = this.readyState;
+    this.readyState = 3;
+    if (NativeSocket.current === this) { NativeSocket.current = null; native({ cmd: "close" }); }
+    if (was !== 3) setTimeout(() => this.onclose?.({ code: 1000 }), 0);  // as a browser socket does
+  }
+}
+const NL = { mic: 0, out: 0 };
+const nativeClock = { state: "running", sampleRate: 48000, get currentTime() { return performance.now() / 1000; },
+                      resume: () => Promise.resolve(), close: () => Promise.resolve() };
+const levelBands = (l) => { const out = new Float32Array(5); for (let b = 0; b < 5; b++) out[b] = Math.max(0, Math.min(1, l * (1 - b * 0.12))); return out; };
+window.__thursdayNative = (m) => {
+  if (m.kind === "level") { NL.mic = m.mic; NL.out = m.out; return; }
+  if (m.kind === "piece") return nativePiece(m.duration);
+  if (m.kind === "alarm-sound") { V.alarmUntil = performance.now() / 1000 + m.duration; return; }
+  if (m.kind === "mic-denied") {
+    V.state = "paused";
+    figError("Microphone off for THURSDAY", "Turn it on in Settings → THURSDAY → Microphone, then open voice mode again.");
+    return;
+  }
+  const ws = NativeSocket.current;
+  if (!ws) return;
+  if (m.kind === "open") { ws.readyState = 1; ws.onopen?.(); }
+  else if (m.kind === "close") { ws.readyState = 3; NativeSocket.current = null; ws.onclose?.({ code: m.code || 1006 }); }
+  else if (m.kind === "message") ws.onmessage?.({ data: m.text });
+};
+function nativePiece(duration) {  // scheduleChunk's bookkeeping, without the audio (native plays it)
+  if (V.interrupting || V.state !== "speaking") return;
+  const at = Math.max(V.ctx.currentTime, V.nextAt, V.alarmUntil || 0);
+  V.nextAt = at + duration;
+  captionAudio(at, duration);
+  if (!V.started) { V.started = true; stopThinking(); }
+}
+if (NATIVE) {  // the cues play natively too (also while the page is asleep)
+  ping.play = () => { native({ cmd: "cue", name: "ping" }); return Promise.resolve(); };
+  let thinkingOn = false;
+  Object.defineProperty(thinking, "paused", { get: () => !thinkingOn, configurable: true });
+  thinking.play = () => { thinkingOn = true; native({ cmd: "cue", name: "thinking-start" }); return Promise.resolve(); };
+  thinking.pause = () => { thinkingOn = false; native({ cmd: "cue", name: "thinking-stop" }); };
+}
+
 async function connectVoice() {
   if (!V.open) return;
   const proto = location.protocol === "https:" ? "wss" : "ws";
-  const ws = new WebSocket(`${proto}://${location.host}/ws/voice`);  // the login cookie rides along
+  const ws = NATIVE ? new NativeSocket() : new WebSocket(`${proto}://${location.host}/ws/voice`);  // the cookie rides along
   V.ws = ws;
   ws.binaryType = "arraybuffer";
   // A socket that never opens (a waking phone, a flaky network) is closed and retried, not waited on forever.
   const opening = setTimeout(() => { if (ws.readyState === WebSocket.CONNECTING) ws.close(); }, 6000);
   ws.onopen = () => {
-    clearTimeout(opening); $("voiceConn").textContent = ""; V.state = ""; setVoiceState("idle");
+    clearTimeout(opening); $("voiceConn").textContent = "";
+    const paused = V.state === "paused";  // iOS holds the audio: keep "tap to resume" up, don't cover it with the clock
+    V.state = "";
+    if (V.stand) ws.send(JSON.stringify({ type: "stand", on: true }));
+    if (Cam.on) ws.send(JSON.stringify({ type: "camera", on: true, watch: Cam.watch }));
+    if (paused) { V.state = "paused"; figError(...micProblem()); } else setVoiceState("idle");
     vdiag("ws-open");
     if (V.ctx?.state === "running" && !V.opening) startListening();  // else openVoice starts it once the mic is up
     // Tell the server how this device's audio is doing at 1, 4 and 10 s (logged: "voice client: ..."), so a
@@ -3851,7 +4798,8 @@ async function connectVoice() {
         hidden: document.hidden, motion: calm.matches ? "reduced" : "full", orb: orb.w ? `${orb.w}x${orb.h}` : "none" }));
     }, at);
   };
-  ws.onmessage = (e) => typeof e.data === "string" ? onVoiceEvent(JSON.parse(e.data)) : playReply(e.data);
+  ws.onmessage = (e) => typeof e.data === "string" ? onVoiceEvent(JSON.parse(e.data))
+    : isMusic(e.data) ? playMusic(e.data) : playReply(e.data);
   ws.onclose = (e) => {
     if (V.ws !== ws) return;
     V.ws = null; stopThinking();
@@ -3867,12 +4815,22 @@ async function openVoice() {
   closeNav();
   if (controller) controller.abort();
   V.open = true; V.cue = true; V.interrupting = false;
+  setTimeout(loadTimers, 0); setTimeout(loadCook, 0);  // running timers and a cook in progress, for the stand
   $("voice").classList.add("open"); $("voice").setAttribute("aria-hidden", "false");
   vFig.dataset.state = "standby"; vState.textContent = "Connecting"; resetCaption(); vHeard.textContent = "";
   V.turns = 0; showTurn(); syncTalk(); voiceMissions();
   // The planet draws from the first frame, whatever the audio is doing: it only started once iOS handed over the
   // audio, so a slow, paused or refused start left the canvas blank or frozen (2026-11-12, "not animating").
   if (!V.raf) animateOrb();
+  if (NATIVE) {  // the app: native mic and sound (NativeVoice); nothing to ask the browser for
+    V.ctx = nativeClock;
+    V.micBands = () => levelBands(NL.mic); V.outBands = () => levelBands(NL.out);
+    native({ cmd: "muted", on: !!V.muted });
+    keepAwake();
+    if (!V.ws) connectVoice();
+    else if (V.ws.readyState === 1 && V.state === "idle") startListening();
+    return;
+  }
   if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
     // Phones only allow the microphone on https:// (or localhost).
     figError("Voice needs a secure connection", "Open THURSDAY over https:// to use the microphone on this device. Text chat works as is.");
@@ -3921,7 +4879,7 @@ async function openVoice() {
 // When the browser wants a tap for that, the orb asks for one and its tap runs this again.
 let recovering = false;
 async function recoverAudio() {
-  if (!V.open || !V.ctx || recovering || V.opening) return;
+  if (NATIVE || !V.open || !V.ctx || recovering || V.opening) return;  // in the app the audio is native
   recovering = true;
   try {
     if (V.mic?.getAudioTracks()[0]?.readyState !== "live") {
@@ -4004,8 +4962,10 @@ function gesture(name) {
 function micProblem() {
   const deadMic = V.mic?.getAudioTracks()[0]?.readyState === "ended";
   const app = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
-  if (deadMic) return ["iOS didn't give voice mode the microphone",
-    `Pause any music or video, then tap the orb.${app ? " Still stuck? Use THURSDAY in Safari, or swipe this app away and reopen it." : ""}`];
+  // Short enough for the caption's three lines (the longer one was cut off mid-sentence in landscape).
+  if (deadMic) return ["iOS didn't give voice mode the microphone", app
+    ? "Swipe THURSDAY away and reopen it, or use it in Safari."
+    : "Pause any music or video, then tap the orb."];
   return ["Voice paused", "iOS is holding the audio (another app, a call or the lock screen). Tap the orb to resume."];
 }
 
@@ -4067,6 +5027,7 @@ async function voiceMissions() {
 }
 
 function closeVoice() {
+  if (Cam.on) camStop();  // the camera never outlives voice mode
   V.open = false;
   clearTimeout(voiceMissionTimer); $("voiceMission").hidden = true;
   voiceCrumb();
@@ -4135,7 +5096,11 @@ try { setCaptions(localStorage.getItem("thursday-voice-cc") !== "0"); } catch { 
 $("voiceCC").onclick = () => setCaptions($("voiceCC").getAttribute("aria-pressed") !== "true");
 // Tapping the orb interrupts (or wakes paused audio), like the centre button; it never mutes.
 $("vfig").onclick = () => {
-  if (V.state === "speaking" || V.state === "thinking" || V.state === "paused" || (V.ctx && V.ctx.state !== "running")) $("voiceOrbBtn").click();
+  if (V.thought && V.state === "wake" && V.ws?.readyState === WebSocket.OPEN) {  // she has a thought: hear it
+    V.ws.send(JSON.stringify({ type: "thought" })); return;
+  }
+  if (V.state === "speaking" || V.state === "thinking" || V.state === "paused" || V.state === "wake"
+      || (V.ctx && V.ctx.state !== "running")) $("voiceOrbBtn").click();
 };
 function interrupt() {
   if (V.ws?.readyState !== WebSocket.OPEN) return;
@@ -4149,12 +5114,13 @@ function interrupt() {
 
 function setMuted(muted) {
   V.muted = muted;
+  if (NATIVE) native({ cmd: "muted", on: muted });
   syncTalk();
   if (muted) {
     if (V.state === "listening") V.ws?.send(JSON.stringify({ type: "stop" }));
     if (V.state === "idle" || V.state === "listening") vState.textContent = "Microphone off";
   } else {
-    V.cue = true;
+    V.cue = "ping";  // unmuted: "I'm listening again", not a hello (it greeted him like a new conversation)
     startListening();
   }
 }
@@ -4169,6 +5135,7 @@ $("voiceOrbBtn").onclick = () => {
   else if (V.muted) setMuted(false);
   else if (V.state === "listening") setMuted(true);
   else if (V.state === "idle") { V.cue = true; startListening(); }
+  else if (V.state === "wake") { V.state = "idle"; V.cue = true; startListening(); }  // on a stand: tap instead of "Hey THURSDAY"
 };
 document.addEventListener("keydown", (e) => {
   if (!V.open) return;
@@ -4318,14 +5285,34 @@ const PANES = {
     mq.setAttribute("aria-label", "Wake-up music");
     const mqNote = note();
     mq.onchange = async () => { try { await call("/api/voice", jsonReq("PUT", { alarm_music_query: mq.value })); say(mqNote, mq.value ? "Saved: it fades in a minute before he speaks." : "Cleared."); } catch (e) { say(mqNote, e.message, true); } };
+    // The alarm sound (mind.ALARM_SOUNDS): saved on change; ▶ previews it here, at this device's volume.
+    const cap = (s) => s[0].toUpperCase() + s.slice(1);
+    const snd = el("select", {}, ...(v.alarm_sounds || []).map((s) => el("option", { value: s, textContent: cap(s) })));
+    snd.value = v.alarm_sound || "bridge"; snd.setAttribute("aria-label", "Alarm sound");
+    const sndNote = note();
+    let preview = null;
+    const stopPreview = () => { if (preview) { preview.pause(); preview = null; } play.textContent = "▶ Listen"; };
+    const play = el("button", { className: "secondary", type: "button", textContent: "▶ Listen" });
+    play.onclick = () => {
+      if (preview) return stopPreview();
+      preview = new Audio(`/assets/sounds/alarms/thursday-alarm-${snd.value}.wav`);
+      preview.onended = stopPreview;
+      preview.play().then(() => { play.textContent = "■ Stop"; }).catch(() => { preview = null; say(sndNote, "Couldn't play it here.", true); });
+    };
+    snd.onchange = async () => {
+      stopPreview();
+      try { await call("/api/voice", jsonReq("PUT", { alarm_sound: snd.value })); say(sndNote, `Saved: ${cap(snd.value)} wakes you from now on.`); }
+      catch (e) { say(sndNote, e.message, true); }
+    };
     const testNote = note();
     const test = el("button", { className: "secondary", type: "button", textContent: "Test the alarm on the speaker" });
     test.onclick = async () => { try { await call("/api/alarms/test", jsonReq("POST", {})); say(testNote, "Playing it on the speaker now."); } catch (e) { say(testNote, e.message, true); } };
     body.append(el("h3", { className: "set-h", textContent: "Alarm" }),
       el("p", { className: "set-p", textContent: "How the wake-up sounds, separate from his everyday voice. It's never whispered or night-quiet, and night mode ends when it rings." }),
+      el("h3", { className: "set-h", textContent: "Alarm sound" }), el("div", { className: "set-row" }, snd, play), sndNote,
       ...slider("Alarm voice", "alarm_volume", 10, 100, v.alarm_volume ?? 80, (x) => `${x}%`),
-      ...slider("Alarm chime", "alarm_chime", 0, 100, v.alarm_chime ?? 60, (x) => x === 0 ? "off" : `${x}%`),
-      ...toggle("alarm_gentle", "Gentle start: the first chime soft, rising over the next tries", "The first chime is soft, then it rises.", "Every chime at full level."),
+      ...slider("Alarm sound volume", "alarm_chime", 0, 100, v.alarm_chime ?? 60, (x) => x === 0 ? "off" : `${x}%`),
+      ...toggle("alarm_gentle", "Gentle start: the first sound soft, rising over the next tries", "The first sound is soft, then it rises.", "Every sound at full level."),
       ...toggle("alarm_training", "Today's training in the morning briefing", "He'll add the session and your first lift's weight.", "No training in the briefing."),
       ...toggle("alarm_phone", "Phone backup: a push when you don't answer or aren't home", "If you sleep through it or you're out, your phone gets it too.", "The speaker only."),
       ...toggle("alarm_check", "Bedtime check: \"good night\" checks tomorrow's alarm against your first event", "He'll offer an earlier alarm when your morning needs one.", "No alarm check at good night."),
@@ -4509,6 +5496,18 @@ const PANES = {
             el("div", { className: "set-token", textContent: d.token }));
         } catch (e) { out.replaceChildren(el("p", { className: "set-note err", textContent: e.message })); }
       })), out);
+    // The THURSDAY iPhone app (ios/): on the phone, one tap hands it a one-time code through thursday://pair, and the
+    // app trades it for its own device token (server.pair_claim). No QR, no typing, the token never in a URL.
+    const pairNote = el("p", { className: "set-note" });
+    body.append(el("h3", { className: "set-h", textContent: "The THURSDAY iPhone app" }),
+      el("p", { className: "set-p", textContent: "On your iPhone, with the app installed: tap below and the app opens and pairs itself. It shows up in the list above as “iPhone app”." }),
+      el("div", { className: "set-row" }, btn("Pair the iPhone app", async () => {
+        try {
+          const p = await call("/api/pair/start", jsonReq("POST", {}));
+          pairNote.textContent = "Opening THURSDAY… Nothing happened? Install the app first; the code works for 5 minutes.";
+          location.href = `thursday://pair?server=${encodeURIComponent(location.origin)}&code=${encodeURIComponent(p.code)}`;
+        } catch (e) { pairNote.textContent = e.message; }
+      })), pairNote);
     // The iPhone Shortcut (phone.py, /api/phone): "Hey Siri, THURSDAY", and his phone does calls, texts, music.
     const prefs = await call("/api/phone/prefs").catch(() => ({ music_app: "youtube", base_url: location.origin }));
     const base = prefs.base_url || location.origin;
@@ -4561,6 +5560,18 @@ greet();
 if (store.get(OWNER_KEY)) for (const id of ["bodyNav", "emailNav", "agenticTop"]) $(id).hidden = false;
 if (store.get(MISSIONS_KEY)) $("sysMissions").hidden = false;
 autosize();
+// One press to her (2026-12-23): /#voice opens voice mode in a new chat, /#stand the same waiting on a stand, for an
+// iOS Shortcut on the Action Button, Control Center or the Lock Screen. Without a tap iOS keeps audio paused, and voice
+// mode then says to tap the orb: one tap.
+const VOICE_LINK = /^#(voice|stand)$/;
+function openVoiceLink(hash) {
+  if (hash === "#stand" && !V.stand) { V.stand = true; store.set("thursdayStand", "1"); showStand(); }
+  if (!V.open) { newChat(); openVoice(); }
+}
+window.addEventListener("hashchange", () => {
+  if (!VOICE_LINK.test(location.hash)) return;
+  const hash = location.hash; history.replaceState(null, "", location.pathname); openVoiceLink(hash);
+});
 (async () => {
   await loadMe();
   await Promise.all([loadInfo(), loadConversations()]);
@@ -4568,9 +5579,11 @@ autosize();
   if (conversationId) await openConversation(conversationId);
   // Phone pushes (approvals.push) open /#agentic (the approval cards) or /#c=<id> (a mission's write-up).
   const hash = location.hash;
-  if (hash === "#agentic" || hash.startsWith("#c=") || hash.startsWith("#ask=")) history.replaceState(null, "", location.pathname);
-  loadEmailCount(); loadNight();
+  if (hash === "#agentic" || hash.startsWith("#c=") || hash.startsWith("#ask=") || VOICE_LINK.test(hash))
+    history.replaceState(null, "", location.pathname);
+  loadEmailCount(); loadNight(); loadCook();
   if (hash.startsWith("#ask=")) openEmail(decodeURIComponent(hash.slice(5)));  // a question pushed to his phone (asks.py)
+  else if (VOICE_LINK.test(hash)) openVoiceLink(hash);
   else if (hash === "#agentic") openAgentic();
   else if (hash.startsWith("#c=")) await openConversation(decodeURIComponent(hash.slice(3)));
   else if (!TOUCH) input.focus();
@@ -4808,7 +5821,9 @@ function renderDecision() {
   const a = list[0];
   $("agDecision").hidden = !a;
   if (!a) return;
-  $("agDecQ").textContent = a.kind === "reminder" ? `${a.summary.replace(/^r/, "R")}?` : `Add to your calendar: ${a.summary}?`;
+  $("agDecQ").textContent = a.kind === "reminder" ? `${a.summary.replace(/^r/, "R")}?`
+    : a.kind === "self_change" ? `She wants to change something about herself: “${a.summary}”`
+    : `Add to your calendar: ${a.summary}?`;
   $("agDecWhy").textContent = a.why || "";
   $("agDecWhy").hidden = !a.why;
   $("agDecCount").textContent = list.length > 1 ? `1 of ${list.length}` : "";
@@ -4818,7 +5833,8 @@ function renderDecision() {
       const res = await api(`/api/approvals/${encodeURIComponent(a.id)}/${verb}`, { method: "POST" });
       const done = res.ok ? await res.json() : null;
       $("agNote").textContent = !done ? "That one isn't waiting anymore."
-        : done.status === "approved" ? (done.kind === "reminder" ? "Reminder set on your phone." : `Saved: ${done.summary}.`)
+        : done.status === "approved" ? (done.kind === "reminder" ? "Reminder set on your phone."
+          : done.kind === "self_change" ? "It's hers now: from her next conversation." : `Saved: ${done.summary}.`)
         : done.status === "failed" ? `Couldn't save it: ${done.result}` : "Declined. Nothing was saved.";
     } catch { $("agNote").textContent = "Couldn't reach THURSDAY."; }
     $("agApprove").disabled = $("agDecline").disabled = false;

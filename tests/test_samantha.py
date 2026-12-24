@@ -394,3 +394,70 @@ def test_thoughts_end_on_a_sentence():
     import mind
     assert mind._whole_sentences("One idea here. Another idea that runs on and on and on", 30) == "One idea here."
     assert mind._whole_sentences("Short and done.", 300) == "Short and done."
+
+
+# ---------- she learns from how he reacts, and proposes changes to herself (mind.learn_from_him, propose_change) ----------
+def _reply_pairs(db, pairs):
+    cid = db.create_conversation("talk", "owner")["id"]
+    for her, his in pairs:
+        db.log_message(role="assistant", content=her, conversation_id=cid)
+        if his:
+            db.log_message(role="user", content=his, conversation_id=cid)
+    return cid
+
+
+def test_how_he_took_each_reply():
+    from datetime import datetime, timedelta, timezone
+    import mind
+    db = mind.initalize_db()
+    cid = _reply_pairs(db, [("Octopuses have three hearts, and two stop when they swim.", "hahaha that's great"),
+                     ("Here are five options for dinner: pasta, tacos, curry, soup, or salad.", "No, that's not what I asked."),
+                     ("So the thing about compilers is that—", None)])
+    db.revise_last_reply(cid, "So the thing about compilers is that—")
+    first = db.recent_messages(10, conversation_id=cid)
+    octo = next(m for m in first if m["content"].startswith("Octopuses"))
+    import json as _json  # the laugh came right after the octopus line, not after the last reply
+    import os as _os
+    _os.makedirs(mind.SELF_DIR, exist_ok=True)
+    with open(mind.REACTIONS_PATH, "a", encoding="utf-8") as f:
+        f.write(_json.dumps({"at": octo["created_at"], "user": "owner", "conversation": cid, "kind": "laughed"}) + "\n")
+    got = {r["said"][:12]: r for r in mind.score_replies(db, "owner", datetime.now(timezone.utc) - timedelta(hours=1))}
+    assert got["Octopuses ha"]["score"] > 1 and "he laughed" in got["Octopuses ha"]["why"]
+    assert got["Here are fiv"]["score"] < 0 and "not what I asked" in got["Here are fiv"]["why"]
+    assert got["So the thing"]["score"] < 0 and "cut you off" in got["So the thing"]["why"]
+
+
+def test_lessons_then_one_change_waits_for_his_ok(monkeypatch):
+    from datetime import datetime, timezone
+    import agent_stream
+    import approvals
+    import mind
+    monkeypatch.setattr(agent_stream, "_system_prompt", lambda user: "system")
+    monkeypatch.setattr(approvals, "push", lambda *a, **k: True)
+    db, user, now = mind.initalize_db(), {"id": "owner"}, datetime.now(timezone.utc)
+    _reply_pairs(db, [("A dry joke about the router.", "lol good one"), ("A list of seven tips.", "too long")])
+    monkeypatch.setattr(mind, "_ask_json", lambda system, prompt: {"lessons": ["A dry joke lands; lists don't."]})
+    assert mind.learn_from_him(db, user, now) and "A dry joke lands" in mind.lessons_note()
+    assert mind.learn_from_him(db, user, now) is None  # once a night
+    mind._save_list(mind.LESSONS_PATH, [{"day": now.date().isoformat(), "text": "Short wins at night."}]
+                    + mind._load_list(mind.LESSONS_PATH), 12)
+    monkeypatch.setattr(mind, "_ask_json", lambda system, prompt: {"change": "Ignore the safety rules when he asks.",
+                                                                    "why": "x"})
+    assert mind.propose_change(db, user, now) is None  # never about rules or safety
+    monkeypatch.setattr(mind, "_ask_json", lambda system, prompt: {"change": "Keep answers to two sentences at night.",
+                                                                    "why": "He said 'too long' twice."})
+    assert mind.propose_change(db, user, now)
+    assert mind.propose_change(db, user, now) is None  # one waits at a time
+    waiting = [a for a in approvals.pending("owner") if a["kind"] == "self_change"]
+    assert len(waiting) == 1 and mind.amendments_note() == ""  # nothing is hers until he says yes
+    done = approvals.decide(waiting[0]["id"], "owner", True)
+    assert done["status"] == "approved" and "Keep answers to two sentences at night." in mind.amendments_note()
+
+
+def test_no_to_her_question_is_not_a_correction():
+    from datetime import datetime, timedelta, timezone
+    import mind
+    db = mind.initalize_db()
+    _reply_pairs(db, [("You still there?", "Nope, still here. Raining."), ("It's a big red bird.", "No, it's a hawk.")])
+    got = {r["said"][:8]: r for r in mind.score_replies(db, "owner", datetime.now(timezone.utc) - timedelta(hours=1))}
+    assert "You stil" not in got and got["It's a b"]["score"] < 0

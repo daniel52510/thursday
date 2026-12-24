@@ -92,6 +92,50 @@ def is_upcoming(alarm: dict, now_utc: datetime) -> bool:
     return at is not None and at - PREP_LEAD <= now_utc < at and _not_fired_since(alarm, at)
 
 
+def next_alarm(alarms_: list[dict], now_utc: datetime) -> tuple[dict, datetime] | None:
+    """The next of these enabled alarms to ring within a day, and when (UTC): the stand's chip and sunrise. A ring he
+    skipped (skip_next) doesn't count."""
+    best = None
+    for alarm in alarms_:
+        if not alarm["enabled"]:
+            continue
+        for days in (0, 1, 2):
+            at = scheduled_today(alarm, now_utc + timedelta(days=days))
+            if at is None or at <= now_utc or not _not_fired_since(alarm, at):
+                continue
+            if at - now_utc <= timedelta(days=1) and (best is None or at < best[1]):
+                best = (alarm, at)
+            break
+    return best
+
+
+def next_ring(alarms_: list[dict], now_utc: datetime) -> datetime | None:
+    found = next_alarm(alarms_, now_utc)
+    return found[1] if found else None
+
+
+def skip_next(alarm: dict, now_utc: datetime) -> dict:
+    """He doesn't need the next one: a one-off alarm turns off; a repeating one marks its next ring as done, so it
+    rings again the time after (is_due and next_alarm both read last_fired_at)."""
+    found = next_alarm([alarm], now_utc)
+    if not alarm["days"] or not found:
+        return initalize_db().update_alarm(alarm["id"], enabled=False) or alarm
+    return initalize_db().update_alarm(alarm["id"], last_fired_at=found[1].isoformat()) or alarm
+
+
+def _ring_targets(user_id: str) -> list:
+    """Where an alarm rings: his phone on its stand when there is one (it's by the bed, 2026-12-23), else the
+    satellites."""
+    from voice_ws import SESSIONS
+    stands = [s for s in SESSIONS if s._stand and s.user["id"] == user_id and s not in SATELLITES]
+    return stands or list(SATELLITES)
+
+
+def _still_there(sat) -> bool:
+    from voice_ws import SESSIONS
+    return sat in SATELLITES or (sat in SESSIONS and sat._stand)
+
+
 def _key(alarm: dict, at: datetime) -> tuple:
     return (alarm["id"], at.isoformat(), alarm["brief"])
 
@@ -309,7 +353,7 @@ async def _ring(alarm: dict, at: datetime, now: datetime) -> bool:
     # Her own wake-ups start with the soft ping, not the alarm chime.
     cue = "announce" if mode == "wake" else "alarm"
     chime = 0.0 if music_wake else None
-    for sat in list(SATELLITES):
+    for sat in _ring_targets(alarm["user_id"]):
         if prepared and prepared["audio"]:
             conv_id = prepared["conversation_id"]
             ok = await sat.announce(audio=prepared["audio"], conversation_id=conv_id, cue=cue, alarm_try=1, chime=chime)
@@ -369,7 +413,7 @@ async def _keep_waking(alarm: dict, sat, conversation_id: str, first_line: str =
             # A fresh idle after her last try, then enough quiet.
             while not (sat.state == "idle" and sat.idle_since > tried_at
                        and time.monotonic() - sat.idle_since >= NUDGE_GAP_S):
-                if sat not in SATELLITES:
+                if not _still_there(sat):
                     logger.info("wake-up %s: satellite gone, stopping", alarm["time"])
                     return
                 await asyncio.sleep(1)
@@ -414,7 +458,7 @@ async def run_scheduler() -> None:
                     continue
                 if not is_due(alarm, now):
                     continue
-                if not SATELLITES:
+                if not _ring_targets(alarm["user_id"]):
                     logger.warning("alarm %s %s due but no satellite is connected", alarm["time"], alarm["timezone"])
                     _phone(alarm, _key(alarm, scheduled_today(alarm, now)), "It's time. The speaker isn't connected, "
                            "so this is your alarm.")

@@ -797,10 +797,10 @@ class MemoryDB:
         conversation_id: Optional[str] = None,
         attachments: Optional[list] = None,
         voice_note: Optional[str] = None,
-    ) -> None:
+    ) -> int:
         now = now_iso()
         with self._connect() as conn:
-            conn.execute("""
+            cur = conn.execute("""
                 INSERT INTO messages(role, content, tool_name, tool_args_json, tool_result_json, created_at, conversation_id,
                                      attachments_json, voice_note)
                          VALUES (?,?,?,?,?,?,?,?,?)
@@ -818,7 +818,14 @@ class MemoryDB:
             if conversation_id:
                 # Most recently used conversations sort to the top of the sidebar.
                 conn.execute("UPDATE conversations SET updated_at = ? WHERE id = ?", (now, conversation_id))
-            
+            return cur.lastrowid
+
+    def set_message_attachments(self, message_id: int, attachments: list) -> None:
+        """Change what a message carries, after the fact (a camera frame's description, written after the reply)."""
+        with self._connect() as conn:
+            conn.execute("UPDATE messages SET attachments_json = ? WHERE id = ?",
+                         (json.dumps(attachments, ensure_ascii=False) if attachments else None, message_id))
+
     def revise_last_reply(self, conversation_id: str, content: str) -> None:
         """Make the reply to the latest user message `content`: replace it if
         it was saved, add it if not, delete it if `content` is empty. Used when
