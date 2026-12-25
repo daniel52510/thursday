@@ -3,6 +3,7 @@
 .venv
 .venv-tts
 .venv-stt
+.venv-csm
 venv
 __pycache__
 *.py[cod]

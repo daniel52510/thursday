@@ -27,9 +27,10 @@ final class VoiceGraph: @unchecked Sendable {
     func start(format: AVAudioFormat) throws {
         if echoCancel {
             try engine.inputNode.setVoiceProcessingEnabled(true)  // her voice stays out of the mic
-            // Voice processing turns other audio (his music on this iPhone) far down by default: only a little here.
+            // Voice processing turns other audio far down by default: only a little here, and steady. Advanced ducking
+            // dipped it whenever iOS thought it heard a voice, the song's own singer included (2026-12-24).
             engine.inputNode.voiceProcessingOtherAudioDuckingConfiguration =
-                .init(enableAdvancedDucking: true, duckingLevel: .min)
+                .init(enableAdvancedDucking: false, duckingLevel: .min)
         }
         engine.attach(voice)
         engine.attach(music)
@@ -101,7 +102,14 @@ final class VoiceGraph: @unchecked Sendable {
         }
     }
 
+    private(set) var micMissing = false
+
+    /// A route with no usable mic (a Bluetooth speaker or car that only plays): no tap until there is one. Tapping a
+    /// 0-channel input is a crash (2026-12-24, away from home).
     private func installMicTap() {
+        let hardware = engine.inputNode.inputFormat(forBus: 0)
+        micMissing = hardware.sampleRate <= 0 || hardware.channelCount == 0
+        guard !micMissing else { return }
         engine.inputNode.installTap(onBus: 0, bufferSize: 1024, format: nil) { [heard, onMic] buffer, _ in
             heard.add()
             onMic(buffer)

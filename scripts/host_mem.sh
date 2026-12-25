@@ -23,10 +23,16 @@ stats=$(ioreg -r -d 1 -c IOAccelerator)
 gpu_pct=$(grep -o '"Device Utilization %"=[0-9]*' <<<"$stats" | head -1 | cut -d= -f2)
 gpu_mem=$(grep -o '"In use system memory"=[0-9]*' <<<"$stats" | head -1 | cut -d= -f2)
 gpu_pct=${gpu_pct:-0}; gpu_mem=${gpu_mem:-0}
+# Heat (2026-12-24, "what if lint got in?"): macOS records a thermal warning, and lowers CPU_Speed_Limit below 100,
+# the moment it has to slow the Mac down for heat; dust building up over the years shows here first. No sudo.
+therm=$(pmset -g therm 2>/dev/null || true)
+thermal_warning=$( (grep -oiE "thermal warning level (is |set to )?[0-9]+" <<<"$therm" || true) | (grep -oE "[0-9]+$" || true) | tail -1)
+speed_limit=$( (grep -oE "CPU_Speed_Limit[[:space:]]*=[[:space:]]*[0-9]+" <<<"$therm" || true) | (grep -oE "[0-9]+$" || true) | tail -1)  # none: no warning
+thermal_warning=${thermal_warning:-0}; speed_limit=${speed_limit:-100}
 tmp="$OUT.tmp"
-printf '{"at": %d, "available_gb": %.1f, "total_gb": %.0f, "swap_used_mb": %.0f, "swap_total_mb": %.0f, "pressure": %d, "cpu_pct": %.0f, "load1": %.2f, "cores": %d, "gpu_pct": %d, "gpu_mem_gb": %.1f}\n' \
+printf '{"at": %d, "available_gb": %.1f, "total_gb": %.0f, "swap_used_mb": %.0f, "swap_total_mb": %.0f, "pressure": %d, "cpu_pct": %.0f, "load1": %.2f, "cores": %d, "gpu_pct": %d, "gpu_mem_gb": %.1f, "thermal_warning": %d, "cpu_speed_limit": %d}\n' \
   "$(date +%s)" "$avail_gb" "$total_gb" "$swap_used" "$swap_total" "$pressure" "$(echo "100 - $cpu_idle" | bc -l)" \
-  "$load1" "$ncpu" "$gpu_pct" "$(echo "$gpu_mem / 1073741824" | bc -l)" > "$tmp"
+  "$load1" "$ncpu" "$gpu_pct" "$(echo "$gpu_mem / 1073741824" | bc -l)" "$thermal_warning" "$speed_limit" > "$tmp"
 mv "$tmp" "$OUT"
 
 # Presence (presence.py): is his iPhone home? Once a minute, a Tailscale ping to it: a home-network address, or

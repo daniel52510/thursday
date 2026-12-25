@@ -77,6 +77,15 @@ enum WidgetLink {
         FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)?.appending(path: name)
     }
 
+    /// A button outside the app's page (a widget, a backup alarm's Stop), with the shared login.
+    static func post(_ path: String, _ body: [String: Any] = [:]) async {
+        guard var req = request(path) else { return }
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        _ = try? await URLSession.shared.data(for: req)
+    }
+
     static var cache: WidgetSnapshot? {
         get {
             guard let data = UserDefaults(suiteName: group)?.data(forKey: "snapshot") else { return nil }

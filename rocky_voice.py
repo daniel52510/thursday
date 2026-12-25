@@ -221,6 +221,22 @@ def _vocode(voice: np.ndarray, carrier: np.ndarray) -> np.ndarray:
     return _istft(out * gain[:, None], win, 256, len(voice))
 
 
+# Her night voice (2026-12-24): the breath vocoder below on Tara "sounds like a robotic demon" (his words, Rocky's too).
+# He picked "hushed" by ear instead: her own voice, kept down the way someone talks next to you in bed. Less chest
+# (the boom under 160 Hz mostly goes), a duller top (half of it through a 4.5 kHz low-pass), a touch slower, and back
+# at the old night level (the shaping costs ~9%). No vocoder, so nothing to sound synthetic. Linear filters with
+# ~5 ms of look-ahead and WSOLA's 26 ms: inside STREAM_MARGIN_S, so a stream matches the whole piece.
+HUSH_CHEST = 0.85    # of the band under 160 Hz taken out
+HUSH_DARK = 0.55     # of the top blended down
+HUSH_TEMPO = 0.93
+HUSH_LEVEL = WHISPER_LEVEL / 0.91
+
+
+def _hush(x: np.ndarray, sr: int) -> np.ndarray:
+    x = x - HUSH_CHEST * _lowpass(x, 160 / sr, taps=255)
+    return HUSH_DARK * _lowpass(x, 4500 / sr, taps=127) + (1 - HUSH_DARK) * x
+
+
 def _whisper(voice: np.ndarray, sr: int) -> np.ndarray:
     """His words on breath: his spectral envelope (wide enough to drop the pitch harmonics, smoothed
     causally over time) on seeded noise kept to WHISPER_BAND; in "soft" mode, some of his band-limited
@@ -344,12 +360,15 @@ def process(x: np.ndarray, sr: int, text: str = "", final: bool = True, style: d
     question chime and the closing fade. style: his voice settings ({"whisper": bool, "volume": 0-1, "tempo": float})."""
     whisper, volume = bool((style or {}).get("whisper")), float((style or {}).get("volume", 1.0))
     if (style or {}).get("voice") == "tara":
-        # Tara is herself: no shift, chords or chime. Volume only; a whisper is just quieter for now. Her pace can
-        # follow his (voice_ws.Session._tempo, a few percent): WSOLA keeps her pitch, and what's sent never changes.
+        # Tara is herself: no shift, chords or chime. Her pace can follow his (voice_ws.Session._tempo, a few
+        # percent): WSOLA keeps her pitch, and what's sent never changes. At night (whisper) she's hushed (_hush).
         tempo = float((style or {}).get("tempo") or 1.0)
+        if whisper:
+            x = _hush(x, sr)
+            tempo *= HUSH_TEMPO
         if abs(tempo - 1.0) > 0.01:
             x = _stretch(x, 1.0 / tempo, sr, _cache)
-        return x * volume * (WHISPER_LEVEL if whisper else 1.0)
+        return x * volume * (HUSH_LEVEL if whisper else 1.0)
     tempo = (style or {}).get("tempo")
     voice = _shift(x, PITCH_SEMITONES, sr, _cache, tempo=tempo)
     if len(voice) < sr // 20:  # a click of audio: nothing to sing under
@@ -482,7 +501,10 @@ class Stream:
         self.x = np.zeros(0, np.float32)
         self.sent = 0
         self.next = sr // 10        # samples needed before the next pass
-        hold = 0.0 if (style or {}).get("voice") == "tara" else 0.5 if _QUESTION.search(text.strip()) else STREAM_MARGIN_S  # the chime lives in the last ~0.4 s
+        tara = (style or {}).get("voice") == "tara"
+        # The chime lives in the last ~0.4 s; Tara has none, but her night voice has filters to hold back for (_hush).
+        hold = (STREAM_MARGIN_S if (style or {}).get("whisper") else 0.0) if tara \
+            else 0.5 if _QUESTION.search(text.strip()) else STREAM_MARGIN_S
         self.margin = int(sr * hold)
         self._cache: dict = {}
         # Measurement (voice_ws logs it per piece): passes run, their total and worst CPU time.

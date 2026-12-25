@@ -32,7 +32,10 @@ final class VoiceAudio: @unchecked Sendable {
     private var graph: VoiceGraph?
     private var wanted = false, interrupted = false, restarting = false, again = false
     private var configChange: NSObjectProtocol?
-    private var musicGain: Float = 1
+    private(set) var musicGain: Float = 1
+    private var voiceGain: Float = 1
+    /// He paused or skipped: silent at the tap, before the Mac's sound catches up (PhoneMusic.onVolume).
+    var musicHushed = false { didSet { setMusicVolume() } }
     private var pending = 0, ended = false, started = false, generation = 0
     private var ping: AVAudioPlayer?, thinking: AVAudioPlayer?
     private var alarms: [String: AVAudioPCMBuffer] = [:]
@@ -128,7 +131,9 @@ final class VoiceAudio: @unchecked Sendable {
     @MainActor
     private func adopt(_ fresh: VoiceGraph) {
         graph = fresh
-        fresh.music.volume = musicGain
+        setMusicVolume()
+        fresh.voice.volume = voiceGain
+        musicHeld = []; musicEnds = 0  // a new engine has nothing queued
         if let configChange { NotificationCenter.default.removeObserver(configChange) }
         // AirPods in or out, a route change: the engine stops itself with new formats; start it again.
         configChange = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange,
@@ -206,6 +211,7 @@ final class VoiceAudio: @unchecked Sendable {
     var micReport: String {
         let f = framerFormat
         return "\(Int(f?.sampleRate ?? 0)) Hz x\(f?.channelCount ?? 0), \(framesOut) frames, start \(graph?.attempt ?? 0), echo \(graph?.echoCancel == false ? "off" : "on")"
+            + (graph?.micMissing == true ? ", no mic on this route" : "")
     }
 
     @MainActor
@@ -217,6 +223,7 @@ final class VoiceAudio: @unchecked Sendable {
         old?.voice.stop()  // silent now; the rest can take its time
         old?.music.stop()
         graph = nil
+        musicHeld = []; musicEnds = 0  // the next music starts from a fresh preroll
         stopVoice()
         if let configChange { NotificationCenter.default.removeObserver(configChange) }
         configChange = nil
@@ -298,9 +305,22 @@ final class VoiceAudio: @unchecked Sendable {
 
     // ---- the Mac's music on a stand ("MUS0" + 24 kHz mono int16) ----
 
+    // As the Pi holds it (2026-12-24): frames were played the moment they came, so Wi-Fi jitter was a gap and a burst
+    // after a stall was delay that never went away. Now it starts once musicPreroll is in (and again after running
+    // dry), and frames past musicMax ahead are dropped. Kept by the clock, not by completion callbacks, which a
+    // route change can drop.
+    private static let musicPreroll: TimeInterval = 0.4
+    private static let musicMax: TimeInterval = 1.2
+    private var musicEnds: TimeInterval = 0           // when what's scheduled runs out
+    private var musicHeld: [AVAudioPCMBuffer] = []    // waiting for the preroll
+    private(set) var musicFrames = 0, musicDropped = 0  // for the core's log (NativeVoice's diag)
+    /// Seconds of music queued here.
+    var musicAhead: Double { max(0, musicEnds - ProcessInfo.processInfo.systemUptime) }
+
     @MainActor
     func playMusic(_ pcm: Data) {
         guard let graph else { return }
+        musicFrames += 1
         let n = pcm.count / 2
         guard n > 0, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(n)) else { return }
         buffer.frameLength = AVAudioFrameCount(n)
@@ -309,13 +329,35 @@ final class VoiceAudio: @unchecked Sendable {
             let s = raw.bindMemory(to: Int16.self)
             for i in 0..<n { out[i] = Float(Int16(littleEndian: s[i])) / 32768 }
         }
-        graph.music.scheduleBuffer(buffer)
+        let now = ProcessInfo.processInfo.systemUptime
+        let seconds = Double(n) / Self.rate
+        if musicEnds > now {  // playing: keep it going, unless it's already too far ahead
+            guard musicEnds - now < Self.musicMax else { musicDropped += 1; return }
+            graph.music.scheduleBuffer(buffer)
+            musicEnds += seconds
+            return
+        }
+        musicHeld.append(buffer)  // ran dry (or just starting): wait for a cushion
+        let held = musicHeld.reduce(0.0) { $0 + Double($1.frameLength) / Self.rate }
+        guard held >= Self.musicPreroll else { return }
+        musicHeld.forEach { graph.music.scheduleBuffer($0) }
+        musicHeld = []
+        musicEnds = now + held
     }
 
     @MainActor
     func duckMusic(_ gain: Double) {
         musicGain = Float(max(0, min(1, gain)))
-        graph?.music.volume = musicGain
+        setMusicVolume()
+    }
+
+    private func setMusicVolume() { graph?.music.volume = musicHushed ? 0 : musicGain }
+
+    /// He's talking over her (voice_ws SOFT_BARGE): her voice down to a murmur, or back up.
+    @MainActor
+    func duckVoice(_ gain: Double) {
+        voiceGain = Float(max(0, min(1, gain)))
+        graph?.voice.volume = voiceGain
     }
 
     // ---- alarms and cues ----

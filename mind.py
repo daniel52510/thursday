@@ -737,13 +737,45 @@ def load_thoughts() -> list[dict]:
         return []
 
 
-def thoughts_note() -> str:
+# Topics, compared by their words (2026-12-24): "mechanical clockwork complexity" (Dec 23) and "mechanical clockwork
+# escapements" (Dec 24) both passed the exact-name check, and she opened greeting after greeting with clockwork.
+_TOPIC_STOP = {"about", "their", "there", "which", "these", "those", "things", "thing", "history", "complexity",
+               "methods", "modern", "world", "really", "facts", "science", "inside"}
+
+
+def _topic_words(topic: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z']{5,}", topic.lower()) if w not in _TOPIC_STOP}
+
+
+def similar_topic(a: str, b: str) -> bool:
+    return bool(_topic_words(a) & _topic_words(b))
+
+
+def thoughts_note(db: MemoryDB | None = None, user_id: str = accounts.OWNER) -> str:
+    """What she looked up lately, for her to share when it fits. One she has already brought up with him (her recent
+    replies name it) is marked shared, so she doesn't open with it again."""
     recent = load_thoughts()[:THOUGHTS_NOTE]
     if not recent:
         return ""
-    lines = "\n".join(f"- {t['topic']} ({t['day']}): {t['thought']}" for t in recent)
-    return ("Things on your mind lately: you looked these up yourself in your nightly time, so you can say you read "
-            "about them. Bring one up when he asks what you've been thinking about, or when it really fits:\n" + lines)
+    told: list[str] = []
+    if db is not None:
+        said = " ".join((m["content"] or "").lower() for m in db.recent_assistant_messages(user_id, None, 60))
+        for t in recent:
+            words = _topic_words(t["topic"])
+            if words and sum(w in said for w in words) >= max(1, (len(words) + 1) // 2):
+                told.append(t["topic"])
+    fresh = [t for t in recent if t["topic"] not in told]
+    parts = []
+    if fresh:
+        lines = "\n".join(f"- {t['topic']} ({t['day']}): {t['thought']}" for t in fresh)
+        parts.append("Things on your mind lately: you looked these up yourself in your nightly time, so you can say you "
+                     "read about them. Share one when it really fits, as what it made you feel or wonder, in a sentence "
+                     "or two, never as a lecture. \"What are you thinking about?\" can just as well be him, the two of "
+                     "you, or something you feel; these are what you read, not who you are:\n" + lines)
+    if told:
+        parts.append("Already shared with him: " + "; ".join(told) + ". Don't bring these up again unless he does; "
+                     "\"What are you thinking about?\" gets something else (him, the two of you, something new).")
+    return "\n\n".join(parts)
 
 
 def _ask_json(system: str, prompt: str) -> dict:
@@ -767,7 +799,7 @@ def wonder(db: MemoryDB, user: dict, now: datetime) -> list[dict]:
     new = []
     for pick in picks[:2]:
         topic, query = str(pick.get("topic") or "").strip(), str(pick.get("query") or "").strip()
-        if not topic or not query or any(t["topic"].lower() == topic.lower() for t in past):
+        if not topic or not query or any(similar_topic(t["topic"], topic) for t in past[:7]):  # not the same thing again
             continue
         found = web_search({"query": query, "max_results": WONDER_RESULTS})
         results = (found.data or {}).get("results") if found.ok else None

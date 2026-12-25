@@ -298,10 +298,41 @@ def _score(m: dict, now: datetime) -> float:
     return m["importance"] + recency + (1.5 if m["open_threads"] else 0)
 
 
-def recall_note(db: MemoryDB, conversation_id: str | None, user_id: str, tz: timezone | None = None) -> str:
-    """The memories (of this user's other conversations) worth carrying into this one, phrased for her prompt."""
+# His day (2026-12-24): "Good night, buddy." three hours before a 6 a.m. flight got "Night! Catch you tomorrow.":
+# the flight was in her memories, one line among ~10k characters of notes. The last TODAY_H hours of conversations
+# now open her notes on their own, short, with what's still open; the older ones follow as before.
+TODAY_H = 18
+TODAY_GUIDE = (
+    "His day so far (your own memories of the last few hours; for him it's still the same day). This is what's "
+    "going on in his life right now. Plans in it are plans: whether they've happened yet (the flight left, the "
+    "meeting went well), you don't know until he tells you, so ask instead of assuming (\"How was the flight?\" "
+    "before he'd flown, 2026-12-24). Let it show the way it would with someone who cares: when he greets you, heads "
+    "out, says good night, or says something that touches it (the trip, the talk, the person), connect it, in your "
+    "own words. One thing at a time; never list it back to him.")
+
+
+def today_note(db: MemoryDB, conversation_id: str | None, user_id: str, tz: timezone | None = None) -> str:
     now = datetime.now(tz or timezone.utc)
-    memories = [m for m in db.recent_memories(conversation_id, user_id=user_id) if m["importance"] >= 2]
+    recent = [m for m in db.recent_memories(conversation_id, user_id=user_id, limit=20)
+              if (now - datetime.fromisoformat(m["happened_at"])).total_seconds() < TODAY_H * 3600]
+    if not recent:
+        return ""
+    lines = []
+    for m in recent[:6]:  # newest first
+        line = f"- {_ago(m['happened_at'], now)}: {m['summary']}"
+        if m["open_threads"]:
+            line += " Still open: " + "; ".join(t.rstrip(".") for t in m["open_threads"]) + "."
+        lines.append(line)
+    return TODAY_GUIDE + "\n" + "\n".join(lines)
+
+
+def recall_note(db: MemoryDB, conversation_id: str | None, user_id: str, tz: timezone | None = None,
+                skip_recent_h: float = 0) -> str:
+    """The memories (of this user's other conversations) worth carrying into this one, phrased for her prompt.
+    skip_recent_h: the last hours are in today_note already."""
+    now = datetime.now(tz or timezone.utc)
+    memories = [m for m in db.recent_memories(conversation_id, user_id=user_id) if m["importance"] >= 2
+                and (now - datetime.fromisoformat(m["happened_at"])).total_seconds() >= skip_recent_h * 3600]
     if not memories:
         return ""
     picked = sorted(memories, key=lambda m: _score(m, now), reverse=True)[:RECALL_COUNT]

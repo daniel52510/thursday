@@ -43,6 +43,7 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
     private var opening = 0  // moves with every open and close: an open that was overtaken stops there
     private var conversationID: String?
     private var alarmSound = ""
+    private var backupAlarms: Any?  // BackupAlarms (iOS 26)
 
     init(server: URL, token: String) {
         self.server = server
@@ -56,6 +57,8 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
         audio.onFirstPlayed = { [weak self] in self?.sendRaw(#"{"type":"playback_started"}"#) }
         audio.onDrained = { [weak self] in self?.sendRaw(#"{"type":"playback_ended","underruns":0,"dry_ms":0}"#) }
         volume.onChange = { [weak self] in self?.tellPagePhone() }
+        phone.onHush = { [weak self] on in self?.audio.musicHushed = on }
+        phone.voiceAhead = { [weak self] in self?.audio.musicAhead ?? 0 }
         audio.onReleased = { [weak self] in
             guard let self else { return }
             VoiceLog.write("audio: released; music on this iPhone \(self.phone.on ? "on, playing again" : "off")")
@@ -78,7 +81,10 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
             Task {
                 let playing = await getJSON("api/music/now")?["playing"] as? Bool ?? false
                 let action = command == "music-next" ? "next" : playing ? "pause" : "resume"
-                if action == "next" { phone.skip() } else { phone.hush(action == "pause") }
+                if action == "next" { phone.skip() } else {  // at once, not when the Mac's answer comes round
+                    phone.hush(action == "pause")
+                    live.stand(playing: action == "resume")
+                }
                 await post("api/music/control", ["action": action])
                 phone.skipped()
                 try? await Task.sleep(for: .milliseconds(700))
@@ -134,6 +140,7 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
         case "page-built": onPageBuilt(body["ok"] as? Bool ?? false)
         case "page-note": VoiceLog.write("page: \((body["text"] as? String ?? "").prefix(60))")
         case "phone-volume": if let level = body["level"] as? NSNumber { volume.set(level.intValue) }
+        case "phone-music-pause": phone.hush(body["paused"] as? Bool ?? false)  // the page's own, silent at the tap
         default: break
         }
     }
@@ -249,6 +256,7 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
         guard on else {
             phone.stop()
             tellPagePhone()
+            routePhoneMusic()
             if socket == nil { live.end(); poll?.cancel(); poll = nil }  // voice mode isn't open: nothing left to show
             else { await refreshStand() }
             return
@@ -258,9 +266,42 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
         else if let cookie = await request().value(forHTTPHeaderField: "Cookie") { headers["Cookie"] = cookie }
         phone.start(server: server, headers: headers)
         tellPagePhone()
+        routePhoneMusic()
         live.start(stand: stand)
         startPolling()
         await refreshStand()
+    }
+
+    @available(iOS 26.0, *)
+    private var backups: BackupAlarms {
+        if let made = backupAlarms as? BackupAlarms { return made }
+        let made = BackupAlarms()
+        backupAlarms = made
+        return made
+    }
+
+    /// On the stand, his rings for the next day are backed by iOS alarms (BackupAlarms); off it, none. When THURSDAY
+    /// can't be reached the ones already set stay: that's what they're for.
+    private func syncBackups() async {
+        guard #available(iOS 26.0, *) else { return }
+        guard stand, socket != nil else { return backups.disarm() }
+        guard let found = await getJSON("api/alarms/upcoming"), let list = found["rings"] as? [[String: Any]] else { return }
+        let rings = list.compactMap { r -> BackupAlarms.Ring? in
+            guard let id = r["id"] as? String, let at = r["at"] as? String, let date = WidgetSnapshot.date(at) else { return nil }
+            return .init(key: "\(id)@\(at)", at: date, label: r["label"] as? String ?? "")
+        }
+        let sound = found["sound"] as? String ?? alarmSound
+        if !sound.isEmpty, !AlarmSoundFile.exists(sound) { fetchAlarm(sound) }
+        await backups.arm(rings, sound: sound)
+    }
+
+    /// "This iPhone" while voice mode is open comes over the voice socket and plays with her voice (2026-12-24): echo
+    /// cancellation keeps it out of the mic (the stream played beside it, so the mic heard every song), and it ducks
+    /// under her at once. The stream stays connected but silent, so closing voice mode brings it straight back.
+    private func routePhoneMusic() {
+        // The stream goes silent when that music really arrives (heardViaVoice), not before: a THURSDAY that doesn't know
+        // the request yet would leave the phone silent.
+        sendRaw(phone.on && connected ? #"{"type":"phone_music","on":true}"# : #"{"type":"phone_music","on":false}"#)
     }
 
     /// The widgets ask THURSDAY themselves with the same login (Shared/WidgetLink.swift).
@@ -313,7 +354,14 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
             live.stand(alarm: "")
         }
         // The song while music plays, or while it's paused on this iPhone (so the card's play button stays).
-        if let now = await getJSON("api/music/now"), now["connected"] as? Bool == true, let title = now["title"] as? String,
+        let now = await getJSON("api/music/now")
+        if now?["playing"] as? Bool == true { phone.macIsPlaying() }  // resumed from elsewhere: sound back on
+        if phone.on, let output = now?["output"] as? String, output != "phone", -phone.startedAt.timeIntervalSinceNow > 5 {  // moved off this iPhone (by voice)
+            phone.stop()
+            tellPagePhone()
+            routePhoneMusic()
+        }
+        if let now, now["connected"] as? Bool == true, let title = now["title"] as? String,
            now["playing"] as? Bool == true || phone.on {
             let artist = now["artist"] as? String ?? ""
             let address = now["art"] as? String ?? "", cover = art.ready(address)
@@ -329,6 +377,13 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
         }
         if let timers = await getJSON("api/timers") { standChips(String(decoding: (try? JSONSerialization.data(withJSONObject: timers)) ?? Data(), as: UTF8.self)) }
         await WidgetLink.refresh()  // the widgets too, when what they show changed
+        if phone.on || audio.musicFrames > 0 {  // how "This iPhone" is doing, readable from the Mac's log
+            let report: [String: Any] = ["type": "diag", "step": "phone-music", "stream": phone.report, "restarts": phone.restarts,
+                                         "via_voice": phone.viaVoice, "paused_here": phone.hushed, "frames": audio.musicFrames,
+                                         "dropped": audio.musicDropped, "gain": audio.musicGain]
+            if let data = try? JSONSerialization.data(withJSONObject: report) { sendRaw(String(decoding: data, as: UTF8.self)) }
+        }
+        await syncBackups()
         // Today's next event, from the same answer the widgets show.
         if let s = WidgetLink.cache, let start = s.eventStart, start > .now, start.timeIntervalSinceNow < 12 * 3600 {
             live.stand(event: s.event, eventTime: s.eventTime)
@@ -355,6 +410,8 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
         let socket = socket
         self.socket = nil
         connected = false
+        phone.voiceGone()  // the stream again
+        if #available(iOS 26.0, *) { backups.disarm() }  // he closed it: THURSDAY rings the speaker now, not this phone
         Task { await socket?.stop() }
         audio.stop()
         if !phone.on { live.end() }
@@ -383,6 +440,7 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
                 stand = obj["on"] as? Bool ?? false
                 live.update(state: stand && serverState == "idle" ? "wake" : nil, stand: stand)
                 updateGate()
+                Task { await syncBackups() }
             case "start": conversationID = obj["conversation_id"] as? String ?? conversationID
             case "interrupt": audio.stopVoice()
             default: break
@@ -408,6 +466,7 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
             connected = true
             serverState = "idle"
             emit(["kind": "open"])
+            routePhoneMusic()
             // The server's log gets the native mic's state, so "the mic isn't working" can be read from the Mac.
             Task { [weak self] in
                 try? await Task.sleep(for: .seconds(5))
@@ -419,6 +478,7 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
         case .disconnected:
             if connected { emit(["kind": "close", "code": 1006]) }
             connected = false
+            phone.voiceGone()  // the stream carries on while it reconnects
             audio.stopVoice()
         case .text(let text):
             emit(["kind": "message", "text": text])
@@ -433,6 +493,7 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
             }
         case .audio(.music(let pcm)):
             audio.playMusic(pcm)
+            if phone.on { phone.heardViaVoice() }
         }
         updateGate()
     }
@@ -443,6 +504,7 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
             let previous = serverState
             serverState = next.rawValue
             live.update(state: next == .idle && stand ? "wake" : next.rawValue)
+            audio.duckMusic([.listening, .thinking, .speaking].contains(next) ? 0.15 : 1)  // the music under her and him, as the page does (MUSIC_DUCK)
             // In the background nobody's there to say "listen again" after her reply: a follow-up window, as the
             // page would open (on a stand, the server's wake word listens anyway).
             if next == .idle, previous == "speaking", !stand, !muted, UIApplication.shared.applicationState != .active {
@@ -455,7 +517,7 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
         case .transcript(let text): live.update(line: text)    // his words, once heard
         case .audioEnd: audio.markEnd()
         case .bargeIn: audio.stopVoice()
-        case .duck(let gain): audio.duckMusic(gain)
+        case .duck(let gain): audio.duckVoice(gain)  // her voice, not the music (it ducked the music, 2026-12-24)
         case .conversation(let id, _): conversationID = id
         default: break
         }
@@ -465,6 +527,7 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
     private func alarmCue(_ text: String) {
         guard text.contains(#""alarm""#), let obj = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
               obj["type"] as? String == "alarm" else { return }
+        if obj["alarm"] as? Bool == true, #available(iOS 26.0, *) { backups.rangHere() }  // she rang: no backup needed
         let sound = obj["sound"] as? String ?? alarmSound
         let gain = (obj["chime_gain"] as? NSNumber)?.doubleValue ?? 1
         if obj["alarm"] as? Bool == true, obj["cue"] as? String == "alarm", audio.hasAlarm(sound) {
@@ -492,7 +555,10 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
         Task {
             var req = URLRequest(url: server.appending(path: "assets/sounds/alarms/thursday-alarm-\(name).wav"))
             await authorize(&req)
-            if let (data, _) = try? await URLSession.shared.data(for: req) { _ = audio.playAlarm(data, name: name, gain: 0) }
+            if let (data, _) = try? await URLSession.shared.data(for: req) {
+                _ = audio.playAlarm(data, name: name, gain: 0)
+                AlarmSoundFile.save(data, sound: name)  // the backup alarms ring with it too
+            }
         }
     }
 

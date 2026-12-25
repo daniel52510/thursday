@@ -22,7 +22,8 @@ TO_APP = "window.webkit.messageHandlers.thursday.postMessage"
 # What's different in a browser. Each must be found exactly once, so a change in the app can't pass by unnoticed.
 IN_BROWSER = {
     # "This iPhone" is the page's own <audio> there, with the page's own volume.
-    "MusicPage": [('const here = () => NP.st?.output === "phone";', "const here = () => false;")],
+    "MusicPage": [('const here = () => NP.st?.output === "phone";', "const here = () => false;"),
+                  ("const inApp = true;", "const inApp = false;")],
     # Android's own vibration stays; it isn't a haptic to pass on.
     "TouchPage": [('try { navigator.vibrate = () => { feel("medium"); return true; }; } catch {}', "")],
 }

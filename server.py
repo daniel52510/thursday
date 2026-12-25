@@ -79,6 +79,7 @@ async def lifespan(app: FastAPI):
     on_improvements = asyncio.create_task(improvements.run_notifier())
     on_review = asyncio.create_task(improvements.start_self_review())
     on_greetings = asyncio.create_task(greetings.run())  # fresh wake greetings each hour
+    on_heat = asyncio.create_task(diagnostics.watch_heat())  # a push to his phone if the Mac slows down for heat
     on_reminders = asyncio.create_task(reminders.run())  # due reminders: push, and out loud at home
     on_timers = asyncio.create_task(timers.run())  # her timers: the stand draws them, they ring when done
     cook.bind(asyncio.get_running_loop())  # cook mode's steps reach his pages from her tools' threads
@@ -91,6 +92,7 @@ async def lifespan(app: FastAPI):
     yield
     on_warm.cancel()
     on_greetings.cancel()
+    on_heat.cancel()
     on_reminders.cancel()
     on_timers.cancel()
     on_proactive.cancel()
@@ -269,6 +271,15 @@ def greeting_clip(version: int, i: int, user: dict = Depends(current_user)):
     return Response(greetings.clips[i], media_type="audio/wav", headers={"Cache-Control": "private, max-age=86400"})
 
 
+@app.post("/api/voice/warm")
+async def warm_voice(user: dict = Depends(current_user)):
+    """The page opened or came back to the front: warm her voice if it's gone cold (voice_ws.warm_tts), so the first
+    reply doesn't wait ~2.3 s for it."""
+    import voice_ws
+    model = voice_ws.warm_model(user, "page") if user["id"] == OWNER else False  # her prompt too, not just her voice
+    return {"warming": voice_ws.warm_tts("page"), "model": model}
+
+
 @app.get("/api/voice")
 def get_voice(user: dict = Depends(current_user)):
     import mind
@@ -436,6 +447,17 @@ def next_alarm(user: dict = Depends(admin_only)):
     found = alarms.next_alarm(initalize_db().list_alarms(user["id"]), datetime.now(timezone.utc))
     return {"at": found[1].isoformat() if found else None, "id": found[0]["id"] if found else None,
             "repeats": bool(found and found[0]["days"]), "sound": mind.alarm_sound(user["id"])}
+
+
+@app.get("/api/alarms/upcoming")
+def upcoming_alarms(user: dict = Depends(admin_only)):
+    """His rings in the next day, for the iPhone's backup alarms (AlarmKit): each a moment after THURSDAY's own, and
+    cancelled by the phone when THURSDAY rings it, so they only go off when she couldn't."""
+    import mind
+    from datetime import datetime, timezone
+    found = alarms.upcoming(initalize_db().list_alarms(user["id"]), datetime.now(timezone.utc))
+    return {"rings": [{"id": a["id"], "at": at.isoformat(), "label": a.get("label") or ""} for a, at in found],
+            "sound": mind.alarm_sound(user["id"])}
 
 
 @app.get("/api/widget")
@@ -630,6 +652,8 @@ async def music_control_api(body: MusicControlIn, user: dict = Depends(admin_onl
     except Exception as exc:
         raise HTTPException(status_code=503, detail=f"YouTube Music didn't take it: {type(exc).__name__}")
     # The cache shows the result at once; the refresher confirms it within ~5 s.
+    if body.action in ("next", "play_index"):
+        music.patch_skip(body.index if body.action == "play_index" else None)
     music.patch(**{"pause": {"playing": False}, "resume": {"playing": True}, "set_volume": {"volume": body.level},
                    "seek": {"progress": body.seconds}, "repeat": {"repeat": body.repeat or 0}}.get(body.action, {}))
     return {"done": body.action}
@@ -661,17 +685,19 @@ async def music_browse_api(user: dict = Depends(admin_only)):
 
 
 @app.get("/api/music/stream")
-async def music_stream_api(user: dict = Depends(admin_only)):
-    """The Mac's music as a live MP3 stream, for "This iPhone" (music.phone_stream). No length, no ranges: radio."""
+async def music_stream_api(app: bool = False, user: dict = Depends(admin_only)):
+    """The Mac's music as a live MP3 stream, for "This iPhone" (music.phone_stream). No length, no ranges: radio.
+    app=1 is the iPhone app, which lowers its own copy under her (music.duck)."""
     import music
-    return StreamingResponse(music.phone_stream(), media_type="audio/mpeg",
+    return StreamingResponse(music.phone_stream(app), media_type="audio/mpeg",
                              headers={"Cache-Control": "no-store", "Accept-Ranges": "none", "X-Content-Type-Options": "nosniff"})
 
 
 @app.get("/api/music/hls/index.m3u8")
-async def music_hls_playlist(user: dict = Depends(admin_only)):
+async def music_hls_playlist(app: bool = False, user: dict = Depends(admin_only)):
     """ "This iPhone" as HLS, how iOS plays live audio (music.hls_touch); the segments are next to it."""
     import music
+    music.heard_by(app=app)  # the app ducks its own copy; Safari needs the Mac's volume lowered (music.duck)
     if not await music.hls_touch():
         raise HTTPException(503, "The music stream didn't start")
     with open(os.path.join(music.HLS_DIR, "index.m3u8"), "rb") as f:

@@ -16,6 +16,17 @@ enum MusicPage {
         return;
       }
       const post = (m) => window.webkit.messageHandlers.thursday.postMessage(m);
+      // In the app "This iPhone" is the app's player, whatever the page thinks (its NATIVE_MUSIC was off for a day,
+      // 2026-12-25): the page's own took the phone's audio from the app, and his taps never got here.
+      const inApp = true;
+      if (inApp && typeof phoneListen === "function" && typeof PH !== "undefined") {
+        if (PH.audio) { PH.audio.pause(); PH.audio.removeAttribute("src"); PH.audio.load(); }
+        PH.want = false;
+        phoneListen = () => post({ cmd: "phone-music", on: true });
+        phoneStop = () => { PH.here = false; post({ cmd: "phone-music", on: false }); };
+        phoneMeta = () => {};  // never the system's Now Playing: THURSDAY's own card shows
+        if (typeof phoneHere === "function") phoneHere = (paused) => { PH.here = paused; post({ cmd: "phone-music-pause", paused }); };
+      }
       const $id = (id) => document.getElementById(id);
       let level = null, listening = false, asked = 0, ownUntil = 0;
       const here = () => NP.st?.output === "phone";
