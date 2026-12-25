@@ -194,7 +194,15 @@
   .mv-chip svg { width: 16px; height: 16px; } .mv-chip.on { background: var(--inverse-bg); color: var(--inverse-text); }
   .mv-seg { display: inline-flex; padding: 3px; border-radius: 999px; background: var(--mv-soft); }
   .mv-seg button { height: 28px; padding: 0 14px; border-radius: 999px; font-size: 13px; color: var(--text-muted); transition: background .15s, color .15s; }
-  .mv-seg button[aria-pressed="true"] { background: var(--mv-on); color: var(--text); }
+  .mv-seg button[aria-pressed="true"] { --pill: var(--mv-on); color: var(--text); }
+  /* A switch's highlight is a pill behind its words, so it can slide to the one he picks (slidePill). */
+  .mv-seg, .seg, .modes, .lat-range { isolation: isolate; }
+  :is(.mv-seg, .seg, .modes, .lat-range) button { position: relative; transition: background .15s, color .2s; }
+  :is(.mv-seg, .seg, .modes, .lat-range) button[aria-pressed="true"]::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--pill); box-shadow: var(--pill-shadow, none); }
+  /* The cover on its way between the small card and the player: above both, in the top layer. */
+  .cover-fly { position: fixed; inset: auto; margin: 0; padding: 0; border: 0; max-width: none; max-height: none; object-fit: cover; background: none; transform-origin: 0 0; pointer-events: none; box-shadow: 0 18px 50px -20px rgba(0,0,0,.6); }
+  #mvLike { position: relative; }
+  #mvLike::after { content: ""; position: absolute; inset: 0; border-radius: inherit; border: 1.5px solid var(--text); opacity: 0; pointer-events: none; }
   .mv-qhead { display: flex; align-items: baseline; gap: 8px; margin: 22px 0 6px; font: 600 14px var(--sans); }
   .mv-qhead small { font-weight: 400; color: var(--text-faint); font-size: 12.5px; }
   .mv-queue { display: grid; gap: 2px; max-height: 320px; overflow-y: auto; margin: 0 -8px; }
@@ -209,7 +217,7 @@
   .mv-search { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px; border-radius: 999px; background: var(--mv-soft); }
   .mv-search svg { width: 17px; height: 17px; color: var(--text-faint); flex: none; }
   .mv-search input { flex: 1; min-width: 0; border: 0; background: none; font: 400 15px var(--sans); color: var(--text); outline: none; }
-  .mv-chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 -2px; padding: 0 2px; }
+  .mv-chips { min-height: 32px; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 -2px; padding: 0 2px; }
   .mv-chips::-webkit-scrollbar { display: none; }
   .mv-chips .mv-chip { flex: none; height: 32px; font-size: 13px; }
   .mv-chips .mv-chip.mood { background: none; box-shadow: inset 0 0 0 1px var(--mv-on); }
@@ -315,14 +323,14 @@
   .loc-btn span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .seg { display: inline-flex; border: 1px solid var(--rule); border-radius: 999px; padding: 2px; }
   .seg button { font: 500 10.5px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--text-faint); padding: 6px 8px; border-radius: 999px; }
-  .seg button[aria-pressed="true"] { background: var(--deep); color: var(--text); }
+  .seg button[aria-pressed="true"] { --pill: var(--deep); color: var(--text); }
 
   /* ---------- main ---------- */
   main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
   header { height: 60px; display: flex; align-items: center; gap: 8px; padding: 0 16px; flex: none; border-bottom: 1px solid var(--rule); }
   .modes { display: inline-flex; gap: 2px; border: 1px solid var(--rule); border-radius: 999px; padding: 3px; margin: 0 auto; }
   .modes button { padding: 5px 16px; border-radius: 999px; font-size: 13.5px; color: var(--text-muted); }
-  .modes button[aria-pressed="true"] { background: var(--inverse-bg); color: var(--inverse-text); }
+  .modes button[aria-pressed="true"] { --pill: var(--inverse-bg); color: var(--inverse-text); }
   .modes button:not([aria-pressed="true"]):hover { color: var(--text); background: var(--deep); }
   #menuBtn, #newChatTop { display: none; }
   .head-side { width: 36px; flex: none; }
@@ -844,7 +852,7 @@
   .lat-head .health-h { flex: 1; min-width: 0; }
   .lat-range { display: flex; flex: none; gap: 2px; }
   .lat-range button { font: 500 11px/1 var(--mono); padding: 5px 8px; border-radius: 999px; color: var(--text-muted); white-space: nowrap; width: auto; height: auto; }
-  .lat-range button[aria-pressed="true"] { background: var(--deep); color: var(--text); }
+  .lat-range button[aria-pressed="true"] { --pill: var(--deep); color: var(--text); }
   .lat-chart { position: relative; }
   .lat-chart svg { display: block; overflow: visible; }
   .lat-chart .grid { stroke: var(--rule); stroke-width: 1; }
@@ -877,7 +885,7 @@
   :root { --soft: color-mix(in srgb, var(--text) 7%, transparent); --soft-2: color-mix(in srgb, var(--text) 12%, transparent); }
   header { border-bottom: 0; }
   .modes { border: 0; background: var(--soft); }
-  .modes button[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.16); }
+  .modes button[aria-pressed="true"] { --pill: var(--surface); --pill-shadow: 0 1px 3px rgba(0,0,0,.16); color: var(--text); }
   .modes button:not([aria-pressed="true"]):hover { background: transparent; }
   .empty h1 { font: 600 30px/1.2 var(--sans); letter-spacing: -.02em; }
   .suggestion { border: 0; background: var(--soft); }
@@ -1216,7 +1224,7 @@
     dialog.music .mv-row2 { display: block; }
     dialog.music .mv-seg { display: grid; grid-template-columns: repeat(3, 1fr); width: 100%; padding: 4px; border-radius: 16px; }
     dialog.music .mv-seg button { height: 38px; border-radius: 12px; font-size: 13.5px; }
-    dialog.music .mv-seg button[aria-pressed="true"] { background: var(--inverse-bg); color: var(--inverse-text); }
+    dialog.music .mv-seg button[aria-pressed="true"] { --pill: var(--inverse-bg); color: var(--inverse-text); }
   }
   /* Music on a phone in landscape (2026-12-23): an iPhone on its side is wider than 800 px, so it got the desktop
      window, too tall for a 393 px screen: the cover filled it and Like / Speaker and the queue were off the bottom.
@@ -2594,8 +2602,9 @@ function drawNowPlaying() {
   $("np").hidden = !show; $("npMini").hidden = !show;
   for (const c of npCards) c.el.hidden = !show || (c.dock && !st.playing);
   if (!show) return;
+  songTurn(st.title);
   const pos = Math.min(st.duration || 0, (st.progress || 0) + (st.playing ? (performance.now() - NP.at) / 1000 : 0));
-  if (st.art && $("npArt").src !== st.art) { $("npArt").src = st.art; $("npMiniArt").src = st.art; }
+  setCover($("npArt"), st.art); setCover($("npMiniArt"), st.art);
   $("npTitle").textContent = st.title; $("npArtist").textContent = [st.artist, st.album].filter(Boolean).join(" · ");
   $("npMiniTitle").textContent = st.title; $("npMiniArtist").textContent = st.artist || "";
   const prog = st.duration ? `${(pos / st.duration) * 100}%` : "0";
@@ -2605,7 +2614,7 @@ function drawNowPlaying() {
   $("npPlay").innerHTML = `<svg><use href="${icon}"/></svg>`; $("npPlay").setAttribute("aria-label", st.playing ? "Pause" : "Play");
   $("npMiniIcon").setAttribute("href", icon);
   for (const c of npCards) {
-    if (st.art && c.art.getAttribute("src") !== st.art) c.art.src = st.art;
+    setCover(c.art, st.art);
     c.title.textContent = st.title;
     c.artist.textContent = !c.dock && V.stand && V.state === "speaking" && st.playing ? "Lowered for her" : st.artist || "";
     c.play.innerHTML = `<svg><use href="${icon}"/></svg>`; c.play.setAttribute("aria-label", st.playing ? "Pause" : "Play");
@@ -2615,13 +2624,58 @@ function drawNowPlaying() {
   // Switched away (by voice, or another device), sheet open or not; a read from before he picked This iPhone doesn't count.
   if (st.output !== "phone" && PH.want && performance.now() - PH.since > 4000) phoneStop();
   if ($("musicDialog").open) drawMusicView(pos);
+  if (NP.turned) slideTitles();
+}
+// ---- the song changed (2026-12-25): the next one comes in from the right, going back from the left ----
+function songTurn(title) {
+  NP.turned = !!NP.shown && NP.shown !== title;
+  if (NP.turned) NP.turn = { n: (NP.turn?.n || 0) + 1, way: performance.now() < (NP.backUntil || 0) ? -1 : 1, at: performance.now() };
+  NP.shown = title;
+}
+function slideTitles() {
+  const by = 20 * NP.turn.way;
+  for (const [title, artist] of [[$("npTitle"), $("npArtist")], [$("npMiniTitle"), $("npMiniArtist")], [$("mvTitle"), $("mvArtist")],
+                                 ...npCards.map((c) => [c.title, c.artist])]) {
+    if (!title.offsetWidth) continue;
+    const comes = [{ opacity: 0, transform: `translateX(${by}px)` }, { opacity: 1, transform: "none" }];
+    glide(title, comes, 280); glide(artist, comes, 280, { delay: 40, fill: "backwards" });
+  }
+}
+// The old cover stays until the new one has loaded, then they slide past each other. Only when the song changed, and once:
+// the same song's cover also arrives in another size, or late.
+const coverId = (src) => (src || "").replace(/=[wsh]\d+.*$/, "");
+function setCover(img, src) {
+  if (!src || img.dataset.want === src) return;
+  const had = img.getAttribute("src"), turn = NP.turn;
+  const moves = had && turn && performance.now() - turn.at < 4000 && img.dataset.turn !== String(turn.n) && coverId(had) !== coverId(src);
+  img.dataset.want = src;
+  if (!moves || calm.matches || !img.offsetWidth) { img.src = src; return; }
+  img.dataset.turn = turn.n;
+  const next = new Image(); next.referrerPolicy = "no-referrer"; next.src = src;
+  const go = () => {
+    if (img.dataset.want !== src) return;  // another song since
+    const old = img.offsetWidth ? img.cloneNode() : null, by = Math.min(44, img.offsetWidth * .3) * turn.way;
+    if (old) {
+      old.removeAttribute("id"); old.setAttribute("aria-hidden", "true");
+      Object.assign(old.style, { position: "absolute", gridArea: "auto", margin: 0, pointerEvents: "none", maxWidth: "none", placeSelf: "start",
+        left: `${img.offsetLeft}px`, top: `${img.offsetTop}px`, width: `${img.offsetWidth}px`, height: `${img.offsetHeight}px` });
+    }
+    img.src = src;
+    if (!old) return;
+    img.parentElement.append(old);
+    const leaves = glide(old, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: `translateX(${-by}px) scale(.94)` }], 220, { easing: "ease-in", fill: "forwards" });
+    leaves.onfinish = leaves.oncancel = () => old.remove();
+    glide(img, [{ opacity: 0, transform: `translateX(${by}px) scale(.94)` }, { opacity: 1, transform: "none" }], 340);
+  };
+  next.decode().then(go, go);
 }
 // The slim sliders paint their own fill (--p), since a styled track has no accent-color progress.
 const fillRange = (el) => { const span = (+el.max || 0) - (+el.min || 0); el.style.setProperty("--p", span > 0 ? `${((+el.value - (+el.min || 0)) / span) * 100}%` : "0%"); };
 function drawMusicView(pos) {
   const st = NP.st || {};
   if (!st.title) { $("mvTitle").textContent = st.connected === false ? "YouTube Music isn't reachable" : "Nothing playing"; return; }
-  if (st.art && $("mvArt").src !== st.art) $("mvArt").src = $("mvGlow").src = st.art;
+  setCover($("mvArt"), st.art);
+  if (st.art && $("mvGlow").src !== st.art) { $("mvGlow").src = st.art; if (NP.turned) glide($("mvGlow"), [{ opacity: 0 }, {}], 500); }
   $("mvTitle").textContent = st.title; $("mvArtist").textContent = [st.artist, st.album].filter(Boolean).join(" · ");
   $("mvState").textContent = st.ducked ? "Lowered while THURSDAY talks" : st.ad ? "Ad playing" : "";
   if (!NP.seeking) { $("mvSeek").max = st.duration || 0; $("mvSeek").value = Math.floor(pos); fillRange($("mvSeek")); }
@@ -2675,7 +2729,57 @@ function phoneHere(paused) {
   else if (PH.audio) PH.audio.muted = paused;
 }
 $("npPlay").onclick = npToggle; $("npMini").onclick = npToggle; $("mvPlay").onclick = npToggle;
-const openMusic = () => { closeNav(); NP.queueKey = ""; $("musicDialog").showModal(); loadNowPlaying(); clearInterval(NP.fast); NP.fast = setInterval(loadNowPlaying, 2500); loadBrowse(); };
+const openMusic = () => {
+  const from = coverOnScreen();  // before the menu closes over it
+  closeNav(); NP.queueKey = ""; $("musicDialog").showModal();
+  drawNowPlaying();  // what we know, at once
+  if (from) liftCover(from);
+  loadNowPlaying(); clearInterval(NP.fast); NP.fast = setInterval(loadNowPlaying, 2500); loadBrowse();
+};
+// ---- the small cover grows into the player's, and goes back when it closes ----
+// A copy flies above the page and the window (a popover, so nothing clips it); the real ones wait unseen. The window opens
+// and answers at once either way. No copy without popovers (iOS before 17), with Reduce Motion, or with no cover in sight.
+const coverSpot = (img) => {
+  const r = img.getBoundingClientRect(), round = getComputedStyle(img).borderTopLeftRadius;
+  if (!r.width || r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) return null;
+  return { img, left: r.left, top: r.top, width: r.width, height: r.height, r: Math.min(r.width / 2, round.endsWith("%") ? r.width : parseFloat(round) || 0) };
+};
+function coverOnScreen() {
+  if (calm.matches || !HTMLElement.prototype.showPopover || !NP.st?.art) return null;
+  for (const img of [...npCards.map((c) => c.art), $("npArt"), $("npMiniArt")]) {
+    const at = img.getAttribute("src") && coverSpot(img);
+    if (!at) continue;
+    const top = document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2);  // not under something else
+    if (top && (top === img || top === img.closest("#npMini"))) return at;
+  }
+  return null;
+}
+function flyCover(from, to, ms) {
+  NP.land?.();  // opened and closed quickly: only the last one flies
+  const c = new Image(), k = from.width / to.width;
+  c.src = from.img.currentSrc || from.img.src; c.alt = ""; c.className = "cover-fly"; c.popover = "manual";
+  Object.assign(c.style, { left: `${to.left}px`, top: `${to.top}px`, width: `${to.width}px`, height: `${to.height}px` });
+  document.body.append(c); c.showPopover();
+  const unseen = [from.img, to.img].map((el) => glide(el, [{ opacity: 0 }, { opacity: 0 }], ms));
+  const a = glide(c, [{ transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${k})`, borderRadius: `${from.r / k}px` },
+                      { transform: "none", borderRadius: `${to.r}px` }], ms, { easing: "cubic-bezier(.3,.1,.1,1)", fill: "forwards" });
+  NP.land = () => { c.remove(); for (const u of unseen) u.cancel(); NP.land = null; };
+  a.onfinish = () => { if (c.isConnected) NP.land(); };
+}
+function liftCover(from) {
+  const sheet = $("musicDialog").getAnimations().filter((a) => a.animationName);  // the window is still sliding up: aim for where it stops
+  for (const a of sheet) a.currentTime = a.effect.getComputedTiming().endTime;
+  const to = coverSpot($("mvArt"));
+  for (const a of sheet) a.currentTime = 0;
+  if (to) flyCover(from, to, 360);
+}
+// Every way of closing it comes through here but Esc, which just closes.
+$("musicDialog").close = function (value) {
+  const from = this.open && !calm.matches && $("mvArt").getAttribute("src") ? coverSpot($("mvArt")) : null;
+  HTMLDialogElement.prototype.close.call(this, value);
+  const to = from && coverOnScreen();
+  if (to) flyCover(from, to, 300);
+};
 // ---- picking music yourself (music.py: search, moods, likes, recent, go-tos, pins, THURSDAY's picks) ----
 const MB = { data: null, pins: [] };
 const MB_STAR = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="m12 3.5 2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.8l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></svg>`;
@@ -2771,7 +2875,18 @@ $("mvNext").onclick = () => npCommand({ action: "next" });
 $("mvPrev").onclick = () => npCommand({ action: "previous" });
 $("mvShuffle").onclick = () => npCommand({ action: "shuffle" });
 $("mvRepeat").onclick = () => { if (!NP.st) return; NP.st.repeat = ((NP.st.repeat || 0) + 1) % 3; drawNowPlaying(); npCommand({ action: "repeat", repeat: NP.st.repeat }); };
-$("mvLike").onclick = () => { if (!NP.st) return; NP.st.liked = !NP.st.liked; drawNowPlaying(); npCommand({ action: "like" }); };
+$("mvLike").onclick = () => { if (!NP.st) return; NP.st.liked = !NP.st.liked; drawNowPlaying(); likeMoves(NP.st.liked); npCommand({ action: "like" }); };
+function likeMoves(on) {
+  const b = $("mvLike"), icon = b.querySelector("svg");
+  if (!on) { glide(icon, [{ transform: "scale(.8)" }, { transform: "none" }], 180); return; }
+  glide(icon, [{ transform: "scale(.7)" }, { transform: "scale(1.25) rotate(-14deg)", offset: .45 }, { transform: "none" }], 380);
+  glide(b, [{ opacity: .7, transform: "none" }, { opacity: 0, transform: b.offsetWidth > 60 ? "scale(1.14, 1.4)" : "scale(1.5)" }], 480, { pseudoElement: "::after" });
+}
+// Which way he skipped, so the covers slide that way; a song that just follows the last comes in like Next.
+document.addEventListener("click", (e) => {
+  const back = e.target.closest?.("#mvPrev, #npPrev, .np-c-prev");
+  if (back || e.target.closest?.("#mvNext, #npNext, .np-c-next, .mv-q, .mv-chip")) NP.backUntil = back ? performance.now() + 8000 : 0;
+}, true);
 for (const b of document.querySelectorAll("#musicDialog [data-where]")) b.onclick = () => {
   if (b.dataset.where === "phone") phoneListen(); else phoneStop();  // inside the tap: iOS lets audio start here
   if (NP.st) NP.st.output = b.dataset.where; drawNowPlaying(); npCommand({ action: "output", where: b.dataset.where });
@@ -4178,6 +4293,21 @@ function tmNode(tag, cls, text) { const n = document.createElement(tag); if (cls
 // Only opacity and transforms, all well under half a second; nothing waits for them, and Reduce Motion skips them.
 const GLIDE = "cubic-bezier(.2,.8,.2,1)";
 const glide = (el, frames, ms, more = {}) => (!el || calm.matches ? null : el.animate(frames, { duration: ms, easing: GLIDE, ...more }));
+// A switch's highlight slides from the one that was on (or back, when the server says otherwise).
+const slidePill = (now, was) => {
+  const a = was.getBoundingClientRect(), b = now.getBoundingClientRect();
+  if (!a.width || !b.width || Math.abs(a.top - b.top) > 4) return;
+  glide(now, [{ left: `${a.left - b.left}px`, right: `${b.right - a.right}px` }, { left: "0px", right: "0px" }], 260, { pseudoElement: "::before" });
+};
+const pills = new MutationObserver((list) => {
+  const on = (r) => r.target.getAttribute("aria-pressed") === "true";
+  for (const now of list.filter((r) => r.oldValue !== "true" && on(r))) {
+    const was = list.find((r) => r.oldValue === "true" && !on(r) && r.target.parentElement === now.target.parentElement);
+    if (was) slidePill(now.target, was.target);
+  }
+});
+for (const box of document.querySelectorAll(".mv-seg, .seg, .modes, .lat-range"))
+  pills.observe(box, { subtree: true, attributes: true, attributeFilter: ["aria-pressed"], attributeOldValue: true });
 const shownTimers = () => { const now = (Date.now() + Tm.skew) / 1000; return Tm.list.filter((t) => !t.done || now - t.done < TIMER_SHOW_S); };
 // A small ring with what's left of the timer; done, a check that draws itself if he watched it finish.
 function timerMark(t) {
