@@ -141,12 +141,17 @@
   /* Music: ChatGPT-quiet. Sans type, a soft glow from the artwork, slim sliders, round icon buttons. */
   dialog.alarms.music { width: min(760px, calc(100vw - 32px)); border-radius: 28px; padding: 22px 26px 18px; isolation: isolate; }
   dialog.music { --mv-soft: color-mix(in srgb, var(--text) 8%, transparent); --mv-on: color-mix(in srgb, var(--text) 15%, transparent); }
+  /* The player is dark in every theme (2026-12-25): it opened as a bright sheet over the dark stand. The dark theme's own
+     colors; at night the night look's apply instead. */
+  :root:not([data-night]) dialog.music {
+    --bg: #12110E; --surface: #1B1A16; --deep: #0A0907; --rule: #2E2C26; --rule-strong: #45423A; --soft: #2A2822; --soft-2: #37342D;
+    --text: #F0ECE3; --text-body: #D6D1C5; --text-muted: #A8A396; --text-faint: #8C877C; --signal: #E8453A; --signal-text: #FF5A47;
+    --link: #8FB0FF; --link-hover: #B5CBFF; --inverse-bg: #F0ECE3; --inverse-text: #12110E; color-scheme: dark; color: var(--text);
+  }
   dialog.music .alarms-head h2 { font: 600 17px/1.3 var(--sans); letter-spacing: -.01em; }
   .mv-glow { position: absolute; left: -10%; top: -25%; width: 120%; height: 75%; object-fit: cover; z-index: -1; pointer-events: none;
-    filter: blur(80px) saturate(1.6); opacity: .22; transition: opacity .6s; }
+    filter: blur(80px) saturate(1.6); opacity: .32; transition: opacity .6s; }
   .mv-glow:not([src]), .mv-glow[src=""] { opacity: 0; }
-  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .mv-glow { opacity: .32; } }
-  :root[data-theme="dark"] .mv-glow { opacity: .32; }
   .mv { display: grid; grid-template-columns: minmax(0, 280px) 1fr; gap: 28px; align-items: center; margin-top: 14px; }
   @media (max-width: 640px) { .mv { grid-template-columns: 1fr; gap: 20px; } .mv-art { max-width: 300px; justify-self: center; } }
   .mv-art { width: 100%; aspect-ratio: 1; border-radius: 18px; object-fit: cover; background: var(--deep);
