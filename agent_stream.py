@@ -127,7 +127,7 @@ Facts and tools:
 - Never state the current time, date or weather from memory or from earlier messages in this
   conversation: those answers are already stale. Call the tool again every time.
 - Go to the right source: sports_scores for any score, result or game time; launch_schedule for any rocket
-  launch; recipe_find for any recipe; web_search for everything else, with a short query you write yourself (key words, not the whole sentence).
+  launch; recipe_find for any recipe (one he cooked before: cook_start with saved true); web_search for everything else, with a short query you write yourself (key words, not the whole sentence).
 - When you answer from web_search results, use only what the results and page excerpts say and name the source
   (for example "according to The Verge"). If they contradict what you believed, trust them. If the results
   are off-topic or don't answer the question, say you couldn't find it instead of stretching them.
@@ -1669,7 +1669,7 @@ _REMEMBERED_TOOLS = {"list_add", "list_show", "list_remove", "note_save", "note_
                      "alarm_cancel", "alarm_snooze", "calendar_create", "calendar_delete", "calendar_confirm",
                      "mission_start", "mission_abort", "watch_start", "watch_stop", "approval_list", "approval_decide",
                      "routine_start", "routine_stop", "send_to_phone", "improve_start", "call_place", "call_confirm",
-                     "light_set", "email_send", "email_confirm", "email_thread_stop", "email_thread_steer", "ask_answer", "night_mode", "lift_log", "lift_undo", "food_log", "food_undo", "weight_log", "meal_ate"}
+                     "light_set", "email_send", "email_confirm", "email_thread_stop", "email_thread_steer", "ask_answer", "night_mode", "lift_log", "lift_undo", "food_log", "food_undo", "weight_log", "meal_ate", "cook_step", "cook_stop", "cook_servings", "recipes_saved"}
 
 
 def _with_tool_calls(turns: list[dict]) -> list[dict]:
@@ -2234,6 +2234,24 @@ async def _stream_prompt(
     if mode in ("voice", "chat") and (setting := _SETTING.search(user_prompt)):
         name = "humor" if setting[1].lower().startswith("hum") else setting[1].lower()
         db.set_setting(user["id"], name, max(0, min(100, int(setting[2]))))  # the settings note below shows it
+    if user["id"] == OWNER and mode in ("voice", "chat") and not attachments and cook.current() and (
+            move := cook.wants(user_prompt, (recent_replies(cid, 1) or [""])[-1])):
+        # "Next" while he cooks: no model, no prompt to build. `exact` tells the voice to say all of it as written.
+        name, args = move
+        before = cook.place()
+        db.log_message(role="user", content=user_prompt, conversation_id=cid)
+        missions.touch()  # her voice still wants the GPU
+        calendar_turn.set({"conversation": cid, "turn": uuid.uuid4().hex, "user_said": user_prompt, "user": user["id"],
+                           "timezone": ctx.get("timezone")})
+        yield {"type": "tool", "name": name, "args": args}
+        result = await _run_tool(db, name, args, cid)
+        yield {"type": "tool_result", "name": name, "ok": result.ok}
+        reply = cook.line(args.get("move", ""), before) if result.ok else "Sorry, I lost our place in the recipe."
+        db.log_message(role="assistant", content=reply if _is_tara(user) or mode == "chat" else eridian.translate(reply, False),
+                       conversation_id=cid)
+        yield {"type": "delta", "text": reply, "exact": True}
+        yield {"type": "done", "reply": reply, "timing": {**timing, "cook_quick": 1, "total_ms": _ms(started)}}
+        return
     messages, history = await _turn_messages(db, user, user_prompt, mode, cid, ctx, no_wake=no_wake, delivery=delivery,
                                              attachments=attachments, timing=timing, camera=camera)
     mine = [str(h.get("content") or "") for h in history if h.get("role") == "assistant"
@@ -2424,7 +2442,7 @@ async def _stream_prompt(
     elif mode not in ("briefing", "wake") and _needs_search(user_prompt) and _is_request(user_prompt):
         hold_first = True
         nudge = ("This needs current information; don't answer from memory. Use sports_scores for games and scores, "
-                 "launch_schedule for rocket launches, recipe_find for a recipe (cook_start to cook one now), "
+                 "launch_schedule for rocket launches, recipe_find for a recipe (cook_start to cook one now, with saved true for one he cooked before), "
                  "otherwise web_search with a short query you write yourself "
                  "(the key words, not the user's whole sentence).")
     # "Sorry, of Apple I meant" after "Who is the CEO of Microsoft": the

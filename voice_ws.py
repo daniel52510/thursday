@@ -48,6 +48,7 @@ import numpy as np
 from fastapi import APIRouter, WebSocket, status
 
 import accounts
+import cook
 import interject
 import mind
 import missions
@@ -1945,14 +1946,18 @@ class Session:
                 spec = self._spec[0]
                 text = spec.result() if not spec.cancelled() and spec.exception() is None else ""
                 frames = _end_frames_for(text)
-                if PREFILL_AHEAD and text.strip() and self._conversation_id and \
+                # A plain "next" while he cooks is as finished as a question, and never reaches the model.
+                cook_move = self.user["id"] == accounts.OWNER and cook.wants(text) is not None
+                if cook_move:
+                    frames = QUICK_END_FRAMES
+                if PREFILL_AHEAD and not cook_move and text.strip() and self._conversation_id and \
                         (self._prefill is None or self._prefill.done()):
                     import agent_stream
                     self._prefill = asyncio.create_task(agent_stream.prefill_ahead(
                         self.user, self._conversation_id, text,
                         no_wake=self._no_wake and (self.role == "satellite" or self._stand),
                         ctx=self._context))  # exactly as _respond will ask, or the prefixes part ways
-                if PITCH_ENDPOINT != "off" and self.user["id"] == accounts.OWNER and text.strip():
+                if PITCH_ENDPOINT != "off" and not cook_move and self.user["id"] == accounts.OWNER and text.strip():
                     frames = self._pitch_end(ep, text, frames)
                 if frames is not None:
                     ep.end_frames = frames
@@ -2153,7 +2158,7 @@ class Session:
             self._log_partials_vs(text)
             self._log_evals(text, len(pcm) // 32)
             await self.ws.send_json({"type": "transcript", "text": text})
-            if _is_closer(text):
+            if _is_closer(text) and not (self.user["id"] == accounts.OWNER and cook.wants(text)):  # "I'm done, next"
                 # Idle without a reply: the satellite goes back to the wake word, no follow-up window.
                 logger.info("closer %r: conversation over, back to the wake word", text)
                 await self.set_state("idle")
@@ -2426,7 +2431,7 @@ class Session:
             ask_ok = ask_allowed(text, mine)  # backstops only: she sees her habits first (agent_stream.turn_notes)
             backstop = checkin_backstop(text, mine)
             gate = _QuestionGate(delivery=backstop, ask_ok=ask_ok)
-            spoken, cut = "", False
+            spoken, cut, exact = "", False, False
             frame = self._frame if mode == "voice" and self._cam_on else None
             camera = frame[1] if frame and time.monotonic() - frame[0] <= CAMERA_FRAME_MAX_S else None
             replies = stream_prompt(text, mode=mode, conversation_id=self._conversation_id,
@@ -2454,11 +2459,12 @@ class Session:
                         if self._said is None:
                             self._said = []
                         piece = ev["text"]
-                        if budget:
+                        exact = exact or bool(ev.get("exact"))  # a recipe step (cook.line): all of it, as written
+                        if budget and not exact:
                             before, spoken = len(spoken), spoken + piece
                             if (end := budget_end(spoken, budget)) is not None:
                                 piece, spoken, cut = spoken[before:end], spoken[:end], True
-                        if chunker and piece and (piece := gate.feed(piece)):
+                        if chunker and piece and (piece := piece if exact else gate.feed(piece)):
                             chunker.feed(piece)
                         if cut:
                             break  # said enough: hand the turn back (the LLM stops below)

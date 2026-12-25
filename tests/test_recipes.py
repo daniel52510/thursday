@@ -11,7 +11,7 @@ import tools
 from calendar_tool import TURN
 
 CARD = {"@context": "https://schema.org", "@graph": [{"@type": "WebPage"}, {
-    "@type": ["Recipe", "NewsArticle"], "name": "The Best Easy Butter Chicken Recipe", "recipeYield": ["4", "4 servings"],
+    "@type": ["Recipe", "NewsArticle"], "name": "The Best Easy Butter Chicken Recipe", "image": [{"@type": "ImageObject", "url": "/bc.jpg"}], "recipeYield": ["4", "4 servings"],
     "prepTime": "PT15M", "cookTime": "PT1H5M",
     "recipeIngredient": ["800 g chicken thighs, diced", "0.33333334326744 cup plain yogurt", "2 tbsp olive oil",
                          "1 cup chicken stock", "1 red bell pepper", "2 tbsp half &amp; half"],
@@ -28,10 +28,14 @@ def page(card) -> str:
 
 
 @pytest.fixture(autouse=True)
-def fresh(monkeypatch):
+def fresh(monkeypatch, tmp_path):
     for name in ("_cook", "_found"):
         monkeypatch.setattr(cook, name, {})
     monkeypatch.setattr(cook, "_loop", None)
+    monkeypatch.setattr(cook, "_loaded", False)
+    monkeypatch.setattr(cook, "PATH", str(tmp_path / "cook.json"))
+    monkeypatch.setattr(cook.cookbook, "PATH", str(tmp_path / "cookbook.json"))
+    monkeypatch.setattr(cook.cookbook, "PHOTOS", str(tmp_path / "cookbook"))
     for name in ("_known", "_his_links"):
         monkeypatch.setattr(recipes, name, {})
     token = TURN.set({"user": "owner", "timezone": "America/New_York"})
@@ -123,7 +127,7 @@ def test_find_then_cook_it(web):
     assert cook.state()["active"] is False and '"found"' in cook.note("let's cook it")
     opened = len(log["opened"])
     start = cook.cook_start({"recipe": "found"})
-    assert start.ok and start.data["of"] == 4 and len(log["opened"]) == opened  # nothing fetched twice
+    assert start.ok and start.data["step_count"] == 4 and len(log["opened"]) == opened  # nothing fetched twice
     assert cook.state()["source"] == "food.example" and cook.state()["url"] == "https://www.food.example/bc"
     assert "1/3 cup plain yogurt" in cook.note("how much yogurt?") and "yogurt;" not in cook.note("next")
     cook.cook_stop({})
@@ -187,3 +191,98 @@ def test_only_for_him(web):
         assert not cook.recipe_find({"recipe": "butter chicken"}).ok and log["searched"] == []
     finally:
         TURN.reset(token)
+
+
+# ---------- the ingredients first: ticking off, servings, the photo, named timers ----------
+def test_amounts_for_more_or_fewer():
+    for line, factor, want in (("800 g chicken thighs, diced", 2, "1600 g chicken thighs, diced"), ("1 1/2 cups flour", .5, "3/4 cup flour"),
+                               ("1/3 cup yogurt", .5, "2 2/3 tablespoons yogurt"), ("1.5 lb / 750 g beef, cut into 2 cm pieces", 2, "3 lb / 1500 g beef, cut into 2 cm pieces"),
+                               ("2 x 400g tins tomatoes", 1.5, "3 x 400g tins tomatoes"), ("1 (14-ounce) can beans", 2, "2 (14-ounce) cans beans"),
+                               ("1 cup (240 ml) milk", 2, "2 cups (480 ml) milk"), ("2 chicken breasts (500 g)", 2, "4 chicken breasts"),
+                               ("2-3 cloves garlic", 2, "4-6 cloves garlic"), ("2 eggs", .5, "1 egg"), ("salt to taste", 3, "salt to taste"),
+                               ("½ tsp salt", 1, "½ tsp salt")):
+        assert recipes.scale(line, factor) == want, line
+    assert [recipes.servings_number(s) for s in ("3 - 4 servings", "8 turkey burgers", "")] == [(4, "servings"), (8, "turkey burgers"), (0, "")]
+
+
+def test_ingredient_lines_are_tidied():
+    for raw, want in (("2 tsp garam masala ((Note 1))", "2 tsp garam masala"), ("1/2 cup yoghurt (, full fat)", "1/2 cup yoghurt (full fat)"),
+                      ("4 tomatoes* (see note)", "4 tomatoes"), ("0.5 cup nuts", "0.5 cup nuts")):
+        assert recipes._ingredient(raw) == want
+
+
+def test_a_timer_is_named_for_what_it_times():
+    listed = ["800 g chicken thighs", "2 potatoes", "1 cup stock"]
+    assert recipes.timer_name("Stir the potatoes. Fry the chicken for 8 minutes.", listed) == "chicken"
+    assert recipes.timer_name("Bake for 40 minutes.", listed) == "oven"
+    assert recipes.timer_name("Fry the chicken for 8 minutes.", listed, "", {"chicken"}) == "frying"
+    assert recipes.timer_name("Leave it for 10 minutes.", listed, "Butter Chicken") == "butter chicken"
+
+
+@pytest.fixture
+def started(web):
+    web({"https://www.food.example/bc": page(CARD)})
+    assert cook.cook_start({"recipe": "butter chicken"}).ok
+
+
+def test_a_web_recipe_opens_on_its_ingredients(started):
+    s = cook.state()
+    assert s["prep"] and cook.place() == -1 and (s["serves"], s["making"], s["of"], s["total_minutes"]) == (4, 4, "servings", 80)
+    assert s["ingredients"][0] == {"text": "800 g chicken thighs, diced", "have": False}
+    cook.tick(0, True)
+    assert cook.state()["ingredients"][0]["have"] and "Not ticked off yet: 1/3 cup plain yogurt" in cook.note("what am I missing?")
+    assert cook.tick(99, True) is None
+    for said in ("I'm ready.", "Okay, let's start", "Next", "Got everything", "Yes, ready"):
+        assert cook.wants(said) == ("cook_step", {"move": "next"}), said
+    for said in ("Go back", "I'm not ready", "Is it ready in the oven?", "step 2", "I'm done"):
+        assert cook.wants(said) is None, said
+    cook.cook_step({"move": "next"})
+    assert cook.line("next", -1) == "Marinade: Mix the chicken and yogurt." and not cook.state()["prep"]
+    cook.cook_step({"move": "next"})
+    assert cook.wants("Show me the ingredients") == ("cook_step", {"move": "ingredients"})
+    cook.cook_step({"move": "ingredients"})
+    assert cook.state()["prep"] and cook.line("ingredients", 1) == "Here's the list."
+    cook.cook_step({"move": "next"})
+    assert cook.state()["index"] == 1  # back where he was
+
+
+def test_servings_change_every_amount(started):
+    got = cook.cook_servings({"servings": 8})
+    assert got.ok and got.data["amounts"] == "for 8 servings" and cook.state()["ingredients"][0]["text"].startswith("1600 g")
+    assert cook.state()["steps"][1]["needs"] == "4 tbsp olive oil"
+    cook.cook_step({"move": "goto", "step": 2})
+    assert cook.state()["scaled"] == "For 8 servings:"
+    said = cook.line("next", 0)
+    assert "For 8 servings, use 4 tbsp olive oil." in said and "frying timer for 8 minutes" in said
+    cook.cook_servings({"times": .5})
+    assert cook.state()["making"] == 2 and cook.state()["ingredients"][0]["text"].startswith("400 g")  # of the recipe as written
+    cook.cook_servings({"servings": 4})
+    assert cook.state()["ingredients"][1]["text"] == "1/3 cup plain yogurt" and "For " not in cook.line("next", 0)
+    assert not cook.cook_servings({"servings": 1000}).ok and cook.state()["making"] == 4
+
+
+def test_starting_it_for_six(web):
+    web({"https://www.food.example/bc": page(CARD)})
+    cook.cook_start({"recipe": "butter chicken", "servings": 6})
+    assert cook.state()["making"] == 6 and cook.state()["ingredients"][0]["text"].startswith("1200 g")
+
+
+def test_the_photo_comes_through_the_server_once(started, monkeypatch):
+    asked = []
+
+    def opened(url, deadline_s, want, limit):
+        asked.append(url)
+        return url, b"\xff\xd8\xff picture", "utf-8"
+    monkeypatch.setattr(cook, "_photo", {})
+    monkeypatch.setattr(recipes, "_open", opened)
+    assert cook.state()["photo"].startswith("/api/cook/photo?v=") and "food.example" not in cook.state()["photo"]
+    assert cook.photo()[1] == "image/jpeg" and cook.photo() and asked == ["https://www.food.example/bc.jpg"]
+    monkeypatch.setattr(cook, "_photo", {})
+    monkeypatch.setattr(recipes, "_open", lambda *a: ("", b"<html>not a picture", "utf-8"))
+    assert cook.photo() is None
+
+
+def test_a_recipe_of_her_own_has_no_list(started):
+    cook.cook_start({"title": "Toast", "steps": ["Toast the bread.", "Butter it."]})
+    s = cook.state()
+    assert not s["prep"] and s["ingredients"] == [] and s["photo"] == "" and not cook.cook_servings({"times": 2}).ok

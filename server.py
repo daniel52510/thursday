@@ -38,6 +38,7 @@ import proactive
 import reminders
 import timers
 import cook
+import cookbook
 import health
 import telephony
 import vault
@@ -545,7 +546,7 @@ async def speak_morning_card(user: dict = Depends(owner_only)):
 
 
 class CookStepIn(BaseModel):
-    move: Literal["next", "back", "repeat", "goto"] = "next"
+    move: Literal["next", "back", "repeat", "goto", "ingredients"] = "next"
     step: int | None = Field(default=None, ge=1, le=60)
 
 
@@ -569,14 +570,73 @@ def cook_timer(user: dict = Depends(owner_only)):
     step = c and c["steps"][c["index"]]
     if not step or not step["minutes"]:
         raise HTTPException(404, "This step has no timer")
-    timers.add(step["minutes"] * 60, c["title"].split()[0].lower() if c["title"] else "")
+    timers.add(step["minutes"] * 60, cook.step_timer_name())
     return timers.snapshot()
+
+
+class CookTickIn(BaseModel):
+    index: int = Field(ge=0, le=60)
+    have: bool = True
+
+
+@app.post("/api/cook/tick")
+def cook_tick(body: CookTickIn, user: dict = Depends(owner_only)):
+    """An ingredient ticked off (or back on) the list."""
+    if not cook.tick(body.index, body.have):
+        raise HTTPException(404, "Not on the list")
+    return cook.state()
+
+
+class CookServingsIn(BaseModel):
+    servings: int = Field(ge=1, le=100)
+
+
+@app.post("/api/cook/servings")
+def cook_servings(body: CookServingsIn, user: dict = Depends(owner_only)):
+    if not cook.set_servings(n=body.servings):
+        raise HTTPException(404, "Can't change the servings")
+    return cook.state()
+
+
+@app.get("/api/cook/photo")
+def cook_photo(user: dict = Depends(owner_only)):
+    """The dish's photo, read from the recipe's site by this server."""
+    if not (got := cook.photo()):
+        raise HTTPException(404, "No photo")
+    return Response(got[0], media_type=got[1], headers={"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"})
 
 
 @app.delete("/api/cook")
 def cook_end(user: dict = Depends(owner_only)):
     cook.stop()
     return cook.state()
+
+
+# His saved recipes (cookbook.py), in the Health page's Food tab.
+@app.get("/api/cookbook")
+def cookbook_list(user: dict = Depends(owner_only)):
+    return {"recipes": cookbook.listing()}
+
+
+@app.post("/api/cookbook/{recipe_id}/cook")
+def cookbook_cook(recipe_id: str, user: dict = Depends(owner_only)):
+    if not (r := cookbook.get(recipe_id)):
+        raise HTTPException(404, "That recipe isn't saved any more")
+    cook.begin(r)
+    return cook.state()
+
+
+@app.get("/api/cookbook/{recipe_id}/photo")
+def cookbook_photo(recipe_id: str, user: dict = Depends(owner_only)):
+    if not (got := cookbook.photo(recipe_id)):
+        raise HTTPException(404, "No photo")
+    return Response(got[0], media_type=got[1], headers={"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"})
+
+
+@app.delete("/api/cookbook/{recipe_id}", status_code=204)
+def cookbook_remove(recipe_id: str, user: dict = Depends(owner_only)):
+    if not cookbook.remove(recipe_id):
+        raise HTTPException(404, "That recipe isn't saved any more")
 
 
 class TimerAddIn(BaseModel):

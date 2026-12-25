@@ -12,7 +12,7 @@ from speech_text import say
     ("a $2.5M round", "a 2.5 million dollars round"),
     ("on 11/18 with the team", "on November 18th with the team"),
     ("due 3/1/2027", "due March 1st, 2027"),
-    ("Mix 1/2 cup", "Mix 1/2 cup"),
+    ("Mix 1/2 cup", "Mix half a cup"),
     ("on Nov. 14th", "on November 14th"),
     ("Version 2.0.12 is out", "Version 2 point 0 point 12 is out"),
     ("e.g. no tears", "for example, no tears"),

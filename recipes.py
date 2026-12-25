@@ -22,6 +22,7 @@ import requests
 logger = logging.getLogger("thursday.voice.cook")
 
 PAGE_BYTES = 4_000_000
+PHOTO_BYTES = 6_000_000
 PAGE_DEADLINE_S = 6.0      # one link he sent
 SEARCH_READ = 6            # a search: this many pages at once (about a third of recipe sites refuse a script)
 SEARCH_DEADLINE_S = 4.0
@@ -73,7 +74,9 @@ def _fraction(m: re.Match) -> str:
 
 
 def _ingredient(raw) -> str:
-    return re.sub(r"\b\d*\.\d{3,}\b", _fraction, _line(raw))[:160]
+    s = re.sub(r"\s*\(+\s*(?:see\s+)?notes?\s*\d*\s*\)+|(?<=\w)\*+", "", _line(raw), flags=re.I)  # "garam masala ((Note 1))"
+    s = re.sub(r"\s+([,)])", r"\1", re.sub(r"\(\s*[,;]?\s*", "(", s))
+    return re.sub(r"\b\d*\.\d{3,}\b", _fraction, s).strip()[:160]
 
 
 _ABBREV = re.compile(r"(?:\b(?:approx|tbsp|tsp|oz|lb|lbs|no|vs|e\.g|i\.e))\.$", re.I)
@@ -229,6 +232,112 @@ def add_needs(steps: list[dict], ingredients: list[str]) -> None:
         step["needs"] = " · ".join(needs)
 
 
+# ---- more or fewer servings ----
+_UNIT_WORDS = (r"cups?|tablespoons?|teaspoons?|tbsps?|tsps?|tbs|grams?|kilograms?|g|kg|ml|millilit(?:er|re)s?|cl|l|lit(?:er|re)s?|"
+               r"oz|ounces?|lbs?|pounds?|pints?|quarts?")
+_QTY = r"(?:\d+\s+\d/\d|\d+/\d+|\d+(?:\.\d+)?(?:\s?[½¼¾⅓⅔⅛])?|[½¼¾⅓⅔⅛])"
+_AMOUNT = re.compile(rf"(?P<a>{_QTY})(?:(?P<to>\s*(?:-|–|to)\s*)(?P<b>{_QTY}))?(?P<unit>\s*(?:{_UNIT_WORDS})\b)?", re.I)
+_COUNTED = {"cup": "cups", "tablespoon": "tablespoons", "teaspoon": "teaspoons", "pound": "pounds", "ounce": "ounces", "pint": "pints",
+            "quart": "quarts", "clove": "cloves", "can": "cans", "tin": "tins", "stick": "sticks", "slice": "slices", "egg": "eggs",
+            "onion": "onions", "carrot": "carrots", "breast": "breasts", "thigh": "thighs", "fillet": "fillets",
+            "potato": "potatoes", "tomato": "tomatoes", "pepper": "peppers", "shallot": "shallots", "leaf": "leaves", "lemon": "lemons", "lime": "limes", "sprig": "sprigs", "box": "boxes", "pack": "packs", "jar": "jars", "bunch": "bunches", "head": "heads"}
+_ONE = {v: k for k, v in _COUNTED.items()}
+_GLYPHS["⅛"] = .125
+
+
+def _quantity(value: float, unit: str) -> str:
+    """An amount as a cook would measure it: grams whole, cups and eggs in fractions."""
+    unit = unit.strip().lower()
+    if unit in ("g", "ml", "gram", "grams") and value >= 10:
+        return str(int(5 * round(value / 5)) if value >= 100 else round(value))
+    if unit in ("kg", "l", "cl", "g", "ml") or unit.startswith(("kilo", "lit", "milli", "gram")):
+        return f"{round(value, 2):g}"
+    whole, part = divmod(value, 1)
+    near, name = min(((0, ""), *_FRACTIONS, (1, "")), key=lambda f: abs(f[0] - part))
+    whole = int(whole + (near == 1))
+    return " ".join(x for x in (str(whole) if whole else "", name) if x) or "1/8"
+
+
+def _scaled(m: re.Match, factor: float) -> str:
+    unit = m["unit"] or ""
+    values = [_number(m[k]) * factor for k in ("a", "b") if m[k]]
+    amounts = [_quantity(v, unit) for v in values]
+    return (" to " if any(" " in a for a in amounts) else m["to"] or "").join(amounts) + unit
+
+
+def scale(line: str, factor: float) -> str:
+    """An ingredient line for more or fewer servings: the amount it opens with, and the same amount in other units ("1.5
+    lb / 750 g", "1 cup (240 ml)"). A pack's size stays ("2 (400 g) tins", "2 x 400g tins"), and so do cutting sizes."""
+    lead = re.match(r"\s*(?:about|around|approx\.?|heaping|heaped|scant|generous)?\s*", line, re.I).end()
+    m = _AMOUNT.match(line, lead)
+    if factor == 1 or not m:
+        return line
+    top = _number(m["b"] or m["a"]) * factor
+    unit = (m["unit"] or "").strip().lower()
+    for units, least, smaller, per in ((("cup", "cups"), .25, "tablespoons", 16), (("tbsp", "tbsps", "tbs", "tablespoon", "tablespoons"), .5, "teaspoons", 3)):
+        if unit in units and top < least - .01:  # half of 1/3 cup isn't a cup anyone has: 2 2/3 tablespoons
+            return f"{line[:lead]}{_quantity(top * per, smaller)} {smaller if top * per > 1 else smaller[:-1]}{re.sub(r'^ *[(][^()]*[)]', '', line[m.end():])}"
+    out, rest = line[:lead] + _scaled(m, factor), line[m.end():]
+    if same := re.match(r"\s*/\s*", rest):
+        if other := _AMOUNT.match(rest, same.end()):
+            if other["unit"]:
+                out, rest = out + same[0] + _scaled(other, factor), rest[other.end():]
+    paren = re.search(r"\s*\(([^()]*)\)", rest)
+    if paren and re.search(r"\d", paren[1]) and not re.search(r"\beach\b", paren[1], re.I):
+        if m["unit"]:  # the same amount in other units
+            rest = rest[:paren.start()] + re.sub(_AMOUNT, lambda x: _scaled(x, factor) if x["unit"] else x[0], paren[0]) + rest[paren.end():]
+        elif paren.start() > 0 and re.search(rf"\d\s*(?:{_UNIT_WORDS})\b", paren[1], re.I):
+            rest = rest[:paren.start()] + rest[paren.end():]  # "2 breasts (500 g)": of all of them, or of one? Better gone
+
+    def number(word: re.Match) -> str:
+        w = word[0].lower()
+        return (_ONE.get(w) or w) if top <= 1 else (_COUNTED.get(w) or w)
+    if m["unit"]:
+        head = out[:len(out) - len(m["unit"])] if out.endswith(m["unit"]) else None
+        if head is not None:
+            out = head + re.sub(r"[a-z]+$", number, m["unit"], flags=re.I)
+    elif not re.match(r"\s*x\s*\d", rest, re.I):
+        pack = re.match(r"\s*\([^()]*\)", rest)  # "2 (14-ounce) cans"
+        at = pack.end() if pack else 0
+        named, comma, after = rest[at:].partition(",")
+        rest = rest[:at] + re.sub(r"\b(?:" + "|".join([*_COUNTED, *_ONE]) + r")\b", number, named, count=1) + comma + after
+    return out + rest
+
+
+def servings_number(text: str) -> tuple[int, str]:
+    """"3 - 4 servings" -> (4, "servings"); "8 turkey burgers" -> (8, "turkey burgers"); (0, "") when it doesn't say."""
+    m = re.search(r"(\d{1,3})(?:\s*(?:-|–|to)\s*(\d{1,3}))?\s*([a-z][a-z -]*)?", text or "", re.I)
+    n = int(m[2] or m[1]) if m else 0
+    if not 1 <= n <= 100:
+        return 0, ""
+    what = " ".join((m[3] or "servings").split()).lower()
+    return n, "servings" if what in ("serving", "people", "person", "portions") else what[:24]
+
+
+MEASURED = re.compile(rf"(?:{_QTY})\s*(?:{_UNIT_WORDS})\b", re.I)  # an amount inside a step's own words
+
+
+# ---- a timer's name ----
+_COOKING = {"marinate": "marinade", "simmer": "simmer", "bake": "oven", "roast": "oven", "broil": "broiler", "grill": "grill", "boil": "boiling",
+            "fry": "frying", "sauté": "frying", "saute": "frying", "rest": "resting", "chill": "chilling", "refrigerate": "chilling",
+            "freeze": "freezer", "steam": "steaming", "rise": "dough", "prove": "dough", "proof": "dough", "soak": "soaking", "toast": "toasting"}
+
+
+def timer_name(step: str, ingredients: list[str], title: str = "", taken: set[str] = frozenset()) -> str:
+    """What a step's timer is for, so two running at once can be told apart: "chicken", else "simmer", else the dish."""
+    sentence = next((s for s in _sentences(step) if timer_minutes(s)), step)
+    words = [_stem(w) for w in re.findall(r"[a-zà-ÿ]+", _ALSO_VERBS.sub(" ", sentence.lower()))]
+    heads = {n[-1] for line in ingredients if (n := _names(line))} - {"salt", "pepper", "water", "oil", "sugar"}
+    food = next((w for w, after in zip(words, [*words[1:], ""]) if w in heads and after not in heads), "")
+    doing = next((name for w in words for verb, name in _COOKING.items() if w in (verb, _stem(verb))), "")
+    dish = title.lower().split()
+    dish = " ".join([*dish[:-1], _stem(dish[-1])][-3 if len(dish) <= 3 else -2:]) if dish else ""
+    for name in (food, doing, f"{food} {doing}".strip(), dish):
+        if name and name not in taken:
+            return name
+    return food or doing
+
+
 # ---- reading a page's recipe card ----
 def _is_type(o: dict, name: str) -> bool:
     t = o.get("@type")
@@ -282,6 +391,16 @@ def _title(raw) -> str:
     return (short[:1].upper() + short[1:] if short else title or "The recipe")[:60]
 
 
+def _photo(raw, url: str) -> str:
+    """The dish's photo: a card lists one, or several shapes of it."""
+    for x in raw if isinstance(raw, list) else [raw]:
+        link = (x.get("url") or x.get("contentUrl")) if isinstance(x, dict) else x
+        link = link[0] if isinstance(link, list) and link else link
+        if isinstance(link, str) and link.strip() and (full := urljoin(url, link.strip())).startswith(("https://", "http://")):
+            return full
+    return ""
+
+
 def parse(page: str, url: str) -> dict | None:
     """The page's recipe card as a recipe, or None when it has none (or one without real steps)."""
     for block in re.findall(r"<script[^>]*application/ld\+json[^>]*>(.*?)</script>", page, re.S | re.I):
@@ -301,13 +420,14 @@ def parse(page: str, url: str) -> dict | None:
         total = _iso_minutes(card.get("totalTime")) or _iso_minutes(card.get("prepTime")) + _iso_minutes(card.get("cookTime"))
         return {"title": _title(card.get("name")), "url": url, "source": (urlparse(url).hostname or "").removeprefix("www."),
                 "servings": _servings(card.get("recipeYield")), "total_minutes": total, "ingredients": ingredients,
-                "steps": steps, "cut_short": len(pieces) > MAX_STEPS}
+                "photo": _photo(card.get("image"), url), "steps": steps, "cut_short": len(pieces) > MAX_STEPS}
     return None
 
 
 # ---- the web ----
-def _fetch(url: str, deadline_s: float) -> tuple[str, str]:
-    """(final url, html) of a public web page. Redirects by hand, so each hop gets the public-web check."""
+def _open(url: str, deadline_s: float, want: str, limit: int) -> tuple[str, bytes, str]:
+    """(final url, bytes, charset) of something on the public web whose type contains `want`. Redirects by hand, so each
+    hop gets the public-web check."""
     from missions import _public
     from tools import _PAGE_HEADERS
     end = time.monotonic() + deadline_s
@@ -326,19 +446,35 @@ def _fetch(url: str, deadline_s: float) -> tuple[str, str]:
             raise NoRecipe("the site refuses to be read by a program" if resp.status_code in (401, 402, 403, 429)
                            else f"the page didn't open (error {resp.status_code})")
         kind = resp.headers.get("content-type", "").lower()
-        if "html" not in kind:
-            raise NoRecipe("the link isn't a web page")
+        if want not in kind:
+            raise NoRecipe("the link isn't a web page" if want == "html" else "it isn't a picture")
         body = b""
         for chunk in resp.iter_content(65536):
             body += chunk
-            if len(body) >= PAGE_BYTES:
+            if len(body) >= limit:
                 break
             if time.monotonic() > end:
                 raise NoRecipe("the site is too slow")
     finally:
         resp.close()
     # requests assumes Latin-1 when a site doesn't say; they're UTF-8 ("½" came out as "Â½").
-    charset = resp.encoding if "charset" in kind and resp.encoding else "utf-8"
+    return url, body, resp.encoding if "charset" in kind and resp.encoding else "utf-8"
+
+
+def fetch_photo(url: str) -> tuple[bytes, str] | None:
+    """The dish's photo and its type, through this server: his phone never contacts the recipe's site for it."""
+    from attachments import _image_kind
+    try:
+        _, raw, _ = _open(url, PAGE_DEADLINE_S, "image/", PHOTO_BYTES)
+    except (NoRecipe, requests.RequestException):
+        return None
+    kind = _image_kind(raw)
+    return (raw, kind[1]) if kind and len(raw) < PHOTO_BYTES else None  # a cut-off picture is no picture
+
+
+def _fetch(url: str, deadline_s: float) -> tuple[str, str]:
+    """(final url, html) of a public web page."""
+    url, body, charset = _open(url, deadline_s, "html", PAGE_BYTES)
     try:
         return url, body.decode(charset, errors="replace")
     except LookupError:

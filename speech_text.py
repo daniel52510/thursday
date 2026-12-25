@@ -37,7 +37,17 @@ _DATE_FULL = re.compile(r"\b(1[0-2]|0?[1-9])/(3[01]|[12]\d|0?[1-9])/(\d{4})\b")
 _DATE = re.compile(r"\b(on|by|until|till|before|after|from|since|due|through|thru)\s+(1[0-2]|0?[1-9])/(3[01]|[12]\d|0?[1-9])\b", re.I)
 _MONTH_ABBR = re.compile(r"\b(Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\.(?=\s*\d)", re.I)
 _VERSION = re.compile(r"\b\d+(?:\.\d+){2,}\b")
+# Recipes are read out as the site wrote them (cook.line, 2026-12-25). A slash fraction only next to a whole number or
+# a kitchen unit, so "3/4" elsewhere stays what it was.
+_GLYPHS = {"½": "1/2", "¼": "1/4", "¾": "3/4", "⅓": "1/3", "⅔": "2/3", "⅛": "1/8"}
+_PARTS = {"1/2": "half", "1/4": "a quarter", "3/4": "three quarters", "1/3": "a third", "2/3": "two thirds", "1/8": "an eighth"}
+_KITCHEN = {"tbsp": "tablespoon", "tsp": "teaspoon", "oz": "ounce", "lb": "pound"}
+_KITCHEN_UNIT = r"(?:cup|tablespoon|teaspoon|pound|ounce|inch|hour|pint|quart|stick|tbsp|tsp|oz|lb)"
+_AMOUNT = re.compile(rf"(?<![\d/])(?:(\d+)\s+)?(1/2|1/4|3/4|1/3|2/3|1/8)(?![\d/])(?:[\s-]*({_KITCHEN_UNIT})s?\b(?:\.(?=\s+[a-z]))?)?")
+_SPOON = re.compile(r"(?:(\d+)\s*)?\b(?<![a-z])(tbsp|tsp)s?\b(?:\.(?=\s+[a-z]))?|(\d+)(tbsp|tsp)s?\b(?:\.(?=\s+[a-z]))?")
+_HYPHEN_RANGE = re.compile(rf"(\d)\s*-\s*(?=\d+\s*(?:minutes?|mins?|hours?|hrs?|seconds?|secs?|{_KITCHEN_UNIT}s?)\b)", re.I)
 _PHRASES = [
+    (re.compile(r"(?<=degrees)\s*/\s*(?=\d)"), " or "),
     (re.compile(r"\be\.g\.,?\s*", re.I), "for example, "),
     (re.compile(r"\bi\.e\.,?\s*", re.I), "that is, "),
     (re.compile(r"\betc\.", re.I), "et cetera"),
@@ -67,7 +77,30 @@ def _unit(m: re.Match) -> str:
     return f"{m.group(1)} {word}"
 
 
+def _amount(m: re.Match) -> str:
+    whole, part, unit = m[1], _PARTS[m[2]], (m[3] or "").lower()
+    unit = _KITCHEN.get(unit, unit)
+    if whole:
+        return f"{whole} and {'a half' if part == 'half' else part}" + (f" {unit}{'es' if unit == 'inch' else 's'}" if unit else "")
+    if not unit:
+        return m[0]
+    a = "an" if unit[0] in "aeio" or unit == "hour" else "a"
+    return f"half {a} {unit}" if part == "half" else f"{part} of {a} {unit}"
+
+
+def _spoon(m: re.Match) -> str:
+    n, unit = m[1] or m[3], _KITCHEN[(m[2] or m[4]).lower()]
+    return f"{n} {unit}{'' if n == '1' else 's'}" if n else unit
+
+
+def _kitchen(text: str) -> str:
+    text = re.sub(r"(\d)?\s?([½¼¾⅓⅔⅛])", lambda m: f"{m[1]} {_GLYPHS[m[2]]}" if m[1] else f" {_GLYPHS[m[2]]}", text).lstrip() \
+        if any(g in text for g in _GLYPHS) else text
+    return _HYPHEN_RANGE.sub(r"\1 to ", _SPOON.sub(_spoon, _AMOUNT.sub(_amount, text)))
+
+
 def say(text: str) -> str:
+    text = _kitchen(text)
     text = _MONEY_RANGE.sub(_money_range, text)
     text = _MONEY_SCALED.sub(lambda m: f"{m.group(1)} {_SCALE[m.group(2).lower()]} dollars", text)
     text = _TEMP.sub(lambda m: f"{m.group(1)} degrees" + (" Celsius" if m.group(2) == "C" else ""), text)

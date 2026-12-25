@@ -80,3 +80,27 @@ def test_a_change_of_mind_keeps_the_old_view(ollama, monkeypatch):
     stance = next(s for s in db.list_stances("owner") if s["topic"] == "Greatest achievement")
     assert stance["position"] == answer["now"] and stance["changed_from"] == answer["before"]
     assert "hundreds of millions" in stance["reasoning"]
+
+
+@pytest.mark.parametrize("mode", ["voice", "chat"])
+def test_next_while_cooking_never_asks_the_model(ollama, monkeypatch, tmp_path, mode):
+    import cook
+    from calendar_tool import TURN
+    for name, value in {"_cook": {}, "_loop": None, "_loaded": False, "PATH": str(tmp_path / "cook.json")}.items():
+        monkeypatch.setattr(cook, name, value)
+    TURN.set({"user": "owner", "timezone": "America/New_York"})
+    cook.cook_start({"title": "Eggs", "steps": ["Boil water.", {"text": "Add the eggs for 7 minutes.", "minutes": 7}, "Peel."]})
+
+    async def no_model(*a, **k):
+        raise AssertionError("built a prompt")
+    monkeypatch.setattr(agent_stream, "_turn_messages", no_model)
+
+    async def go():
+        return [ev async for ev in agent_stream.stream_prompt("Next.", mode=mode, user={
+            "id": "owner", "display_name": "Daniel", "role": "admin", "username": "daniel"})]
+    evs = asyncio.run(go())
+    done = next(e for e in evs if e["type"] == "done")
+    assert done["timing"]["cook_quick"] and done["reply"] == "Add the eggs for 7 minutes. Want me to start an egg timer for 7 minutes?"
+    assert any(e.get("exact") for e in evs if e["type"] == "delta") and cook.state()["index"] == 1
+    cid = next(e["id"] for e in evs if e["type"] == "conversation")
+    assert agent_stream.recent_replies(cid, 1)[0].startswith("Add the eggs")
