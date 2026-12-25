@@ -130,6 +130,26 @@ def test_phone_output_mutes_the_mac_and_warns_when_no_phone_listens(yt, monkeypa
     music.OUTPUT["where"] = "satellite"
 
 
+def test_a_stall_then_late_frames_leave_no_lasting_delay():
+    # 20 ms ticks of 48 kHz stereo; the tap stalls 1 s (the clock writes silence), then sends the missed second at
+    # once. Before 2026-12-25 that second stayed queued for good: every hiccup made the phone a little more late.
+    rate, step, tick = 48000, 4, 960
+    buf, pacer = bytearray(), music._Pacer("test", rate, 2)
+    behind = []
+    for t in range(300):
+        if t < 100 or t >= 150:
+            buf.extend(b"\x01\x00" * 2 * tick * (51 if t == 150 else 1))  # on time, or the stalled 50 ticks late
+        chunk = pacer.take(buf, tick)
+        assert len(chunk) == tick * step  # the clock's pace never changes: silence fills a stall
+        behind.append(len(buf) / (rate * step))
+    assert len(buf) % step == 0
+    assert max(behind[100:150]) == 0  # the stall itself was silence
+    assert max(behind[151:]) <= music.PHONE_LAG_KEEP_S  # caught up at once, and stays caught up
+    small = bytearray(b"\x00" * int(0.2 * rate) * step)
+    pacer.take(small, tick)
+    assert len(small) == (int(0.2 * rate) - tick) * step  # ordinary jitter under PHONE_LAG_MAX_S is kept
+
+
 def test_tap_frames_go_to_listening_phones_not_the_satellite(monkeypatch):
     import asyncio
     import voice_ws

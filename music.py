@@ -74,12 +74,18 @@ def _token() -> str | None:
     return (creds or {}).get("token")
 
 
+TIMED_COMMANDS = ("next", "previous", "seekTo")
+
+
 def _cmd(command: str, data: Any = None) -> None:
     token = _token()
     if not token:
         raise RuntimeError("not_paired: run `python music.py pair` in thursday-core")
     body = {"command": command, **({"data": data} if data is not None else {})}
+    t0 = time.monotonic()
     httpx.post(f"{YTMD}/command", json=body, headers={"Authorization": token}, timeout=3).raise_for_status()
+    if command in TIMED_COMMANDS:  # a skip or seek felt slow on the phone: YTMDesktop's part, measured
+        logger.info("music: YTMDesktop answered %s in %d ms", command, (time.monotonic() - t0) * 1000)
 
 
 def state(fresh: bool = False) -> dict | None:
@@ -265,6 +271,40 @@ def _phone_buffer_bytes() -> int:
     return TAP_FORMAT["rate"] * TAP_FORMAT["channels"] * 2 * 2
 
 
+# Late audio used to stay late (2026-12-25): when the tap's frames were late the clock wrote silence, and the late
+# frames then queued behind it, so every hiccup added delay that never drained (up to the 2 s cap). A listener
+# holding more than PHONE_LAG_MAX_S drops its oldest audio down to PHONE_LAG_KEEP_S: a tiny skip, back to live.
+PHONE_LAG_MAX_S = 0.25
+PHONE_LAG_KEEP_S = 0.08
+PHONE_LAG_LOG_S = 60.0
+
+
+class _Pacer:
+    """What a phone listener's clock writes each tick: his music first, silence for the rest, never far behind."""
+
+    def __init__(self, who: str, rate: int, channels: int):
+        self.who, self.rate, self.step = who, rate, 2 * channels
+        self.logged, self.peak = time.monotonic(), 0.0
+
+    def take(self, buf: bytearray, due: int) -> bytes:
+        """`due` sample frames for ffmpeg, from `buf` (consumed)."""
+        per_s = self.rate * self.step
+        behind = len(buf) / per_s
+        self.peak = max(self.peak, behind)
+        if behind > PHONE_LAG_MAX_S:
+            drop = (len(buf) - int(PHONE_LAG_KEEP_S * self.rate) * self.step) // self.step * self.step
+            del buf[:drop]
+            logger.info("music: %s was %.2f s behind, skipped %.2f s to catch up", self.who, behind, drop / per_s)
+        now = time.monotonic()
+        if now - self.logged >= PHONE_LAG_LOG_S:
+            logger.info("music: %s at most %.2f s behind in the last minute", self.who, self.peak)
+            self.logged, self.peak = now, 0.0
+        take = min(len(buf) // self.step, due)
+        chunk = bytes(buf[:take * self.step]) + bytes((due - take) * self.step)
+        del buf[:take * self.step]
+        return chunk
+
+
 async def phone_stream():
     """MP3 bytes for GET /api/music/stream, live, for as long as the phone listens."""
     buf = bytearray()
@@ -276,17 +316,14 @@ async def phone_stream():
         "-f", "s16le", "-ar", str(rate), "-ac", str(channels), "-i", "pipe:0",
         "-codec:a", "libmp3lame", "-b:a", "256k", "-ar", "48000", "-ac", "2", "-f", "mp3", "-flush_packets", "1", "pipe:1",
         stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
-    step = 2 * channels  # bytes per sample frame
+    pacer = _Pacer("the MP3 stream", rate, channels)
 
     async def feed() -> None:
         start, written = time.monotonic(), 0
         while True:
             due = int((time.monotonic() - start) * rate) - written  # sample frames the clock says are due
             if due > 0:
-                take = min(len(buf) // step, due)
-                chunk = bytes(buf[:take * step]) + bytes((due - take) * step)  # his music, then silence for the rest
-                del buf[:take * step]
-                proc.stdin.write(chunk)
+                proc.stdin.write(pacer.take(buf, due))
                 await proc.stdin.drain()
                 written += due
             await asyncio.sleep(PHONE_TICK_S)
@@ -354,16 +391,14 @@ async def _hls_start() -> None:
         stdin=asyncio.subprocess.PIPE)
     buf = bytearray()
     _phone_listeners.append(buf)
-    step = 2 * channels
+    pacer = _Pacer("HLS", rate, channels)
 
     async def feed() -> None:
         start, written = time.monotonic(), 0
         while proc.returncode is None:
             due = int((time.monotonic() - start) * rate) - written
             if due > 0:
-                take = min(len(buf) // step, due)
-                proc.stdin.write(bytes(buf[:take * step]) + bytes((due - take) * step))
-                del buf[:take * step]
+                proc.stdin.write(pacer.take(buf, due))
                 await proc.stdin.drain()
                 written += due
             await asyncio.sleep(PHONE_TICK_S)
