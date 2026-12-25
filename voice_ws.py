@@ -1066,6 +1066,8 @@ FILLERS = {
     "calendar_create": ["I set it up.", "Moment."],
     "calendar_delete": ["I find it.", "Moment."],
     "code_ask": ["I look at my code.", "Checking my code."],
+    "recipe_find": ["I search.", "Moment. I look."],
+    "cook_start": ["Moment."],
     # Asked to think it over: reasoning first takes ~30-40 s with his full prompt, so he says so up front.
     "_deliberate": ["Big question. I think. Thirty seconds.", "I think hard now. Half a minute."],
     "_hold": ["Yes?", "I listen."],  # HOLD
@@ -1080,6 +1082,8 @@ FILLERS_TARA = {
     "calendar_create": ["Okay, setting it up.", "One sec."],
     "calendar_delete": ["Let me find it.", "One sec."],
     "code_ask": ["Let me look at my code.", "Oh, okay, let me check."],
+    "recipe_find": ["Let me look.", "Hang on, let me find it."],  # lines she already has: nothing new to render
+    "cook_start": ["One sec."],
     "_deliberate": ["Oh, good one. Give me like thirty seconds.", "Let me really think about that. Half a minute."],
     "_slow": ["Hm.", "Mm."],  # SLOW_HM ("Hmm." rendered at a third of her level: too quiet on the Pi)
     "_hold": ["Yeah?", "What's up?"],  # HOLD ("Mm?" rendered too quiet)

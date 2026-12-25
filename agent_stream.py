@@ -127,7 +127,7 @@ Facts and tools:
 - Never state the current time, date or weather from memory or from earlier messages in this
   conversation: those answers are already stale. Call the tool again every time.
 - Go to the right source: sports_scores for any score, result or game time; launch_schedule for any rocket
-  launch; web_search for everything else, with a short query you write yourself (key words, not the whole sentence).
+  launch; recipe_find for any recipe; web_search for everything else, with a short query you write yourself (key words, not the whole sentence).
 - When you answer from web_search results, use only what the results and page excerpts say and name the source
   (for example "according to The Verge"). If they contradict what you believed, trust them. If the results
   are off-topic or don't answer the question, say you couldn't find it instead of stretching them.
@@ -1005,7 +1005,7 @@ _LOOKUP_TOOLS = {"reminder_list", "timer_list", "coach_today", "food_today", "me
                  "mission_status", "get_time", "get_weather", "web_search", "calendar_events", "health_check",
                  "list_show", "note_find", "system_status", "music_now", "light_status", "alarm_list", "watch_list",
                  "routine_list", "approval_list", "improve_status", "project_list", "sports_scores", "launch_schedule",
-                 "code_ask"}
+                 "code_ask", "recipe_find"}
 # "How's my health / sleep / HRV / readiness": answered from health_check, never "I don't have your data"
 # (it said exactly that to "go over my current health markings", 2026-11-06).
 _HEALTH_ASK = re.compile(r"\b(?:my|i|i'm|am i|me)\b.{0,40}\b(?:health|sleep|slept|hrv|heart ?rate|resting|readiness|"
@@ -2164,7 +2164,7 @@ async def _turn_messages(db, user: dict, user_prompt: str, mode: str, cid: str, 
     # What she's seen through his camera lately (watch.py), when he's let her watch: hers, private, never recited.
     if user["id"] == OWNER and mode in ("voice", "chat") and (seen := watch.watch_note(mind.VOICE_TZ)):
         messages[-1]["content"] = f"{seen}\n{messages[-1]['content']}"
-    if user["id"] == OWNER and mode in ("voice", "chat") and (cooking := cook.note()):  # where he is in cook mode
+    if user["id"] == OWNER and mode in ("voice", "chat") and (cooking := cook.note(user_prompt)):  # where he is in cook mode
         messages[-1]["content"] = f"{cooking}\n{messages[-1]['content']}"
     if camera:  # "Show her": the frame at the end of what he said (voice_ws), on this turn only
         messages[-1]["content"] = f"{CAMERA_NOTE}\n{messages[-1]['content']}"
@@ -2424,7 +2424,8 @@ async def _stream_prompt(
     elif mode not in ("briefing", "wake") and _needs_search(user_prompt) and _is_request(user_prompt):
         hold_first = True
         nudge = ("This needs current information; don't answer from memory. Use sports_scores for games and scores, "
-                 "launch_schedule for rocket launches, otherwise web_search with a short query you write yourself "
+                 "launch_schedule for rocket launches, recipe_find for a recipe (cook_start to cook one now), "
+                 "otherwise web_search with a short query you write yourself "
                  "(the key words, not the user's whole sentence).")
     # "Sorry, of Apple I meant" after "Who is the CEO of Microsoft": the
     # follow-up has no freshness words of its own, so the backstop above

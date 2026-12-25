@@ -547,6 +547,10 @@
   .cook .ck-text { font: 500 clamp(20px, 2.6vw, 26px)/1.28 var(--sans); letter-spacing: -.015em; }
   .cook .ck-chips { display: flex; flex-wrap: wrap; gap: 8px; }
   .cook .ck-chips:empty { display: none; }
+  .cook .ck-head { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cook .ck-list { flex: 1 1 240px; margin: 0; align-self: center; font: 500 15px/1.45 var(--sans); color: var(--text-muted); }
+  .cook.long .ck-text { font-size: clamp(18px, 2.2vw, 23px); }
+  #voice.hz .cook.long .ck-text { font-size: clamp(22px, 2.6vw, 28px); }
   .cook .ck-chips span, .cook .ck-chips button { height: 32px; padding: 0 12px; border-radius: 16px; display: inline-flex; align-items: center;
     font: 500 13.5px var(--sans); background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
   .cook .ck-chips button { background: #F07A2B; color: #16150F; font-weight: 600; }
@@ -558,6 +562,7 @@
   .cook-bar { max-width: 760px; margin: 0 auto 8px; display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; border-radius: 16px;
     background: var(--surface); border: 1px solid var(--rule); font: 500 14px var(--sans); color: var(--text); }
   .cook-bar span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cook-bar a { flex: 0 1 auto; max-width: 40%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-muted); font-size: 13px; }
   .cook-bar small { color: var(--text-muted); font-size: 13px; }
   .cook-bar button, .cook-offer { height: 34px; padding: 0 14px; border-radius: 17px; background: var(--text); color: var(--bg); font: 600 13.5px var(--sans); }
   .cook-offer { margin-top: 10px; display: inline-flex; align-items: center; align-self: flex-start; width: auto; }
@@ -3165,7 +3170,7 @@ const TOOL_LABELS = {
   timer_set: ["i-clock", "Starting a timer", "Timer started"], timer_list: ["i-clock", "Checking timers", "Checked timers"],
   timer_add: ["i-clock", "Adding time", "Time added"], timer_cancel: ["i-clock", "Stopping the timer", "Timer stopped"],
   cook_start: ["i-clock", "Starting cook mode", "Cook mode on"], cook_step: ["i-clock", "Next step", "Step shown"],
-  cook_stop: ["i-clock", "Ending cook mode", "Cook mode off"],
+  cook_stop: ["i-clock", "Ending cook mode", "Cook mode off"], recipe_find: ["i-globe", "Finding a recipe", "Found a recipe", "No recipe found"],
   email_inbox: ["i-mail", "Checking your inbox", "Checked your inbox"], email_search: ["i-mail", "Searching your email", "Searched your email"],
   email_read: ["i-mail", "Reading the email", "Read the email"], email_draft: ["i-mail", "Drafting the email", "Drafted the email"],
   email_send: ["i-mail", "Preparing to send", "Ready to send"], email_confirm: ["i-mail", "Sending the email", "Email sent", "Not sent"],
@@ -4117,7 +4122,9 @@ function drawCook() {
   const dots = tmNode("div", "ck-dots");
   c.steps.forEach((_, i) => dots.append(tmNode("i", i < c.index ? "done" : i === c.index ? "on" : "")));
   const chips = tmNode("div", "ck-chips");
-  if (step.needs) chips.append(tmNode("span", "", step.needs));
+  const needs = step.needs ? step.needs.split(" · ") : [];  // three or more as one line: chips pushed Next off the stand
+  chips.append(...(needs.length > 2 ? [tmNode("p", "ck-list", step.needs)] : needs.map((x) => tmNode("span", "", x))));
+  box.classList.toggle("long", step.text.length > 150);
   if (step.minutes) {
     const t = tmNode("button", "", `▶ ${fmtLeft(step.minutes * 60)} timer`);
     t.type = "button";
@@ -4129,11 +4136,16 @@ function drawCook() {
     ...(c.index > 0 ? [btn("Back", () => cookCall("/api/cook/step", jsonReq("POST", { move: "back" })))] : []),
     c.index < n - 1 ? btn("Next", () => cookCall("/api/cook/step", jsonReq("POST", { move: "next" })))
                     : btn("Done", () => cookCall("/api/cook", { method: "DELETE" })));
-  box.append(tmNode("div", "ck-head", `Step ${c.index + 1} of ${n} · ${c.title}`), dots, tmNode("div", "ck-text", step.text), chips, foot);
+  box.append(tmNode("div", "ck-head", `Step ${c.index + 1} of ${n} · ${c.title}${c.source ? ` · ${c.source}` : ""}`), dots, tmNode("div", "ck-text", step.text), chips, foot);
   const open = tmNode("button", "", "Open"); open.type = "button";
   open.onclick = () => { if (!V.open) openVoice(); };
   const label = tmNode("span", "", `Cooking ${c.title} `); label.append(tmNode("small", "", `· step ${c.index + 1} of ${n}`));
-  bar.append(label, open);
+  bar.append(label);
+  if (/^https?:\/\//.test(c.url || "")) {  // from the web (recipes.py): the page it came from
+    const a = tmNode("a", "", c.source); a.href = c.url; a.target = "_blank"; a.rel = "noopener noreferrer";
+    bar.append(a);
+  }
+  bar.append(open);
 }
 // A reply that reads like a recipe (a numbered list of 3+ steps, with cooking words) offers to cook it along with her.
 function offerCook(m, md, text) {

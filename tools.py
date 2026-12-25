@@ -9,7 +9,7 @@ import requests
 
 #tool contract
 class ToolCall(BaseModel):
-    name: Literal["get_time", "echo", "get_weather", "web_search", "calendar_events", "calendar_create", "calendar_delete", "calendar_confirm", "sports_scores", "launch_schedule", "alarm_set", "alarm_list", "alarm_cancel", "alarm_snooze", "alarm_dismiss", "thursday_setting", "mission_start", "mission_status", "mission_abort", "list_add", "list_show", "list_remove", "note_save", "note_find", "note_delete", "watch_start", "watch_list", "watch_stop", "approval_list", "approval_decide", "send_to_phone", "routine_start", "routine_list", "routine_stop", "improve_start", "improve_status", "self_review_now", "code_review_start", "code_ask", "project_list", "system_status", "engineer_pass_now", "music_play", "music_control", "music_now", "music_recommend", "music_output", "voice_setting", "light_set", "light_status", "call_place", "call_confirm", "health_check", "reminder_set", "reminder_list", "reminder_cancel", "promise_done", "followup_done", "email_inbox", "email_search", "email_read", "email_draft", "email_send", "email_confirm", "email_threads", "email_thread_stop", "email_thread_steer", "ask_answer", "night_mode", "lift_log", "lift_undo", "lift_history", "food_log", "food_today", "food_undo", "weight_log", "meal_plan", "meal_ate", "coach_today", "phone_call", "phone_message", "phone_music", "phone_directions", "phone_timer", "training_today", "training_plan", "timer_set", "timer_list", "timer_add", "timer_cancel", "cook_start", "cook_step", "cook_stop"]
+    name: Literal["get_time", "echo", "get_weather", "web_search", "calendar_events", "calendar_create", "calendar_delete", "calendar_confirm", "sports_scores", "launch_schedule", "alarm_set", "alarm_list", "alarm_cancel", "alarm_snooze", "alarm_dismiss", "thursday_setting", "mission_start", "mission_status", "mission_abort", "list_add", "list_show", "list_remove", "note_save", "note_find", "note_delete", "watch_start", "watch_list", "watch_stop", "approval_list", "approval_decide", "send_to_phone", "routine_start", "routine_list", "routine_stop", "improve_start", "improve_status", "self_review_now", "code_review_start", "code_ask", "project_list", "system_status", "engineer_pass_now", "music_play", "music_control", "music_now", "music_recommend", "music_output", "voice_setting", "light_set", "light_status", "call_place", "call_confirm", "health_check", "reminder_set", "reminder_list", "reminder_cancel", "promise_done", "followup_done", "email_inbox", "email_search", "email_read", "email_draft", "email_send", "email_confirm", "email_threads", "email_thread_stop", "email_thread_steer", "ask_answer", "night_mode", "lift_log", "lift_undo", "lift_history", "food_log", "food_today", "food_undo", "weight_log", "meal_plan", "meal_ate", "coach_today", "phone_call", "phone_message", "phone_music", "phone_directions", "phone_timer", "training_today", "training_plan", "timer_set", "timer_list", "timer_add", "timer_cancel", "cook_start", "cook_step", "cook_stop", "recipe_find"]
     args: Dict[str, Any] = Field(default_factory=dict)
 
 #tool contract results
@@ -436,6 +436,7 @@ def web_search(args: Dict[str, Any]) -> ToolResult:
     Args
         - query: the query to search the web for (required).
         - max_results: optional int, 1-10 (default 5).
+        - read_pages: False skips the page excerpts (recipes.py reads the pages itself).
     Returns
         - results: list of {title, url, snippet, engine, published_date}
         - ok=False with error/unresponsive_engines when SearXNG returns nothing,
@@ -466,7 +467,8 @@ def web_search(args: Dict[str, Any]) -> ToolResult:
     brave = _brave_search(query, limit, attempts[0] is news)
     results = _normalize_results(brave, limit, _query_terms(query)) if brave else []
     if results:
-        _read_pages(results, _query_terms(query))
+        if args.get("read_pages") is not False:
+            _read_pages(results, _query_terms(query))
         return ToolResult(ok=True, tool_name="web_search", data={
             "query": query, "category": attempts[0]["categories"], "result_count": len(results), "results": results,
             "note": "Answer in your own words from the excerpts; never read an article out."})
@@ -529,7 +531,8 @@ def web_search(args: Dict[str, Any]) -> ToolResult:
 
         results = _normalize_results(data.get("results"), limit, _query_terms(query))
         if results:
-            _read_pages(results, _query_terms(query))
+            if args.get("read_pages") is not False:
+                _read_pages(results, _query_terms(query))
             return ToolResult(
                 ok=True,
                 tool_name="web_search",
@@ -698,7 +701,7 @@ TOOLS: Dict[str, Callable[[Dict[str, Any]], ToolResult]] = {
     **{name: (lambda n: lambda args: getattr(__import__("timers"), n)(args))(name)
        for name in ("timer_set", "timer_list", "timer_add", "timer_cancel")},
     **{name: (lambda n: lambda args: getattr(__import__("cook"), n)(args))(name)
-       for name in ("cook_start", "cook_step", "cook_stop")},
+       for name in ("cook_start", "cook_step", "cook_stop", "recipe_find")},
     **{name: (lambda n: lambda args: getattr(__import__("gmail_tool"), n)(args))(name)
        for name in ("email_inbox", "email_search", "email_read", "email_draft", "email_send", "email_confirm")},
     **{name: (lambda n: lambda args: getattr(__import__("email_threads"), n)(args))(name)
