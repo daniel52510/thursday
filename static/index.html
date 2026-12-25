@@ -543,7 +543,7 @@
   #voice.has-brief #standClock .t { font-size: clamp(44px, 6vw, 56px); }
   #voice.has-brief #standClock .d, #voice.has-brief.waiting #standClock .np-card { display: none; }
   /* Cook mode (cook.py): one step at a time, big enough to read from the stove; the clock and captions step aside. */
-  .cook { width: min(560px, 100%); margin-top: 14px; display: grid; gap: 12px; text-align: left; color: var(--text); }
+  .cook { width: min(560px, 100%); margin-top: 14px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; text-align: left; color: var(--text); }
   .cook .ck-head { font: 600 11px var(--tight); letter-spacing: .2em; text-transform: uppercase; color: var(--text-muted); }
   .cook .ck-dots { display: flex; flex-wrap: wrap; gap: 5px; }
   .cook .ck-dots i { width: 8px; height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--text) 14%, transparent); }
@@ -561,13 +561,36 @@
   .cook .ck-chips button { background: #F07A2B; color: #16150F; font-weight: 600; }
   .cook .ck-foot { display: flex; align-items: center; gap: 8px; font: 500 13px var(--sans); color: var(--text-muted); }
   .cook .ck-foot span { flex: 1; min-width: 0; }
+  .cook .ck-next { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; }
+  .cook .ck-old { position: absolute; margin: 0; pointer-events: none; }  /* the step he left, sliding out */
+  /* His timers while he cooks (the stand's own are hidden then): the time left by "Next: …", and the finish. */
+  .ck-tm { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 14px; }
+  .ck-tm div { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .ck-tm b { font: 600 15px/1.2 var(--sans); color: var(--text); font-variant-numeric: tabular-nums; }
+  .ck-tm small { font: 500 13px/1.2 var(--sans); color: var(--text-muted); min-width: 0; max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ck-tm.done { flex: 1; } .ck-tm.done div { flex: 1; } .cook .ck-foot .ck-tm:is(.done, :has(div + div)) ~ .ck-peek { display: none; }
+  .ck-tm.done b { flex: 1; min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .cook .ck-foot .ck-tm .tm-stop { background: var(--text); color: var(--bg); }
+  #voice .tm-mini { width: 28px !important; height: 28px !important; flex: none; overflow: visible; display: block; }
+  .tm-mini circle, .tm-mini path { fill: none; stroke: #F07A2B; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 100; transform-origin: 14px 14px; }
+  .tm-mini .bg { stroke: color-mix(in srgb, var(--text) 14%, transparent); }
+  .tm-mini .fg { transform: rotate(-90deg); }
+  .tm-mini .bloom { stroke-width: 1.5; opacity: 0; }
+  /* The finish: the ring closes, the check draws itself, one bloom. --late: how long ago it began, so a redraw goes on from there. */
+  .tm-mini.fin .fg { animation: tm-draw .34s var(--ease) calc(0s - var(--late, 0s)) backwards; }
+  .tm-mini.fin path { animation: tm-draw .3s var(--ease) calc(.22s - var(--late, 0s)) backwards; }
+  .tm-mini.fin .bloom { animation: tm-bloom .9s cubic-bezier(.2, .8, .2, 1) calc(.1s - var(--late, 0s)) backwards; }
+  @keyframes tm-draw { from { stroke-dashoffset: 100; } }
+  @keyframes tm-bloom { from { opacity: .85; transform: none; } to { opacity: 0; transform: scale(1.7); } }
+  .timers > .tm-mini { display: none; }
+  #voice.hz .timers > .tm-mini { display: block; width: 44px !important; height: 44px !important; }
   .cook .ck-foot button { height: 32px; padding: 0 12px; border-radius: 16px; font: 600 13px var(--sans); color: var(--text);
     background: color-mix(in srgb, var(--text) 8%, transparent); }
   #voice.hz.cooking:not(.hz-said) #voiceState { display: none; }  /* its hint ran under the Start button */
   .cook .ck-foot .ck-peek { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
   .cook .ck-foot button.go { background: #F07A2B; color: #16150F; }
   .cook .ck-foot button svg { width: 18px; height: 18px; display: block; }
-  @media (max-width: 520px) { .cook:not(.prep) .ck-foot { flex-wrap: wrap; justify-content: flex-end; } .cook:not(.prep) .ck-foot span { flex: 1 0 100%; } }
+  @media (max-width: 520px) { .cook:not(.prep) .ck-foot { flex-wrap: wrap; justify-content: flex-end; } .cook:not(.prep) .ck-foot .ck-next { flex: 1 0 100%; } }
   /* The ingredients, before the first step: the dish, how many it's for, and a list to tick off. */
   .cook.prep { grid-template: "top" auto "list" minmax(0, 1fr) "foot" auto / minmax(0, 1fr); gap: 14px; }
   .cook .ck-top { grid-area: top; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; align-items: center; align-content: start; }
@@ -583,29 +606,43 @@
     -webkit-overflow-scrolling: touch; border-top: 1px solid var(--rule); }
   .cook .ck-ings button { width: 100%; min-height: 44px; padding: 8px 2px; display: flex; align-items: center; gap: 12px; text-align: left;
     font: 500 16px/1.3 var(--sans); color: var(--text); border-bottom: 1px solid var(--rule); }
-  .cook .ck-ings i { flex: none; width: 22px; height: 22px; border-radius: 11px; box-shadow: inset 0 0 0 2px var(--text-faint); display: grid; place-items: center; }
-  .cook .ck-ings [aria-checked="true"] { color: var(--text-faint); text-decoration: line-through; }
-  .cook .ck-ings [aria-checked="true"] i { background: #F07A2B; box-shadow: none; }
-  .cook .ck-ings [aria-checked="true"] i::after { content: ""; width: 6px; height: 10px; margin-top: -2px; border: solid #16150F; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+  #voice .cook .ck-ings svg { flex: none; width: 22px !important; height: 22px !important; display: block; fill: none; }
+  .cook .ck-ings circle { stroke: var(--text-faint); stroke-width: 2; transition: fill .18s var(--ease), stroke .18s var(--ease); }
+  .cook .ck-ings path { stroke: #16150F; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 16; stroke-dashoffset: 16; transition: stroke-dashoffset .22s var(--ease); }
+  .cook .ck-ings button { transition: color .2s var(--ease); }
+  /* The line through it is drawn across, over every line of a long one. */
+  .cook .ck-ings span span { background: linear-gradient(currentColor, currentColor) 0 55% / 0 1px no-repeat; transition: background-size .28s var(--ease); }
+  .cook .ck-ings [aria-checked="true"] { color: var(--text-faint); }
+  .cook .ck-ings [aria-checked="true"] circle { fill: #F07A2B; stroke: #F07A2B; }
+  .cook .ck-ings [aria-checked="true"] path { stroke-dashoffset: 0; transition-delay: .07s; }
+  .cook .ck-ings [aria-checked="true"] span span { background-size: 100% 1px; }
+  .cook .ck-serve > span { min-width: 5.6em; text-align: center; }
+  .roll { position: relative; display: inline-block; white-space: pre; } .roll em { display: inline-block; font-style: normal; } .roll i { position: absolute; left: 0; top: 0; font-style: normal; }
+  .cook.prep .ck-foot:has(.ck-tm:not([hidden])) { flex-wrap: wrap; }
+  .cook.prep .ck-foot .ck-tm { flex: 1 0 100%; } .cook.prep .ck-foot .ck-tm:not([hidden]) ~ span { flex: 1; }
   .cook.prep .ck-foot { grid-area: foot; }
   #voice.hz .cook.prep { align-content: stretch; padding: calc(env(safe-area-inset-top) + 64px) 0 40px; box-sizing: border-box; }
   #voice.hz .cook.prep .ck-ings { max-height: none; min-height: 0; }
   /* In ordinary voice mode the planet makes room while he cooks, so Start and Next stay clear of the buttons below. */
   #voice.cooking:not(.hz) .vfig { display: none; }
   #voice.cook-prep:not(.hz) .cook .ck-ings { max-height: calc(100dvh - 470px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); min-height: 132px; }
+  #voice.cook-prep:not(.hz) .cook:has(.ck-tm:not([hidden])) .ck-ings { max-height: calc(100dvh - 520px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); min-height: 88px; }
+  @media (max-width: 520px) and (max-height: 700px) { #voice:not(.hz) .cook:not(.prep) { margin-top: 6px; gap: 8px; } }
   @media (orientation: landscape) and (max-height: 520px) {  /* the stand sideways: the dish on the left, the list on the right */
     #voice .cook.prep { grid-template: "top list" minmax(0, 1fr) "foot list" auto / minmax(0, 2fr) minmax(0, 3fr); gap: 10px 24px; }
     #voice.hz .cook.prep { width: min(740px, calc(100vw - 56px)); padding: 20px 0 36px; }
     #voice.hz .cook:not(.prep) { box-sizing: border-box; padding-bottom: 16px; gap: 8px; }
     #voice .cook.prep .ck-top { grid-template-columns: minmax(0, 1fr); gap: 6px; }
     #voice .cook.prep .ck-top > * { grid-column: 1; grid-row: auto; }
+    #voice .cook.prep .ck-tm.done { flex-wrap: wrap; gap: 8px; } #voice .cook.prep .ck-tm.done div { flex: 1 0 100%; }
     #voice .cook.prep .ck-photo { width: 100%; height: clamp(64px, 27vh, 120px); }
     #voice .cook.prep .ck-title { font-size: 21px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
     #voice .cook.prep .ck-foot span { display: none; }
+    #voice .cook.prep:has(.ck-tm:not([hidden])) .ck-photo { display: none; }
     #voice .cook.prep .ck-foot button { flex: 1; }
     #voice.hz .cook.prep .ck-ings { margin-top: 36px; }
     #voice.cooking:not(.hz) .cook { grid-column: 1 / 3; justify-self: center; width: min(680px, 100%); }
-    #voice.cook-prep:not(.hz) .cook .ck-ings { max-height: calc(100dvh - 120px); }
+    #voice.cook-prep:not(.hz) .cook .ck-ings, #voice.cook-prep:not(.hz) .cook:has(.ck-tm:not([hidden])) .ck-ings { max-height: calc(100dvh - 120px); }
   }
   #voice.cooking #standClock, #voice.cooking #voiceCaption, #voice.cooking #voiceHeard { display: none !important; }
   .cook-bar { max-width: 760px; margin: 0 auto 8px; display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; border-radius: 16px;
@@ -4115,9 +4152,13 @@ $("arStop").onclick = () => alarmButton("/api/alarms/dismiss", {}, "Alarm off. G
 // The server sends the list whenever it changes ({"type": "timers"}); the page counts down locally, corrected for
 // the Mac's clock. The ring is the timer that just finished, else the soonest; labels go in as text, never HTML.
 const TIMER_SHOW_S = 120;
-const Tm = { list: [], skew: 0, tick: 0 };
+const Tm = { list: [], skew: 0, tick: 0, fin: {} };
 function setTimers(ev) {
+  const ran = new Set(Tm.list.filter((t) => !t.done).map((t) => t.id)), fin = {};
   Tm.list = ev.timers || [];
+  // One he watched run out plays its finish, once; one that was already done when the page opened doesn't.
+  for (const t of Tm.list) if (t.done && (ran.has(t.id) || Tm.fin[t.id])) fin[t.id] = Tm.fin[t.id] || performance.now();
+  Tm.fin = fin;
   Tm.skew = (ev.now ? ev.now * 1000 : Date.now()) - Date.now();
   clearInterval(Tm.tick);
   if (Tm.list.length) Tm.tick = setInterval(drawTimers, 1000);
@@ -4133,9 +4174,51 @@ const fmtLeft = (s) => {
   return s >= 3600 ? `${Math.floor(s / 3600)}:${mm.padStart(2, "0")}:${ss}` : `${mm}:${ss}`;
 };
 function tmNode(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
+// ---- small movements (2026-12-25) ----
+// Only opacity and transforms, all well under half a second; nothing waits for them, and Reduce Motion skips them.
+const GLIDE = "cubic-bezier(.2,.8,.2,1)";
+const glide = (el, frames, ms, more = {}) => (!el || calm.matches ? null : el.animate(frames, { duration: ms, easing: GLIDE, ...more }));
+const shownTimers = () => { const now = (Date.now() + Tm.skew) / 1000; return Tm.list.filter((t) => !t.done || now - t.done < TIMER_SHOW_S); };
+// A small ring with what's left of the timer; done, a check that draws itself if he watched it finish.
+function timerMark(t) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 28 28"); svg.setAttribute("aria-hidden", "true"); svg.setAttribute("class", "tm-mini");
+  svg.innerHTML = '<circle class="bg" cx="14" cy="14" r="12"/><circle class="fg" cx="14" cy="14" r="12" pathLength="100"/>' +
+    (t.done ? '<circle class="bloom" cx="14" cy="14" r="12"/><path d="M8.8 14.4l3.6 3.6 7-7.4" pathLength="100"/>' : "");
+  const late = t.done && Tm.fin[t.id] ? (performance.now() - Tm.fin[t.id]) / 1000 : 9;
+  if (late < 1) { svg.classList.add("fin"); svg.style.setProperty("--late", `${late.toFixed(2)}s`); }
+  return svg;
+}
+// In cook mode: up to two running, or the one that just finished with +1 min and Stop. Only the times change each second.
+function drawCookTimers() {
+  const box = $("cook").querySelector(".ck-tm");
+  if (!box) return;
+  const all = shownTimers(), done = all.find((t) => t.done), list = done ? [done] : all.slice(0, 2), key = list.map((t) => t.id + !!t.done).join();
+  const chip = $("cook").querySelector(".ck-start");
+  if (chip) chip.hidden = Ck.timer?.step === chip.dataset.step && all.some((t) => t.id === Ck.timer.id);  // it's running: no second one by mistake
+  box.hidden = !list.length; box.classList.toggle("done", !!done);
+  if (box.dataset.key !== key) {
+    const fresh = box.dataset.key != null; box.dataset.key = key;
+    box.replaceChildren(...list.map((t) => {
+      const row = tmNode("div"); row.append(timerMark(t), tmNode("b", "", t.done ? `${t.label ? t.label[0].toUpperCase() + t.label.slice(1) : "Timer"} is done` : ""));
+      if (!t.done) row.append(tmNode("small", "", t.label || "Timer"));
+      return row;
+    }));
+    if (done) for (const [cls, text] of [["tm-add", "+1 min"], ["tm-stop", "Stop"]]) { const b = tmNode("button", cls, text); b.type = "button"; b.dataset.id = done.id; box.append(b); }
+    if (fresh && list.length) glide(box, [{ opacity: 0, transform: "scale(.94)" }, { opacity: 1, transform: "none" }], 240);
+  }
+  const now = (Date.now() + Tm.skew) / 1000;
+  list.forEach((t, i) => {
+    if (t.done) return;
+    const row = box.children[i], left = Math.max(0, t.ends - now);
+    row.querySelector("b").textContent = fmtLeft(left);
+    row.querySelector(".fg").style.strokeDashoffset = (100 * (1 - Math.min(1, left / t.total))).toFixed(2);
+  });
+}
 function drawTimers() {
+  drawCookTimers();
   const box = $("timers"), now = (Date.now() + Tm.skew) / 1000;
-  const list = Tm.list.filter((t) => !t.done || now - t.done < TIMER_SHOW_S);
+  const list = shownTimers();
   $("voice").classList.toggle("has-timers", list.length > 0);
   box.hidden = !list.length;
   box.replaceChildren();
@@ -4160,6 +4243,7 @@ function drawTimers() {
     card.append(tmNode("i"), document.createTextNode(t.label || "Timer"), tmNode("span", "", t.done ? "done" : fmtLeft(t.ends - now)));
     side.append(card);
   }
+  if (first.done) box.append(timerMark(first));  // the stand's sky hides the big ring: this one is its finish
   box.append(ring, side);
 }
 // ---- The morning card on the stand (briefing.py, 2026-12-23) ----
@@ -4207,6 +4291,10 @@ async function loadCook() {
 function cookCall(path, opts) { call(path, opts).then(setCook).catch((e) => { vState.textContent = e.message; }); }
 function drawCook() {
   const c = Ck.s, box = $("cook"), bar = $("cookBar");
+  const was = Ck.drawn, now = Ck.drawn = c && { dish: `${c.url}|${c.title}`, index: c.index, prep: !!c.prep, making: c.making, factor: c.factor };
+  const same = was && now && was.dish === now.dish;
+  if (same && was.prep && c.prep && was.index === c.index && updateIngredients(box, c, c.factor > was.factor)) { bar.replaceChildren(); drawCookBar(bar, c, "ingredients"); return; }
+  const from = same && !was.prep && !c.prep ? stepPlaces(box) : null;
   $("voice").classList.toggle("cooking", !!c); if (!c) $("voice").classList.remove("cook-prep");
   box.hidden = bar.hidden = !c;
   box.replaceChildren(); bar.replaceChildren();
@@ -4224,18 +4312,80 @@ function drawCook() {
   chips.append(...(c.scaled || needs.length > 2 ? [tmNode("p", "ck-list", [c.scaled, step.needs].filter(Boolean).join(" "))] : needs.map((x) => tmNode("span", "", x))));
   box.classList.toggle("long", step.text.length > 150);
   if (step.minutes) {
-    const t = tmNode("button", "", `▶ ${fmtLeft(step.minutes * 60)} timer`);
-    t.type = "button";
-    t.onclick = (e) => { e.stopPropagation(); call("/api/cook/timer", { method: "POST" }).then(setTimers).catch(() => {}); };
+    const t = tmNode("button", "ck-start", `▶ ${fmtLeft(step.minutes * 60)} timer`);
+    t.type = "button"; t.dataset.step = `${now.dish}|${c.index}`;
+    t.onclick = (e) => {
+      e.stopPropagation();
+      const had = new Set(Tm.list.map((x) => x.id));
+      call("/api/cook/timer", { method: "POST" }).then((ev) => {
+        const mine = ev.timers.find((x) => !had.has(x.id));
+        if (mine) Ck.timer = { step: t.dataset.step, id: mine.id };
+        setTimers(ev);
+      }).catch(() => {});
+    };
     chips.append(t);
   }
   const list = btn("", go("ingredients"));
   list.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg>';
   list.setAttribute("aria-label", "Ingredients");
-  foot.append(tmNode("span", "ck-peek", c.index < n - 1 ? `Next: ${c.steps[c.index + 1].text}` : "Last step. Say “I’m done” when you’re finished"),
+  const next = tmNode("div", "ck-next");
+  next.append(tmNode("div", "ck-tm"), tmNode("span", "ck-peek", c.index < n - 1 ? `Next: ${c.steps[c.index + 1].text}` : "Last step. Say “I’m done” when you’re finished"));
+  foot.append(next,
     ...(c.ingredients?.length ? [list] : []), ...(c.index > 0 ? [btn("Back", go("back"))] : []),
     c.index < n - 1 ? btn("Next", go("next")) : btn("Done", () => cookCall("/api/cook", { method: "DELETE" })));
   box.append(tmNode("div", "ck-head", `Step ${c.index + 1} of ${n} · ${c.title}${c.source ? ` · ${c.source}` : ""}`), dots, tmNode("div", "ck-text", step.text), chips, foot);
+  drawCookTimers();
+  if (from) slideStep(box, from, c.index - was.index);
+  else if (!same || was.prep) for (const el of box.children) glide(el, [{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }], 260);
+}
+// Between steps: "next" comes in from the right and "back" from the left, so he sees from across the kitchen which way it
+// went. What stays (the dots, the buttons) glides to where the new step's length puts it.
+const STAYS = [".ck-head", ".ck-dots", ".ck-foot"];
+function stepPlaces(box) {
+  if (calm.matches || !box.offsetWidth || !box.querySelector(".ck-text")) return null;
+  const text = box.querySelector(".ck-text");
+  return { tops: STAYS.map((s) => box.querySelector(s).offsetTop), text, at: { left: text.offsetLeft, top: text.offsetTop, width: text.offsetWidth },
+           font: getComputedStyle(text).font, dot: box.querySelector(".ck-dots .on")?.offsetWidth };
+}
+function slideStep(box, from, by) {
+  STAYS.forEach((s, i) => {
+    const el = box.querySelector(s), dy = from.tops[i] - el.offsetTop;
+    if (dy) glide(el, [{ transform: `translateY(${dy}px)` }, { transform: "none" }], 260);
+  });
+  if (!by) return;
+  const way = by > 0 ? 1 : -1, old = from.text;
+  old.className = "ck-text ck-old"; old.setAttribute("aria-hidden", "true");
+  Object.assign(old.style, { left: `${from.at.left}px`, top: `${from.at.top}px`, width: `${from.at.width}px`, font: from.font });
+  box.append(old);
+  glide(old, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: `translateX(${-28 * way}px)` }], 110, { easing: "ease-in", fill: "forwards" }).onfinish = () => old.remove();
+  const comes = [{ opacity: 0, transform: `translateX(${36 * way}px)` }, { opacity: 1, transform: "none" }];
+  glide(box.querySelector(".ck-text:not(.ck-old)"), comes, 270, { delay: 90, fill: "backwards" });
+  glide(box.querySelector(".ck-chips"), comes, 270, { delay: 120, fill: "backwards" });
+  glide(box.querySelector(".ck-peek"), [{ opacity: 0 }, { opacity: 1 }], 240);
+  const dots = box.querySelector(".ck-dots").children, i = [...dots].findIndex((d) => d.classList.contains("on"));
+  const small = dots.length > 1 ? dots[i ? 0 : 1].offsetWidth : 0;
+  if (small && from.dot) {
+    glide(dots[i], [{ width: `${small}px` }, { width: `${from.dot}px` }], 280);
+    glide(dots[i - by], [{ width: `${from.dot}px` }, { width: `${small}px` }], 280);
+  }
+}
+// New text where only the amount differs ("500 g beef" to "1000 g beef"): the amount rolls, up for more.
+function roll(el, text, up) {
+  const old = el.rolled ?? el.textContent;
+  if (old === text) return;
+  el.rolled = text;
+  let k = 0;
+  while (k < old.length && k < text.length && old[old.length - 1 - k] === text[text.length - 1 - k]) k++;
+  let cut = text.length - k;  // back to a whole word
+  while (cut < text.length && cut > 0 && text[cut - 1] !== " " && text[cut] !== " ") cut++;
+  const out = old.slice(0, old.length - (text.length - cut)), box = tmNode("span", "roll"), fresh = tmNode("em", "", text.slice(0, cut)), gone = tmNode("i", "", out);
+  if (calm.matches || cut > 24 || out.length > 24) { el.textContent = text; return; }
+  gone.setAttribute("aria-hidden", "true"); box.append(fresh, gone);
+  el.replaceChildren(box, text.slice(cut));
+  const d = up ? 1 : -1;
+  glide(gone, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: `translateY(${-10 * d}px)` }], 120, { easing: "ease-in", fill: "forwards" });
+  const comes = fresh.animate([{ opacity: 0, transform: `translateY(${10 * d}px)` }, { opacity: 1, transform: "none" }], { duration: 240, easing: GLIDE });
+  comes.onfinish = comes.oncancel = () => { if (el.rolled === text) el.textContent = text; };
 }
 // The ingredients of a recipe from the web (cook.py): tick off what he has, change the servings, then start.
 function drawIngredients(box, c, foot, btn, go) {
@@ -4253,30 +4403,60 @@ function drawIngredients(box, c, foot, btn, go) {
   top.append(tmNode("div", "ck-title", c.title), tmNode("div", "ck-meta", [time, c.source].filter(Boolean).join(" · ")));
   if (c.serves) {
     const by = c.serves > 12 ? Math.round(c.serves / 4) : 1, serve = tmNode("div", "ck-serve");
-    const to = (label, name, servings) => {
-      const b = btn(label, () => cookCall("/api/cook/servings", jsonReq("POST", { servings })));
-      b.setAttribute("aria-label", name); b.disabled = servings < 1 || servings > 100 || servings > c.serves * 20 || servings < c.serves * .1;
-      return b;
+    const to = (label, name, more) => {
+      const b = btn(label, () => {  // counted here at once, so quick taps add up; the amounts follow
+        const asked = Ck.asked = Ck.s.making += more;
+        updateIngredients(box, Ck.s, more > 0);
+        call("/api/cook/servings", jsonReq("POST", { servings: asked })).then((s) => { if (Ck.asked === asked) setCook(s); })
+          .catch((e) => { vState.textContent = e.message; loadCook(); });
+      });
+      b.setAttribute("aria-label", name); b.dataset.more = more; return b;
     };
-    serve.append(to("−", "Fewer", c.making - by), tmNode("span", "", `${c.making} ${c.making === 1 && c.of === "servings" ? "serving" : c.of}`), to("+", "More", c.making + by));
+    serve.append(to("−", "Fewer", -by), tmNode("span"), to("+", "More", by));
     top.append(serve);
   }
   const list = tmNode("ul", "ck-ings");
   c.ingredients.forEach((it, index) => {
     const b = tmNode("button"), li = tmNode("li"); b.type = "button"; b.setAttribute("role", "checkbox"); b.setAttribute("aria-checked", it.have);
-    b.append(tmNode("i"), tmNode("span", "", it.text));
+    const words = tmNode("span"); words.append(tmNode("span", "", it.text));
+    b.innerHTML = '<svg viewBox="0 0 22 22" aria-hidden="true"><circle cx="11" cy="11" r="10"/><path d="M6.6 11.4l3 3 5.8-6.2"/></svg>'; b.append(words);
     b.onclick = (e) => {  // shown at once; the server's copy follows
-      e.stopPropagation(); it.have = !it.have; b.setAttribute("aria-checked", it.have);
-      call("/api/cook/tick", jsonReq("POST", { index, have: it.have })).catch(loadCook);
+      e.stopPropagation();
+      const mine = Ck.s.ingredients[index]; mine.have = !mine.have; b.setAttribute("aria-checked", mine.have);
+      if (mine.have) glide(b.firstElementChild, [{ transform: "scale(.82)" }, { transform: "scale(1.12)", offset: .5 }, { transform: "none" }], 280);
+      call("/api/cook/tick", jsonReq("POST", { index, have: mine.have })).catch(loadCook);
     };
     li.append(b); list.append(li);
   });
   const start = btn(c.index ? `Back to step ${c.index + 1}` : "Start cooking", go("next")); start.className = "go";
-  foot.append(tmNode("span", "", "Say “ready” when you have it all"), start);
+  foot.append(tmNode("div", "ck-tm"), tmNode("span", "", "Say “ready” when you have it all"), start);
   box.append(top, list, foot);
+  updateIngredients(box, c); drawCookTimers();
   if (Ck.listOf === c.url) list.scrollTop = Ck.at || 0;
   Ck.listOf = c.url; Ck.at = list.scrollTop;
   list.onscroll = () => { Ck.at = list.scrollTop; };
+  glide(top, [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], 260);
+  [...list.children].filter((li) => li.offsetTop + li.offsetHeight > list.scrollTop + list.offsetTop - li.offsetHeight).slice(0, 12)
+    .forEach((li, i) => glide(li, [{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }], 260, { delay: 30 + i * 24, fill: "backwards" }));
+}
+// The same list with something changed (a tick, the servings): in place, so what's moving isn't cut off by a rebuild, and
+// a quick second tap still finds its button. False when it isn't the same list.
+function updateIngredients(box, c, up) {
+  const rows = box.querySelectorAll(".ck-ings button"), serve = box.querySelector(".ck-serve");
+  if (rows.length !== c.ingredients.length || !!serve !== !!c.serves) return false;
+  c.ingredients.forEach((it, i) => {
+    if (rows[i].getAttribute("aria-checked") !== String(it.have)) rows[i].setAttribute("aria-checked", it.have);
+    roll(rows[i].querySelector("span span"), it.text, up);
+  });
+  if (serve) {
+    const says = `${c.making} ${c.making === 1 && c.of === "servings" ? "serving" : c.of}`, span = serve.querySelector("span");
+    if (span.textContent) roll(span, says, up); else span.textContent = says;
+    for (const b of serve.querySelectorAll("button")) {
+      const n = c.making + +b.dataset.more;
+      b.disabled = n < 1 || n > 100 || n > c.serves * 20 || n < c.serves * .1;
+    }
+  }
+  return true;
 }
 function drawCookBar(bar, c, where) {
   const open = tmNode("button", "", "Open"); open.type = "button";
@@ -4298,7 +4478,8 @@ function offerCook(m, md, text) {
   b.onclick = () => { b.remove(); send("Let's cook this, step by step."); };
   md.after(b);
 }
-$("timers").onclick = async (e) => {
+$("timers").onclick = timerTap; $("cook").addEventListener("click", timerTap);
+async function timerTap(e) {
   const b = e.target.closest("button[data-id]");
   if (!b) return;
   e.stopPropagation();  // a tap on the stand clock otherwise means "listen"
@@ -4307,7 +4488,7 @@ $("timers").onclick = async (e) => {
     setTimers(b.classList.contains("tm-add") ? await call(`/api/timers/${id}/add`, jsonReq("POST", { minutes: 1 }))
                                              : await call(`/api/timers/${id}`, { method: "DELETE" }));
   } catch {}
-};
+}
 // Her music on the stand (music.serve_tap: "MUS0" + 24 kHz mono PCM), in its own player so her voice never queues
 // behind it, ducked while they talk.
 const Mus = { rate: 24000, last: 0, pos: 0 };
