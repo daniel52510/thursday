@@ -61,13 +61,20 @@ enum WidgetLink {
         if let now = await fetch(), now != before { WidgetCenter.shared.reloadAllTimelines() }
     }
 
-    /// The music widget's buttons: pause, resume, next.
-    static func music(_ action: String) async {
-        guard var req = request("api/music/control") else { return }
+    /// The music widget's buttons and Siri: pause, resume, next. False when the Mac didn't take it.
+    @discardableResult
+    static func music(_ action: String) async -> Bool {
+        guard var req = request("api/music/control") else { return false }
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["action": action])
-        _ = try? await URLSession.shared.data(for: req)
+        guard let (_, response) = try? await URLSession.shared.data(for: req) else { return false }
+        return (response as? HTTPURLResponse)?.statusCode == 200
+    }
+
+    /// The current song's cover, written by the app (MusicArt) and drawn by the lock-screen card.
+    static func artFile(_ name: String) -> URL? {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)?.appending(path: name)
     }
 
     static var cache: WidgetSnapshot? {

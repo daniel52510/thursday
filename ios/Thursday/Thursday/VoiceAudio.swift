@@ -10,21 +10,29 @@ import ThursdayKit
 final class VoiceAudio: @unchecked Sendable {
     static let rate: Double = 24_000  // her TTS and the satellites' music both arrive at 24 kHz mono
 
-    private let engine = AVAudioEngine()
-    private let voice = AVAudioPlayerNode()
-    private let music = AVAudioPlayerNode()
+    /// Starting, restarting and stopping block (iOS's audio service, the first sound): all here, in order, so the app
+    /// never freezes on them.
+    private static let queue = DispatchQueue(label: "thursday.voice-audio", qos: .userInitiated)
+    private let turn = Counter()  // moves with every start and stop: a start that was overtaken gives up
     private let format = AVAudioFormat(standardFormatWithSampleRate: VoiceAudio.rate, channels: 1)!
     private var framer: MicFramer?
     private var framerFormat: AVAudioFormat?
     private var framesOut = 0
-    private var running = false
 
     /// From the audio thread: one 32 ms mic frame.
     var onFrame: (@Sendable (Data) -> Void)?
     var onFirstPlayed: (() -> Void)?
     var onDrained: (() -> Void)?
+    /// The audio went away (a call, a route change) and didn't come back.
+    var onFailed: (() -> Void)?
+    /// Starting took letting go of iOS's audio, which pauses music on this iPhone: time to play it again.
+    var onReleased: (() -> Void)?
 
     // Main thread only.
+    private var graph: VoiceGraph?
+    private var wanted = false, interrupted = false, restarting = false, again = false
+    private var configChange: NSObjectProtocol?
+    private var musicGain: Float = 1
     private var pending = 0, ended = false, started = false, generation = 0
     private var ping: AVAudioPlayer?, thinking: AVAudioPlayer?
     private var alarms: [String: AVAudioPCMBuffer] = [:]
@@ -33,85 +41,190 @@ final class VoiceAudio: @unchecked Sendable {
     private(set) var micLevel: Float = 0
     private(set) var outLevel: Float = 0
 
-    func start() throws {
-        guard !running else { return }
-        // AirPods as a headset (their mic and their sound) while voice mode records; the speaker when nothing's in.
-        let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.playAndRecord, mode: .default,
-                                options: [.defaultToSpeaker, .allowBluetoothHFP, .allowBluetoothA2DP])
-        try session.setActive(true)
-        try engine.inputNode.setVoiceProcessingEnabled(true)  // echo cancellation: her voice stays out of the mic
-        // Voice processing turns other audio (his music on this iPhone) far down by default: only a little here.
-        engine.inputNode.voiceProcessingOtherAudioDuckingConfiguration =
-            .init(enableAdvancedDucking: true, duckingLevel: .min)
-        engine.attach(voice)
-        engine.attach(music)
-        engine.connect(voice, to: engine.mainMixerNode, format: format)
-        engine.connect(music, to: engine.mainMixerNode, format: format)
-        installMicTap()
-        engine.mainMixerNode.installTap(onBus: 0, bufferSize: 1024, format: nil) { [weak self] buffer, _ in
-            self?.outLevel = Self.level(buffer)
+    /// Throws when iOS doesn't give us the audio, and CancellationError when a stop (or a newer start) came meanwhile.
+    @MainActor
+    func start() async throws {
+        guard graph == nil else { return }
+        let mine = turn.add()
+        wanted = true
+        interrupted = AudioHold.shared.held
+        do {
+            let fresh = try await onQueue { try self.build(mine) }
+            guard turn.value == mine else {
+                Self.queue.async { fresh.tearDown() }
+                throw CancellationError()
+            }
+            adopt(fresh)
+        } catch {
+            if turn.value == mine {
+                wanted = false
+                Self.queue.async { Self.playbackOnly() }
+            }
+            throw error
         }
-        engine.prepare()
-        try engine.start()
-        voice.play()
-        music.play()
-        running = true
+        // A call or Siri took the audio; when it's back, so are we.
+        AudioHold.shared.listen("voice") { [weak self] taken in
+            self?.interrupted = taken
+            if !taken { self?.restart() }
+        }
+    }
+
+    /// A fresh engine that really runs, in up to three tries, each undoing another thing that can keep it silent
+    /// (2026-12-24: 18 plain retries in a row all stayed silent): 1 as is; 2 after letting go of iOS's audio
+    /// altogether; 3 also without echo cancellation (she may hear herself on the speaker, but voice works). Bluetooth
+    /// headphones start without it: with it, iOS kept stopping the engine there (his log), and they don't echo. On the queue.
+    private func build(_ mine: Int) throws -> VoiceGraph {
+        var failure: Error = CancellationError(), released = false
+        defer { if released { DispatchQueue.main.async { self.onReleased?() } } }
+        VoiceLog.write("audio: before: \(Self.sessionReport)")
+        for attempt in 1...3 {
+            guard turn.value == mine else { throw CancellationError() }
+            if attempt > 1 {
+                released = true
+                do { try AVAudioSession.sharedInstance().setActive(false) }
+                catch { VoiceLog.write("audio: release: \(error)") }  // still let go, iOS says
+                Thread.sleep(forTimeInterval: 0.15)
+            }
+            // First, so the route is known: AirPods as a headset (their mic and their sound) while voice mode records; the
+            // speaker when nothing's in.
+            let ready = Result {
+                let session = AVAudioSession.sharedInstance()
+                try session.setCategory(.playAndRecord, mode: .default,
+                                        options: [.defaultToSpeaker, .allowBluetoothHFP, .allowBluetoothA2DP])
+                try? session.setAllowHapticsAndSystemSoundsDuringRecording(true)  // iOS mutes haptics while the mic is on
+                try session.setActive(true)
+            }
+            let graph = VoiceGraph(attempt: attempt, echoCancel: attempt < 3 && !Self.onBluetooth, onMic: { [weak self] in self?.mic($0) },
+                                   onOut: { [weak self] in self?.outLevel = Self.level($0) })
+            do {
+                try ready.get()
+                try graph.start(format: format)
+                guard turn.value == mine else { graph.tearDown(); throw CancellationError() }
+                VoiceLog.write("audio: start \(attempt) ok: \(graph.report); \(Self.sessionReport)")
+                return graph
+            } catch {
+                if error is CancellationError { throw error }
+                VoiceLog.write("audio: start \(attempt) failed: \(error); \(graph.report); \(Self.sessionReport)")
+                graph.tearDown()
+                failure = error
+            }
+        }
+        throw failure
+    }
+
+    private static var onBluetooth: Bool {
+        let kinds: Set<AVAudioSession.Port> = [.bluetoothHFP, .bluetoothA2DP, .bluetoothLE]
+        return AVAudioSession.sharedInstance().currentRoute.outputs.contains { kinds.contains($0.portType) }
+    }
+
+    /// The kind of route, never a device's name.
+    private static var sessionReport: String {
+        let s = AVAudioSession.sharedInstance(), route = s.currentRoute
+        return "\(s.category.rawValue)/\(s.mode.rawValue), in \(route.inputs.map(\.portType.rawValue)), "
+            + "out \(route.outputs.map(\.portType.rawValue)), \(Int(s.sampleRate)) Hz, "
+            + "other audio \(s.isOtherAudioPlaying), mic available \(s.isInputAvailable)"
+    }
+
+    @MainActor
+    private func adopt(_ fresh: VoiceGraph) {
+        graph = fresh
+        fresh.music.volume = musicGain
+        if let configChange { NotificationCenter.default.removeObserver(configChange) }
         // AirPods in or out, a route change: the engine stops itself with new formats; start it again.
-        NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) {
-            [weak self] _ in
-            guard let self, self.running else { return }
-            self.engine.inputNode.removeTap(onBus: 0)
-            self.installMicTap()
-            try? self.engine.start()
-            self.voice.play()
-            self.music.play()
+        configChange = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange,
+                                                              object: fresh.engine, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.restart() }
         }
-        NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) {
-            [weak self] note in
-            // A call or Siri took the audio; when it's back, so are we.
-            guard let self, let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
-                  AVAudioSession.InterruptionType(rawValue: raw) == .ended else { return }
-            try? AVAudioSession.sharedInstance().setActive(true)
-            try? self.engine.start()
-            self.voice.play()
-            self.music.play()
+        if !fresh.engine.isRunning { restart() }  // it changed before we were listening
+    }
+
+    /// The same engine again; if it doesn't come back, a new one; if that doesn't either, onFailed.
+    @MainActor
+    private func restart() {
+        guard wanted, !interrupted else { return }  // during a call: when it ends
+        VoiceLog.write("audio: stopped by iOS (route change or call), starting it again")
+        guard !restarting else { again = true; return }
+        restarting = true
+        let mine = turn.value
+        Task { @MainActor in
+            await self.bringBack(mine)
+            self.restarting = false
+            let more = self.again
+            self.again = false
+            if more, self.graph?.engine.isRunning != true { self.restart() }
+        }
+    }
+
+    @MainActor
+    private func bringBack(_ mine: Int) async {
+        let old = graph
+        if let old, (try? await onQueue({ () throws -> Void in
+            // Headphones in or out: echo cancellation has to follow, on a new engine.
+            if old.echoCancel == Self.onBluetooth { throw VoiceGraph.Failure.silent }
+            try old.resume()
+        })) != nil { return }
+        guard turn.value == mine, !interrupted else { return }
+        graph = nil  // her words meanwhile are dropped, not queued on an engine that's going
+        do {
+            let fresh = try await onQueue {
+                old?.tearDown()
+                return try self.build(mine)
+            }
+            guard turn.value == mine else {
+                Self.queue.async { fresh.tearDown() }
+                return
+            }
+            adopt(fresh)
+        } catch {
+            guard turn.value == mine else { return }
+            if !interrupted { onFailed?() }
+        }
+    }
+
+    private func onQueue<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
+        try await withCheckedThrowingContinuation { done in
+            Self.queue.async { done.resume(with: Result(catching: work)) }
         }
     }
 
     /// The mic, framed for the server. The converter is made from the first real buffer's format: asked up front, on
     /// the very first run (before iOS had the mic permission) the format was empty and no frame ever went up.
-    private func installMicTap() {
-        let input = engine.inputNode
-        input.installTap(onBus: 0, bufferSize: 1024, format: nil) { [weak self] buffer, _ in
-            guard let self else { return }
-            self.micLevel = Self.level(buffer)
-            if self.framer == nil || self.framerFormat != buffer.format {
-                self.framer = MicFramer(input: buffer.format)
-                self.framerFormat = buffer.format
-            }
-            for frame in self.framer?.frames(from: buffer) ?? [] {
-                self.framesOut += 1
-                self.onFrame?(frame)
-            }
+    private func mic(_ buffer: AVAudioPCMBuffer) {
+        micLevel = Self.level(buffer)
+        if framer == nil || framerFormat != buffer.format {
+            framer = MicFramer(input: buffer.format)
+            framerFormat = buffer.format
+        }
+        for frame in framer?.frames(from: buffer) ?? [] {
+            framesOut += 1
+            onFrame?(frame)
         }
     }
 
     /// For the server's log: what the mic looks like and how much has gone up.
+    @MainActor
     var micReport: String {
         let f = framerFormat
-        return "\(Int(f?.sampleRate ?? 0)) Hz x\(f?.channelCount ?? 0), \(framesOut) frames"
+        return "\(Int(f?.sampleRate ?? 0)) Hz x\(f?.channelCount ?? 0), \(framesOut) frames, start \(graph?.attempt ?? 0), echo \(graph?.echoCancel == false ? "off" : "on")"
     }
 
     @MainActor
     func stop() {
-        guard running else { return }
-        engine.inputNode.removeTap(onBus: 0)
-        engine.mainMixerNode.removeTap(onBus: 0)
-        engine.stop()
-        running = false
+        guard wanted else { return }
+        wanted = false
+        turn.add()
+        let old = graph
+        old?.voice.stop()  // silent now; the rest can take its time
+        old?.music.stop()
+        graph = nil
         stopVoice()
-        Self.playbackOnly()  // music on this iPhone goes back to AirPods in full quality
+        if let configChange { NotificationCenter.default.removeObserver(configChange) }
+        configChange = nil
+        AudioHold.shared.unlisten("voice")
+        Self.queue.async {
+            old?.tearDown()
+            Self.playbackOnly()  // music on this iPhone goes back to AirPods in full quality
+        }
     }
 
     /// Playback only: what the app runs with while voice mode is closed.
@@ -126,16 +239,17 @@ final class VoiceAudio: @unchecked Sendable {
     /// One WAV piece of her reply, queued after what's playing; its length (for the page's captions).
     @MainActor
     func playVoice(_ piece: WAVPiece) -> Double {
-        guard running, let buffer = convert(piece) else { return 0 }
+        guard graph != nil, let buffer = convert(piece) else { return 0 }
         schedule(buffer)
         return Double(buffer.frameLength) / Self.rate
     }
 
     @MainActor
     private func schedule(_ buffer: AVAudioPCMBuffer) {
+        guard let graph else { return }
         let gen = generation
         pending += 1
-        voice.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+        graph.voice.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
             DispatchQueue.main.async {
                 guard let self, self.generation == gen else { return }
                 self.pending = max(0, self.pending - 1)
@@ -167,8 +281,16 @@ final class VoiceAudio: @unchecked Sendable {
     @MainActor
     func stopVoice() {
         generation += 1
-        voice.stop()
-        if running { voice.play() }
+        if let graph {
+            graph.voice.stop()
+            Self.queue.async { [weak self] in  // ready for her next words
+                guard !graph.play(graph.voice) else { return }
+                DispatchQueue.main.async {
+                    guard let self, self.graph === graph else { return }
+                    self.restart()
+                }
+            }
+        }
         pending = 0
         ended = false
         started = false
@@ -176,8 +298,9 @@ final class VoiceAudio: @unchecked Sendable {
 
     // ---- the Mac's music on a stand ("MUS0" + 24 kHz mono int16) ----
 
+    @MainActor
     func playMusic(_ pcm: Data) {
-        guard running else { return }
+        guard let graph else { return }
         let n = pcm.count / 2
         guard n > 0, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(n)) else { return }
         buffer.frameLength = AVAudioFrameCount(n)
@@ -186,10 +309,14 @@ final class VoiceAudio: @unchecked Sendable {
             let s = raw.bindMemory(to: Int16.self)
             for i in 0..<n { out[i] = Float(Int16(littleEndian: s[i])) / 32768 }
         }
-        music.scheduleBuffer(buffer)
+        graph.music.scheduleBuffer(buffer)
     }
 
-    func duckMusic(_ gain: Double) { music.volume = Float(max(0, min(1, gain))) }
+    @MainActor
+    func duckMusic(_ gain: Double) {
+        musicGain = Float(max(0, min(1, gain)))
+        graph?.music.volume = musicGain
+    }
 
     // ---- alarms and cues ----
 
@@ -197,7 +324,7 @@ final class VoiceAudio: @unchecked Sendable {
     @MainActor
     func playAlarm(_ wav: Data, name: String, gain: Double) -> Double {
         if alarms[name] == nil, let piece = WAVPiece(wav), let buffer = convert(piece) { alarms[name] = buffer }
-        guard running, let buffer = alarms[name], gain > 0 else { return 0 }
+        guard graph != nil, let buffer = alarms[name], gain > 0 else { return 0 }
         let copy = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: buffer.frameLength)!
         copy.frameLength = buffer.frameLength
         for i in 0..<Int(buffer.frameLength) { copy.floatChannelData![0][i] = buffer.floatChannelData![0][i] * Float(gain) }

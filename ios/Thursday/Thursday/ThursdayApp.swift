@@ -12,10 +12,8 @@ struct ThursdayApp: App {
     @State private var model = AppModel()
 
     init() {
-        // Plain playback until voice mode opens (VoiceAudio switches to recording then, and back after): music keeps
-        // going in the background and through the silent switch, and goes to AirPods in full quality the moment
-        // they're in (recording without letting them be a headset sent everything to the speaker, 2026-12-24).
-        VoiceAudio.playbackOnly()
+        VoiceLog.write("app: launched, build \(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?")")
+        VoiceIntents.openVoice = { VoiceLink.open($0) }  // Siri, Shortcuts, the control
         // A Live Activity left from before (a reinstall, a crash) keeps showing its old snapshot: end them all at launch;
         // voice mode starts a fresh one.
         Task {
@@ -27,6 +25,11 @@ struct ThursdayApp: App {
         WindowGroup {
             RootView()
                 .environment(model)
+                // Plain playback until voice mode opens (VoiceAudio switches to recording then, and back after): music keeps
+                // going in the background and through the silent switch, and goes to AirPods in full quality the moment
+                // they're in (recording without letting them be a headset sent everything to the speaker, 2026-12-24).
+                // Not in init: "pause THURSDAY" to Siri can start the app unseen, and it would stop another app's sound.
+                .onAppear { VoiceAudio.playbackOnly() }
                 .onOpenURL { url in
                     // A widget: thursday://voice or thursday://stand opens voice mode (the page's own #voice / #stand).
                     if let host = url.host, ["voice", "stand"].contains(host) { VoiceLink.open("#" + host) }
@@ -41,12 +44,32 @@ struct RootView: View {
 
     var body: some View {
         if let credentials = model.credentials {
-            WebShell(url: credentials.server, token: credentials.token)
-                .ignoresSafeArea()  // the page pads itself for the notch and home bar (viewport-fit=cover)
-                .background(Color("Ground"))
+            PageView(credentials: credentials)
         } else {
             PairView()
         }
+    }
+}
+
+/// The page, and over it the connecting and can't-reach-your-Mac screen until it's up.
+struct PageView: View {
+    let credentials: Credentials
+    @State private var status: PageStatus
+
+    init(credentials: Credentials) {
+        self.credentials = credentials
+        _status = State(initialValue: PageStatus(home: credentials.server))
+    }
+
+    var body: some View {
+        ZStack {
+            WebShell(url: credentials.server, token: credentials.token, status: status)
+                .ignoresSafeArea()  // the page pads itself for the notch and home bar (viewport-fit=cover)
+                .background(Color("Ground"))
+                .accessibilityHidden(status.phase != .ready)
+            if status.phase != .ready { ConnectView(status: status).transition(.opacity) }
+        }
+        .animation(.easeOut(duration: 0.25), value: status.phase == .ready)
     }
 }
 
@@ -54,10 +77,18 @@ struct RootView: View {
 @MainActor
 enum VoiceLink {
     static let note = Notification.Name("thursdayVoiceLink")
-    static var pending: String?
+    private static var asked: (hash: String, at: Date)?
+
+    /// Given once, and only while he'd still expect it: not minutes later, when the Mac can be reached again.
+    static func take() -> String? {
+        defer { asked = nil }
+        guard let asked, -asked.at.timeIntervalSinceNow < 60 else { return nil }
+        return asked.hash
+    }
 
     static func open(_ hash: String) {
-        pending = hash
+        VoiceLog.write("link: \(hash)")
+        asked = (hash, Date())
         NotificationCenter.default.post(name: note, object: nil)
     }
 }

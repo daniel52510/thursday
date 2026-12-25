@@ -10,6 +10,7 @@ struct ThursdayWidgets: WidgetBundle {
         TalkWidget()
         TodayWidget()
         MusicWidget()
+        TalkControl()
     }
 }
 
@@ -19,7 +20,7 @@ struct VoiceLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: ThursdayActivity.self) { context in
             LockView(content: context.state)
-                .activityBackgroundTint(Palette.ground)
+                .activityBackgroundTint(context.state.stand && context.state.state == "wake" ? Palette.night : Palette.ground)
                 .activitySystemActionForegroundColor(Palette.ink)
         } dynamicIsland: { context in
             DynamicIsland {
@@ -52,6 +53,8 @@ struct VoiceLiveActivity: Widget {
 
 enum Palette {
     static let ground = Color(red: 0x12 / 255, green: 0x11 / 255, blue: 0x0E / 255)
+    static let night = Color(red: 0x0A / 255, green: 0x09 / 255, blue: 0x07 / 255)  // the stand
+    static let band = Color(red: 0xB8 / 255, green: 0x30 / 255, blue: 0x1F / 255)
     static let ink = Color(red: 0xF0 / 255, green: 0xEC / 255, blue: 0xE3 / 255)
     static let muted = Color(red: 0xA8 / 255, green: 0xA3 / 255, blue: 0x96 / 255)
     static let signal = Color(red: 0xE8 / 255, green: 0x45 / 255, blue: 0x3A / 255)
@@ -63,9 +66,23 @@ enum Palette {
 struct MusicRow: View {
     let song: String
     let playing: Bool
+    var art = ""
+    @Environment(\.isLuminanceReduced) private var dimmed
+
+    private var cover: UIImage? {
+        art.isEmpty ? nil : WidgetLink.artFile(art).flatMap { UIImage(contentsOfFile: $0.path) }
+    }
+
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: "music.note").font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.muted)
+            if let cover {
+                Image(uiImage: cover).resizable().scaledToFill().frame(width: 34, height: 34)
+                    .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .opacity(dimmed ? 0.55 : 1)
+                    .accessibilityHidden(true)
+            } else {
+                Image(systemName: "music.note").font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.muted)
+            }
             Text(song).font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.ink).lineLimit(1)
             Spacer(minLength: 4)
             Button(intent: MusicToggleIntent()) {
@@ -113,46 +130,29 @@ private func words(_ state: String) -> String {
 struct LockView: View {
     let content: ThursdayActivity.ContentState
     @Environment(\.isLuminanceReduced) private var dimmed  // the always-on display: quieter
+    @Environment(\.isActivityFullscreen) private var full  // StandBy, once tapped open
 
     var body: some View {
         if content.stand && content.state == "wake" { standClock } else { card }
     }
 
-    /// The stand waiting for "Hey THURSDAY", as on the web stand: her planet, the clock, and around it the next alarm,
-    /// running timers (iOS counts them down itself), the music and her thought. StandBy shows it full screen.
+    /// The stand waiting for "Hey THURSDAY" (HorizonCard): the clock, and her moons on what matters soonest: running
+    /// timers (iOS counts them down itself), her thought, the next alarm, today's next event.
     private var standClock: some View {
-        HStack(spacing: 16) {
-            Image("Planet").resizable().scaledToFit().frame(width: 118)
-                .opacity(dimmed ? 0.55 : 1)
-            VStack(alignment: .leading, spacing: 6) {
-                Text(Date.now, style: .time)
-                    .font(.system(size: 42, weight: .light))
-                    .monospacedDigit()
-                    .foregroundStyle(dimmed ? Palette.muted : Palette.ink)
-                Text(content.thought ? "She has a thought · say “Hey THURSDAY”" : "Say “Hey THURSDAY”")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(content.thought ? Palette.amber : Palette.muted)
-                HStack(spacing: 6) {
-                    if !content.alarm.isEmpty { Chip(icon: "bell.fill") { Text("Alarm \(content.alarm)") } }
-                    ForEach(content.timers, id: \.self) { t in
-                        Chip(icon: "timer", hot: t.done || t.ends <= .now) {
-                            if t.done || t.ends <= .now {
-                                Text("\(t.label.isEmpty ? "Timer" : t.label) done")
-                            } else {
-                                HStack(spacing: 4) {
-                                    Text(timerInterval: Date.now...t.ends, countsDown: true).monospacedDigit()
-                                    if !t.label.isEmpty { Text(t.label).foregroundStyle(Palette.muted) }
-                                }
-                            }
-                        }
-                    }
-                }
-                if !content.song.isEmpty { MusicRow(song: content.song, playing: content.playing) }
-            }
-            Spacer(minLength: 0)
+        HorizonCard(moons: moons, hasMusic: !content.song.isEmpty, full: full, dimmed: dimmed) {
+            MusicRow(song: content.song, playing: content.playing, art: content.art)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+    }
+
+    private var moons: [HorizonCard<MusicRow>.Moon] {
+        var all: [HorizonCard<MusicRow>.Moon] = content.timers.map { t in
+            let over = t.done || t.ends <= .now
+            return .init(name: t.label.isEmpty ? "Timer" : t.label, mark: over ? .text("Done") : .countdown(t.ends), color: over ? Palette.orange : nil)
+        }
+        if content.thought { all.append(.init(name: "She has", mark: .text("a thought"), color: Palette.amber)) }
+        if !content.alarm.isEmpty { all.append(.init(name: "Alarm", mark: .text(content.alarm))) }
+        if !content.event.isEmpty { all.append(.init(name: content.event, mark: .text(content.eventTime))) }
+        return all
     }
 
     private var card: some View {
@@ -173,7 +173,7 @@ struct LockView: View {
                     .foregroundStyle(Palette.ink)
                     .lineLimit(3)
             }
-            if !content.song.isEmpty { MusicRow(song: content.song, playing: content.playing) }
+            if !content.song.isEmpty { MusicRow(song: content.song, playing: content.playing, art: content.art) }
             Buttons(state: content.state)
         }
         .padding(16)

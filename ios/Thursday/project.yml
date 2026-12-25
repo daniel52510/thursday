@@ -33,6 +33,7 @@ targets:
         CODE_SIGN_STYLE: Automatic
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ENABLE_PREVIEWS: NO
+        SWIFT_OBJC_BRIDGING_HEADER: Thursday/Thursday-Bridging-Header.h  # AudioPlay: catches what Swift can't
     entitlements:
       # The app group: the widgets read the login and the last snapshot the app shares (Shared/WidgetLink.swift).
       path: Thursday/Thursday.entitlements
@@ -92,5 +93,6 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true  # the widgets ask THURSDAY on the LAN, as the app does
+        UIAppFonts: [Newsreader.ttf]  # HorizonCard's clock; made by scripts/make_ios_font.swift
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension

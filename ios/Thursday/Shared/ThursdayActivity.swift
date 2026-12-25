@@ -13,9 +13,12 @@ struct ThursdayActivity: ActivityAttributes {
         var stand: Bool
         // What the stand shows around the clock (the web stand's chips), kept current by the app.
         var alarm: String = ""          // the next alarm within 12 h, "6:30"
+        var event: String = ""          // today's next event, "Dentist"
+        var eventTime: String = ""      // "2:30"
         var timers: [Countdown] = []    // the soonest two
         var song: String = ""           // "Says · Nils Frahm" while there's music
         var playing: Bool = false       // the music is playing (not paused)
+        var art: String = ""            // its cover, a file in the app group (WidgetLink.artFile)
         var thought: Bool = false       // she has something for him (the dot)
     }
 
@@ -30,6 +33,8 @@ struct ThursdayActivity: ActivityAttributes {
 /// the widget extension only shows them.
 enum VoiceIntents {
     nonisolated(unsafe) static var handler: ((String) async -> Void)?
+    /// Opens voice mode ("#voice" or "#stand"); set by the app as it launches (Siri, Shortcuts, the control).
+    @MainActor static var openVoice: (String) -> Void = { _ in }
 }
 
 struct StopIntent: LiveActivityIntent {

@@ -23,9 +23,24 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
     private let gate = Gate()
     private let live = LiveVoice()
     private let phone = PhoneMusic()
+    private let art = MusicArt()
+    let volume = PhoneVolume()
+    private let haptics = Haptics()
+    var onPageBuilt: (Bool) -> Void = { _ in }
+    /// For the screen (OnCharger): whether voice mode is on, and whether it's a stand with nobody talking.
+    var onStateChange: () -> Void = {}
+    var isOpen: Bool { socket != nil }
+    var resting: Bool { stand && pageState == "wake" && serverState == "idle" }
+    private var follow: Task<Void, Never>?
+    /// In the app, music plays on this iPhone unless he last chose Speaker or Mac here (kept across launches).
+    private static let phoneKey = "musicOnThisPhone"
+    private var wantsPhone: Bool { UserDefaults.standard.object(forKey: Self.phoneKey) as? Bool ?? true }
+    private var following = false, offered = false
 
     private var pageState = "idle", serverState = "idle"
     private var muted = false, stand = false, connected = false
+    private var since: Date?
+    private var opening = 0  // moves with every open and close: an open that was overtaken stops there
     private var conversationID: String?
     private var alarmSound = ""
 
@@ -40,11 +55,21 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
         }
         audio.onFirstPlayed = { [weak self] in self?.sendRaw(#"{"type":"playback_started"}"#) }
         audio.onDrained = { [weak self] in self?.sendRaw(#"{"type":"playback_ended","underruns":0,"dry_ms":0}"#) }
+        volume.onChange = { [weak self] in self?.tellPagePhone() }
+        audio.onReleased = { [weak self] in
+            guard let self else { return }
+            VoiceLog.write("audio: released; music on this iPhone \(self.phone.on ? "on, playing again" : "off")")
+            self.phone.resume()
+        }
+        audio.onFailed = { [weak self] in
+            self?.close()
+            self?.audioFailed()
+        }
         // The Live Activity's Stop and Reply (ThursdayActivity's intents run here, in the app).
         VoiceIntents.handler = { [weak self] command in await self?.intent(command) }
     }
 
-    private func intent(_ command: String) {
+    private func intent(_ command: String) async {
         switch command {
         case "stop":
             audio.stopVoice()
@@ -53,10 +78,20 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
             Task {
                 let playing = await getJSON("api/music/now")?["playing"] as? Bool ?? false
                 let action = command == "music-next" ? "next" : playing ? "pause" : "resume"
+                if action == "next" { phone.skip() } else { phone.hush(action == "pause") }
                 await post("api/music/control", ["action": action])
+                phone.skipped()
                 try? await Task.sleep(for: .milliseconds(700))
                 await refreshStand()
             }
+        // Siri: this iPhone goes quiet (or is heard) at once; the Mac gets the command itself (MusicCommand).
+        case "music-hush-pause": phone.hush(true)
+        case "music-hush-resume": phone.hush(false)
+        case "music-hush-undo": phone.hush(false)
+        case "music-hush-next": phone.skip()
+        case "music-changed":
+            phone.skipped()
+            if live.running { await refreshStand() }
         case "reply" where serverState == "idle" || serverState == "wake":
             var start: [String: Any] = ["type": "start", "chunked": true, "follow_up": false]
             if let conversationID { start["conversation_id"] = conversationID }
@@ -79,7 +114,26 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
         case "muted": muted = body["on"] as? Bool ?? false; updateGate()
         case "stop-audio": audio.stopVoice()
         case "cue": audio.cue(body["name"] as? String ?? "")
-        case "phone-music": Task { await phoneMusic(body["on"] as? Bool ?? false) }
+        case "phone-music":
+            let on = body["on"] as? Bool ?? false
+            VoiceLog.write("music: This iPhone \(on ? "chosen" : "left")")
+            UserDefaults.standard.set(on, forKey: Self.phoneKey)
+            Task { await phoneMusic(on) }
+        case "phone-follow": Task { await followMusic() }
+        case "phone-music-control":
+            switch body["action"] as? String {
+            case "pause": phone.hush(true)
+            case "resume": phone.hush(false)
+            case "skip": phone.skip()
+            case "skipped": phone.skipped()
+            default: break
+            }
+        case "share": ShareSheet.show(body["text"] as? String ?? "", over: web?.window?.rootViewController)
+        case "haptic": haptics.play(body["kind"] as? String ?? "")
+        case "haptic-ready": haptics.ready(body["kind"] as? String ?? "")
+        case "page-built": onPageBuilt(body["ok"] as? Bool ?? false)
+        case "page-note": VoiceLog.write("page: \((body["text"] as? String ?? "").prefix(60))")
+        case "phone-volume": if let level = body["level"] as? NSNumber { volume.set(level.intValue) }
         default: break
         }
     }
@@ -89,13 +143,25 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
             if connected { emit(["kind": "open"]) }
             return
         }
+        opening += 1
+        let mine = opening
         // The mic permission first, and waited for: starting the engine without it gave a mic with no format.
         guard await AVAudioApplication.requestRecordPermission() else {
-            emit(["kind": "mic-denied"])
+            if opening == mine { emit(["kind": "mic-denied"]) }
             return
         }
-        do { try audio.start() } catch { emit(["kind": "close", "code": 4000]); return }
-        let socket = VoiceSocket(request: await request())
+        guard opening == mine else { return }  // closed while iOS was asking
+        VoiceLog.write("audio: opening voice, music on this iPhone \(phone.on ? "on" : "off")")
+        do { try await audio.start() } catch {
+            if opening == mine { audioFailed() }
+            return
+        }
+        since = Date()
+        phone.resume()  // switching to the mic can pause it
+        guard opening == mine else { return }  // closed while the audio came up: close() has stopped it
+        let voiceRequest = await request()
+        guard opening == mine else { return }
+        let socket = VoiceSocket(request: voiceRequest)
         self.socket = socket
         events = Task { [weak self] in
             for await event in socket.events { self?.handle(event) }
@@ -112,6 +178,13 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
         startPolling()
     }
 
+    /// No sound from iOS: the page's socket closes, so it tries again in 2 s as for a lost connection, but says why.
+    private func audioFailed() {
+        emit(["kind": "close", "code": 4000])
+        web?.evaluateJavaScript("V.open && figError('Audio didn\\'t start', 'iOS isn\\'t giving THURSDAY the sound yet. Trying again.')",
+                                completionHandler: nil)
+    }
+
     /// The alarm chip and the music line, also with the screen locked: each minute, every 15 s while music is on.
     private func startPolling() {
         guard poll == nil else { return }
@@ -124,10 +197,58 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
         }
     }
 
+    /// The server keeps "This iPhone" chosen when the app closes, but nothing played here until he chose another place
+    /// and came back. While the app is in front and he had it on here: if music plays for the phone, play it.
+    func pageLoaded() {
+        tellPagePhone()
+        guard follow == nil else { return }
+        NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.offered = false
+                self?.tellPagePhone()
+            }
+        }
+        follow = Task { [weak self] in
+            while !Task.isCancelled {
+                self?.tellPagePhone()
+                await self?.followMusic()
+                try? await Task.sleep(for: .seconds(5))
+            }
+        }
+    }
+
+    private func followMusic() async {
+        guard wantsPhone, !following, UIApplication.shared.applicationState == .active else { return }
+        following = true
+        defer { following = false }
+        guard let now = await getJSON("api/music/now"), let output = now["output"] as? String, wantsPhone else { return }
+        let playing = now["playing"] as? Bool == true
+        if output == "phone" {
+            offered = true
+            if playing, phone.on { phone.macIsPlaying() }
+            if playing, !phone.on {
+                VoiceLog.write("music: playing for the phone: starting it here")
+                await phoneMusic(true)
+            }
+        } else if !playing, !offered {
+            // The default, once each time the app comes to the front. Music already playing on a speaker stays there.
+            offered = true
+            VoiceLog.write("music: \(output) was chosen and quiet: This iPhone is the default")
+            await post("api/music/control", ["action": "output", "where": "phone"])
+        }
+    }
+
+    private func tellPagePhone() {
+        // The phone's volume and whether it plays here: the page's sliders show it (MusicPage).
+        web?.evaluateJavaScript("window.__thursdayPhone && window.__thursdayPhone({ level: \(volume.level.map(String.init) ?? "null"), listening: \(phone.on) })",
+                                completionHandler: nil)
+    }
+
     /// "This iPhone" in the music sheet: played here (PhoneMusic), with THURSDAY's Live Activity as its controls.
     private func phoneMusic(_ on: Bool) async {
         guard on else {
             phone.stop()
+            tellPagePhone()
             if socket == nil { live.end(); poll?.cancel(); poll = nil }  // voice mode isn't open: nothing left to show
             else { await refreshStand() }
             return
@@ -136,6 +257,7 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
         if !token.isEmpty { headers["Authorization"] = "Bearer \(token)" }
         else if let cookie = await request().value(forHTTPHeaderField: "Cookie") { headers["Cookie"] = cookie }
         phone.start(server: server, headers: headers)
+        tellPagePhone()
         live.start(stand: stand)
         startPolling()
         await refreshStand()
@@ -186,7 +308,7 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
     private func refreshStand() async {
         if let next = await getJSON("api/alarms/next"), let at = next["at"] as? String,
            let date = ISO8601DateFormatter.flexible.date(from: at), date.timeIntervalSinceNow < 12 * 3600 {
-            live.stand(alarm: date.formatted(date: .omitted, time: .shortened))
+            live.stand(alarm: date.formatted(Clock.format))
         } else {
             live.stand(alarm: "")
         }
@@ -194,12 +316,25 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
         if let now = await getJSON("api/music/now"), now["connected"] as? Bool == true, let title = now["title"] as? String,
            now["playing"] as? Bool == true || phone.on {
             let artist = now["artist"] as? String ?? ""
-            live.stand(song: artist.isEmpty ? title : "\(title) · \(artist)", playing: now["playing"] as? Bool ?? false)
+            let address = now["art"] as? String ?? "", cover = art.ready(address)
+            live.stand(song: artist.isEmpty ? title : "\(title) · \(artist)", playing: now["playing"] as? Bool ?? false, art: cover ?? "")
+            if cover == nil, live.running {  // the song shows at once, its cover when it's here
+                Task {
+                    let file = await art.fetch(address)
+                    if !file.isEmpty { live.stand(art: file) }
+                }
+            }
         } else {
-            live.stand(song: "", playing: false)
+            live.stand(song: "", playing: false, art: "")
         }
         if let timers = await getJSON("api/timers") { standChips(String(decoding: (try? JSONSerialization.data(withJSONObject: timers)) ?? Data(), as: UTF8.self)) }
         await WidgetLink.refresh()  // the widgets too, when what they show changed
+        // Today's next event, from the same answer the widgets show.
+        if let s = WidgetLink.cache, let start = s.eventStart, start > .now, start.timeIntervalSinceNow < 12 * 3600 {
+            live.stand(event: s.event, eventTime: s.eventTime)
+        } else {
+            live.stand(event: "", eventTime: "")
+        }
     }
 
     private func getJSON(_ path: String) async -> [String: Any]? {
@@ -211,6 +346,9 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
     }
 
     private func close() {
+        opening += 1
+        if let since { VoiceLog.write("audio: closing voice after \(Int(-since.timeIntervalSinceNow)) s, mic \(audio.micReport)") }
+        since = nil
         events?.cancel()
         if !phone.on { poll?.cancel(); poll = nil }  // music on this iPhone keeps its card going
         levels?.invalidate()
@@ -358,7 +496,7 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
         }
     }
 
-    private func authorize(_ req: inout URLRequest) async {
+    func authorize(_ req: inout URLRequest) async {
         if !token.isEmpty { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization"); return }
         let ws = await request()
         if let cookie = ws.value(forHTTPHeaderField: "Cookie") { req.setValue(cookie, forHTTPHeaderField: "Cookie") }
@@ -369,6 +507,7 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
     private func updateGate() {
         let live = ["listening", "thinking", "speaking"].contains(serverState) || ["listening", "wake"].contains(pageState) || stand
         gate.open = socket != nil && connected && !muted && live
+        onStateChange()
     }
 
     private func emit(_ object: [String: Any]) {

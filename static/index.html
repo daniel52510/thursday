@@ -27,14 +27,16 @@
 <link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="/assets/splash/splash-828x1792.png">
 <link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="/assets/splash/splash-750x1334.png">
 <title>THURSDAY</title>
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css"
-      integrity="sha384-wH75j6z1lH97ZOpMOInqhgKzFkAInZPPSPlZpYKYTOqsaizPvhQZmAtLcPKXpLyH" crossorigin="anonymous">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"
-        integrity="sha384-/TQbtLCAerC3jgaim+N78RZSDYV7ryeoBCVqTuzRrFec2akfBkHS7ACQ3PQhvMVi" crossorigin="anonymous"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js"
-        integrity="sha384-+VfUPEb0PdtChMwmBcBmykRMDd+v6D/oFmB3rZM/puCMDYcIvF968OimRh4KQY9a" crossorigin="anonymous"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"
-        integrity="sha384-F/bZzf7p3Joyp5psL90p/p89AZJsndkSoGwRpXcZhleCWhd8SnRuoYo4d0yirjJp" crossorigin="anonymous"></script>
+<!-- Served from here, not a CDN (2026-12-24): one outside file that didn't load left the app an empty page. The version is in
+     the name (cached for good); a new version is a new file and a new integrity hash. -->
+<link rel="stylesheet" href="/assets/vendor/highlight-11.9.0-github-dark.min.css"
+      integrity="sha384-wH75j6z1lH97ZOpMOInqhgKzFkAInZPPSPlZpYKYTOqsaizPvhQZmAtLcPKXpLyH">
+<script src="/assets/vendor/marked-12.0.2.min.js"
+        integrity="sha384-/TQbtLCAerC3jgaim+N78RZSDYV7ryeoBCVqTuzRrFec2akfBkHS7ACQ3PQhvMVi"></script>
+<script src="/assets/vendor/dompurify-3.1.6.min.js"
+        integrity="sha384-+VfUPEb0PdtChMwmBcBmykRMDd+v6D/oFmB3rZM/puCMDYcIvF968OimRh4KQY9a"></script>
+<script src="/assets/vendor/highlight-11.9.0.min.js"
+        integrity="sha384-F/bZzf7p3Joyp5psL90p/p89AZJsndkSoGwRpXcZhleCWhd8SnRuoYo4d0yirjJp"></script>
 <style>
   /* Fonts are self-hosted (assets/fonts, OFL): no font request ever leaves the house. */
   @font-face { font-family: "Newsreader"; src: url(/assets/fonts/newsreader-latin-400-normal.woff2) format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
@@ -6018,5 +6020,1292 @@ new MutationObserver(() => {
   if ($("agNote").textContent !== AG_HINT) agNoteTimer = setTimeout(() => { $("agNote").textContent = AG_HINT; }, 9000);
 }).observe($("agNote"), { childList: true, characterData: true, subtree: true });
 </script>
+<!-- page fixes: begin -->
+<!-- Written by scripts/page_fixes.py from the iPhone app's scripts: change them there, not here. -->
+<script>
+if (!window.webkit?.messageHandlers?.thursday) {  // the app adds its own
+  const thpToApp = (m) => {
+    if (m.cmd === "share") navigator.share?.({ text: m.text }).catch(() => {});  // closed without sharing: fine
+    else if (m.cmd === "page-note" && !m.text.endsWith("ready")) console.warn("page fixes:", m.text);
+  };
+  if (!navigator.share) document.head.insertAdjacentHTML("beforeend", "<style>.thp-share { display: none; }</style>");
+  // PageFixes.swift
+(() => {
+  const note = (text) => thpToApp({ cmd: "page-note", text });
+  try {
+    nativeClock.suspend ||= () => Promise.resolve();
+
+    regenerate = async function (a) {
+      let u = a.previousElementSibling;
+      while (u && !u.classList.contains("user")) u = u.previousElementSibling;
+      if (!u) return;
+      const t = u.querySelector(".body")?.textContent, atts = u.atts;
+      if ((t || atts) && await rewindTo(u)) send(t, atts);
+    };
+
+    const css = document.createElement("style");
+    css.textContent = `
+      .thp-load { display: grid; gap: 34px; padding: 4px 0; animation: thp-in .2s ease-out; }
+      .thp-load .thinking-shimmer:nth-child(even) { width: 60%; justify-self: end; align-items: flex-end; }
+      .thp-fail { margin: 22vh auto 0; max-width: 300px; display: grid; justify-items: center; gap: 8px; text-align: center; animation: thp-in .2s ease-out; }
+      .thp-fail b { font: 600 18px/1.35 var(--sans); color: var(--text); }
+      .thp-fail span { font: 400 15px/1.5 var(--sans); color: var(--text-muted); }
+      .thp-fail button { margin-top: 10px; min-height: 44px; padding: 0 22px; border-radius: 999px; font: 500 15px var(--sans);
+        background: var(--inverse-bg); color: var(--inverse-text); }
+      @keyframes thp-in { from { opacity: 0; } }`;
+    document.head.append(css);
+
+    const TIMEOUT = window.__thpTimeout || 12000;
+    let turn = 0;
+    const clearNotes = () => thread.querySelectorAll(".thp-load, .thp-fail").forEach((n) => n.remove());
+    const loading = () => {
+      clearNotes();
+      const box = document.createElement("div");
+      box.className = "thp-load"; box.setAttribute("role", "status"); box.setAttribute("aria-label", "Loading the chat");
+      box.innerHTML = `<div class="thinking-shimmer"><i></i><i></i><i></i></div>`.repeat(3);
+      thread.prepend(box);
+    };
+    const failed = (id) => {
+      clearNotes();
+      const box = document.createElement("div");
+      box.className = "thp-fail"; box.setAttribute("role", "alert");
+      box.innerHTML = `<b>Couldn’t load this chat</b><span>Your Mac didn’t answer. Nothing is lost.</span><button type="button">Try again</button>`;
+      box.lastChild.onclick = () => openConversation(id);
+      thread.prepend(box);
+    };
+
+    openConversation = async function (id) {
+      const mine = ++turn, still = () => mine === turn && conversationId === id;
+      closeAgentic();
+      if (controller) controller.abort();
+      setConversation(id);
+      thread.innerHTML = "";
+      setEmpty(false);
+      closeNav();
+      const wait = setTimeout(() => { if (still()) loading(); }, 150);  // a quick answer needs no placeholder
+      try {
+        const res = await api(`/api/conversations/${encodeURIComponent(id)}/messages`, { signal: AbortSignal.timeout(TIMEOUT) });
+        if (!still()) return;
+        if (res.status === 404) { conversations = conversations.filter((x) => x.id !== id); newChat(); return; }
+        if (!res.ok) throw new Error(`server returned ${res.status}`);
+        const rows = await res.json();
+        if (!still()) return;
+        const sent = [...thread.querySelectorAll(":scope > .msg")];  // said while it was loading: stays last
+        thread.innerHTML = "";
+        window.__thpQuiet = true;  // the whole chat fades in as one (ChatPage eases in new messages)
+        try {
+          for (const r of rows) {
+            if (r.role === "user") addUser(r.content, false, r.attachments);
+            else { const v = addAssistant(); v.set(r.content); v.finish(); }
+          }
+        } finally { window.__thpQuiet = false; }
+        if (!calm.matches) thread.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: "ease-out" });
+        thread.append(...sent);
+        setEmpty(!rows.length && !sent.length);
+        scrollDown(true);
+      } catch { if (still()) failed(id); }
+      finally { clearTimeout(wait); }
+    };
+
+    // A list that couldn't be asked for isn't an empty one.
+    loadConversations = async function () {
+      try {
+        const res = await api("/api/conversations");
+        if (!res.ok) throw new Error();
+        conversations = await res.json();
+      } catch {
+        if (!conversations.length) { convList.innerHTML = `<div class="conv-empty">Couldn’t load your conversations</div>`; return; }
+      }
+      renderConversations();
+    };
+
+    // At launch the page asks a few things before it opens the last chat: show that chat loading, not the greeting.
+    if (conversationId && !location.hash && !thread.children.length) {
+      const id = conversationId, mine = turn;
+      setEmpty(false); loading();
+      setTimeout(() => { if (turn === mine && conversationId === id && thread.querySelector(".thp-load")) failed(id); }, TIMEOUT);
+    }
+    note("page fixes ready");
+  } catch (err) { note("page fixes failed: " + err.message); }
+})();
+  // ChatPage.swift
+(() => {
+  const post = (m) => thpToApp(m);
+  try {
+    const css = document.createElement("style");
+    css.textContent = `
+      .msg.user.thp-new { animation: thp-rise .24s cubic-bezier(.2,.8,.2,1); }
+      .msg.assistant.thp-new { animation: thp-appear .24s ease-out; }
+      @keyframes thp-rise { from { opacity: 0; transform: translateY(10px); } }
+      @keyframes thp-appear { from { opacity: 0; } }
+      .msg.assistant .actions { transition: opacity .2s var(--ease); }
+      .msg.assistant:has(.md.cursor) .actions, .msg.assistant:has(.thinking-shimmer) .actions { opacity: 0; pointer-events: none; }
+      .md.cursor pre:not(:has(.code-head)) { padding-top: 45px; }  /* room for its header, so finishing doesn't jump */
+      main > header { position: relative; z-index: 2; }
+      main > header::after, .composer-wrap::before { content: ""; position: absolute; left: 0; right: 0; height: 18px; pointer-events: none; }
+      main > header::after { top: 100%; background: linear-gradient(var(--bg), transparent); }
+      .composer-wrap { position: relative; }
+      .composer-wrap::before { bottom: 100%; background: linear-gradient(transparent, var(--bg)); }
+      .thp-jump { position: absolute; left: 50%; bottom: calc(100% + 12px); width: 44px; height: 44px; margin-left: -22px; z-index: 3; border-radius: 999px;
+        display: grid; place-items: center; background: var(--surface); color: var(--text); border: 1px solid var(--rule-strong);
+        box-shadow: 0 6px 20px -8px rgba(0,0,0,.45); opacity: 0; transform: translateY(8px) scale(.92); visibility: hidden;
+        transition: opacity .18s var(--ease), transform .18s var(--ease), visibility 0s .18s; }
+      .thp-jump.on { opacity: 1; transform: none; visibility: visible; transition-delay: 0s; }
+      body.is-empty .thp-jump { display: none; }
+      .thp-err { display: grid; justify-items: start; gap: 4px; padding: 12px 16px 14px; border-radius: 16px; background: var(--soft); max-width: 360px; animation: thp-appear .2s ease-out; }
+      .thp-err b { font: 600 15px/1.4 var(--sans); color: var(--text); }
+      .thp-err span { font: 400 14px/1.45 var(--sans); color: var(--text-muted); overflow-wrap: anywhere; }
+      .thp-err button { margin-top: 8px; min-height: 44px; padding: 0 20px; border-radius: 999px; font: 500 15px var(--sans); background: var(--inverse-bg); color: var(--inverse-text); }
+      .thp-err button:disabled { opacity: .55; }
+      .msg.thp-noanswer .actions, .msg.thp-lost .regen { display: none; }
+      .thp-stopped { font: 400 14px var(--sans); color: var(--text-muted); }`;
+    document.head.append(css);
+
+    const ease = (el) => { if (!window.__thpQuiet) { el.classList.add("thp-new"); el.addEventListener("animationend", () => el.classList.remove("thp-new"), { once: true }); } };
+    let starting = null;  // the send() whose messages are being made right now
+    let live = null;      // the send() waiting for its answer
+
+    // ---- messages ----
+    const addU = addUser, addA = addAssistant;
+    addUser = function (text, viaVoice, atts) {
+      addU(text, viaVoice, atts);
+      const m = thread.lastElementChild;
+      m.thpText = text; ease(m);
+      if (starting) starting.user = m;
+    };
+
+    // The reply as he'd paste it: no markdown marks, list numbers kept, no code header.
+    const plain = (md) => {
+      const c = md.cloneNode(true);
+      c.querySelectorAll(".code-head").forEach((n) => n.remove());
+      c.querySelectorAll("li").forEach((li) => {
+        const list = li.parentElement, n = [...list.children].indexOf(li);
+        const mark = document.createTextNode(list.tagName === "OL" ? `${(list.start || 1) + n}. ` : "• ");
+        (li.firstElementChild?.tagName === "P" ? li.firstElementChild : li).prepend(mark);
+      });
+      c.style.cssText = "position:fixed;left:-9999px;top:0;width:600px";
+      document.body.append(c);
+      const text = c.innerText.trim();
+      c.remove();
+      return text;
+    };
+
+    addAssistant = function () {
+      const v = addA(), m = v.el, md = m.querySelector(".md"), s = starting;
+      ease(m);
+      if (s) s.view = v;
+      const share = document.createElement("button");
+      share.className = "icon-btn thp-share"; share.title = "Share"; share.setAttribute("aria-label", "Share");
+      share.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3.5M8 7l4-3.8L16 7M7 10.5H6A1.5 1.5 0 0 0 4.5 12v7A1.5 1.5 0 0 0 6 20.5h12a1.5 1.5 0 0 0 1.5-1.5v-7a1.5 1.5 0 0 0-1.5-1.5h-1"/></svg>`;
+      share.onclick = () => post({ cmd: "share", text: plain(md) });
+      m.querySelector(".regen").before(share);
+
+      // A steady pace: each step shows a part of what's waiting, up to the end of a word.
+      const { append, set, finish, error } = v;
+      let waiting = "", timer = 0, begun = false;
+      const step = () => {
+        timer = 0;
+        if (!waiting) return;
+        let n = Math.max(3, Math.ceil(waiting.length * 0.3));
+        const space = waiting.slice(n, n + 14).search(/\s/);
+        if (space >= 0) n += space + 1;
+        if (/[\uD800-\uDBFF]/.test(waiting[n - 1] || "")) n += 1;  // never half an emoji
+        append(waiting.slice(0, n)); waiting = waiting.slice(n);
+        if (waiting) timer = setTimeout(step, 33);
+      };
+      const drop = () => { clearTimeout(timer); timer = 0; const rest = waiting; waiting = ""; return rest; };
+      v.append = (delta) => {
+        if (!begun) { begun = true; append(delta); return; }  // her first word: at once
+        waiting += delta;
+        if (!timer) timer = setTimeout(step, 33);
+      };
+      v.set = (full) => { drop(); begun = true; set(full); };
+      v.finish = (meta) => { const rest = drop(); if (rest) append(rest); finish(meta); };
+      v.error = (msg) => {
+        if (!s) return error(msg);
+        s.failed = true;
+        const [, why] = /^Couldn't get a reply: (.*)$/s.exec(msg) || [], answered = why == null || /^server returned/.test(why);
+        if (!s.got) s.user?.classList.add("thp-failed");
+        m.classList.add("thp-lost"); m.classList.toggle("thp-noanswer", !begun);
+        const box = document.createElement("div");
+        box.className = "thp-err"; box.setAttribute("role", "alert");
+        box.innerHTML = `<b></b><span></span><button type="button">Try again</button>`;
+        const [title, text, again] = box.children;
+        title.textContent = answered ? "THURSDAY couldn’t answer" : begun ? "The connection dropped" : "No answer from your Mac";
+        text.textContent = answered ? (why || msg) : begun ? "The rest of this reply didn’t arrive." : "Your message is still here.";
+        again.onclick = async () => {
+          again.disabled = true; again.textContent = "Trying";
+          try { await retry(s, !answered); }
+          catch { text.textContent = "Still can’t reach your Mac. Your message is still here."; }
+          again.disabled = false; again.textContent = "Try again";
+        };
+        m.querySelector(".col").insertBefore(box, m.querySelector(".actions"));
+        saveDraft(); scrollDown();
+      };
+      return v;
+    };
+
+    // ---- sending, and trying again ----
+    const sendIt = send;
+    send = async function (text, atts) {
+      const s = starting = { got: false, failed: false, stopped: false, view: null, user: null };
+      let done;
+      try { done = sendIt(text, atts); } finally { starting = null; }
+      live = s;
+      saveDraft();
+      await done;
+      if (live === s) live = null;
+      const m = s.view?.el;
+      if (s.stopped && !s.failed && m?.isConnected && !m.querySelector(".md").textContent.trim()) {
+        m.classList.add("thp-noanswer");
+        m.querySelector(".md").innerHTML = `<span class="thp-stopped">Stopped</span>`;
+      }
+      drawJump();
+    };
+    document.addEventListener("click", (e) => { if (controller && live && e.target.closest?.("#sendBtn")) live.stopped = true; }, true);
+
+    // Where the server has this message among his (it may not have it at all), and whether it's been answered.
+    // By its words, nearest its place on screen: a message that never arrived shifts the count.
+    const onServer = async (m) => {
+      if (!conversationId) return { at: -1, answered: false };
+      const res = await api(`/api/conversations/${encodeURIComponent(conversationId)}/messages?limit=2000`, { signal: AbortSignal.timeout(12000) });
+      if (res.status === 404) return { at: -1, answered: false };
+      if (!res.ok) throw new Error(`server returned ${res.status}`);
+      const rows = await res.json(), his = rows.map((r, i) => [r, i]).filter(([r]) => r.role === "user"), place = userIndex(m);
+      let at = -1;
+      his.forEach(([r], i) => { if (r.content.trim() === (m.thpText || "").trim() && (at < 0 || Math.abs(i - place) <= Math.abs(at - place))) at = i; });
+      if (at < 0 && !m.classList.contains("thp-failed") && place < his.length) at = place;
+      return { at, answered: at >= 0 && rows[his[at][1] + 1]?.role === "assistant" };
+    };
+    const rewind = async (m, { at }) => {
+      if (at >= 0) {
+        const res = await api(`/api/conversations/${encodeURIComponent(conversationId)}/truncate`, { method: "POST",
+          headers: { "Content-Type": "application/json" }, body: JSON.stringify({ from_user_turn: at }), signal: AbortSignal.timeout(12000) });
+        if (!res.ok) throw new Error(`server returned ${res.status}`);
+        while (m.nextSibling) m.nextSibling.remove();
+      } else {  // the server never had it: only it and its failed reply go, what came after stays
+        while (m.nextSibling && !m.nextSibling.matches?.(".msg.user")) m.nextSibling.remove();
+      }
+      m.remove();
+    };
+    let rewinding = false;
+    rewindTo = async function (m) {  // edit and regenerate
+      if (controller || rewinding) return false;
+      rewinding = true;
+      try { await rewind(m, await onServer(m)); return true; }
+      catch { alert("Couldn’t reach your Mac, so nothing was changed."); return false; }
+      finally { rewinding = false; }
+    };
+    const retry = async (s, dropped) => {
+      const m = s.user;
+      if (controller || rewinding || !m?.isConnected) return;
+      rewinding = true;
+      try {
+        const id = conversationId, there = await onServer(m);
+        if (conversationId !== id || !m.isConnected) return;  // he went elsewhere meanwhile
+        if (dropped && there.answered) { m.classList.remove("thp-failed"); openConversation(id); return; }
+        await rewind(m, there);
+      } finally { rewinding = false; }
+      send(m.thpText, m.atts);
+    };
+
+    // ---- what he was typing ----
+    const KEY = (id) => `thpDraft:${id || "new"}`;
+    let keeping = true, naming = false, soon = 0;
+    const saveDraft = () => {
+      clearTimeout(soon);
+      if (!keeping) return;
+      const lost = [...thread.querySelectorAll(".msg.user.thp-failed")].pop();
+      store.set(KEY(conversationId), (input.value.trim() ? input.value : lost?.thpText) || null);
+    };
+    const loadDraft = () => { input.value = store.get(KEY(conversationId)) || ""; autosize(); };
+    input.addEventListener("input", () => { clearTimeout(soon); soon = setTimeout(saveDraft, 250); });
+    addEventListener("pagehide", saveDraft);
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") saveDraft(); });
+    const setConv = setConversation, touchConv = touchConversation, del = deleteConversation;
+    setConversation = function (id) {
+      if (naming) { store.set(KEY(conversationId), null); setConv(id); saveDraft(); return; }  // the new chat got its id: the same chat
+      saveDraft(); setConv(id); loadDraft();
+    };
+    touchConversation = function (id, title) {
+      if (live) live.got = true;
+      naming = true;
+      try { touchConv(id, title); } finally { naming = false; }
+    };
+    deleteConversation = async function (c) {
+      await del(c);
+      if (!conversations.some((x) => x.id === c.id)) store.set(KEY(c.id), null);
+    };
+    document.addEventListener("click", (e) => {  // signing out: nothing of his stays for the next person
+      if (e.target.closest?.("#settingsDialog button")?.textContent.trim() !== "Sign out") return;
+      keeping = false;
+      try { Object.keys(localStorage).filter((k) => k.startsWith("thpDraft:")).forEach((k) => localStorage.removeItem(k)); } catch {}
+    }, true);
+    if (!input.value) loadDraft();
+
+    // ---- back to the newest ----
+    const jump = document.createElement("button");
+    jump.type = "button"; jump.className = "thp-jump"; jump.setAttribute("aria-label", "Jump to the latest message");
+    jump.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M6 13l6 6 6-6"/></svg>`;
+    document.querySelector(".composer-wrap").append(jump);
+    const drawJump = () => jump.classList.toggle("on", scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight > 240);
+    scroller.addEventListener("scroll", drawJump, { passive: true });
+    new ResizeObserver(drawJump).observe(thread);
+    jump.onclick = () => {
+      pinned = true;
+      const end = scroller.scrollHeight - scroller.clientHeight, far = scroller.clientHeight * 2;
+      if (controller || calm.matches) { scroller.scrollTop = end; return; }  // still writing: follow at once
+      if (end - scroller.scrollTop > far) scroller.scrollTop = end - far;    // a long way: the last stretch glides
+      scroller.scrollTo({ top: end, behavior: "smooth" });
+    };
+
+    post({ cmd: "page-note", text: "chat ready" });
+  } catch (err) { post({ cmd: "page-note", text: "chat failed: " + err.message }); }
+})();
+  // MusicPage.swift
+(() => {
+  if (typeof NP === "undefined" || typeof drawNowPlaying !== "function" || typeof npCommand !== "function") {
+    thpToApp({ cmd: "page-note", text: "music page not recognised" });
+    return;
+  }
+  const post = (m) => thpToApp(m);
+  const $id = (id) => document.getElementById(id);
+  let level = null, listening = false, asked = 0, ownUntil = 0;
+  const here = () => false;
+  const now = () => performance.now();
+
+  // ---- what he just did, shown at once ----
+  // The Mac's player may be read once per 5 s, so an answer can be older than his tap: it put a like, a pause or the
+  // last song back. Each tap's effect is held until a read made after the Mac took it (st.fresh_s says how old).
+  const holds = {};               // a field of NP.st -> { value, cmd, settle }
+  let song = null, note = null;   // the song he skipped to; a line under the title
+  let seen = null, clock = null;  // the last answer; where the song stood when it was last drawn
+  const over = (h, read) => h.cmd.done ? read > h.cmd.done + h.settle || now() - h.cmd.done > 9000 : now() - h.cmd.at > 15000;
+  const place = () => clock ? clock.progress + (clock.playing ? (now() - clock.at) / 1000 : 0) : 0;
+  const seconds = (d) => typeof d === "number" ? d : d ? String(d).split(":").reduce((sum, n) => sum * 60 + (+n || 0), 0) : null;
+
+  const merge = () => {
+    const st = NP.st;
+    if (!st || st === seen) return;
+    seen = st;
+    if (!st.connected) return;
+    const age = st.fresh_s || 0, read = NP.at - age * 1000;
+    for (const key of Object.keys(holds)) {
+      if (over(holds[key], key === "output" ? NP.at : read)) delete holds[key];
+      else if (key !== "progress") st[key] = holds[key].value;
+    }
+    if (song && ((song.cmd.done && !song.from.has(st.title)) || over(song, read))) song = null;
+    if (song) Object.assign(st, song.fields);
+    if (note && over(note, read)) note = null;
+    // The song's place: the read's age counts, and a small difference isn't worth a jump.
+    const theirs = (st.progress || 0) + (st.playing ? age : 0);
+    if (clock && clock.title === st.title && (song || holds.progress || Math.abs(theirs - place()) < 2)) st.progress = place();
+    else st.progress = theirs;
+    NP.at = now();
+  };
+
+  const showVolume = () => {
+    if (!here() || level === null || NP.dragging) return;
+    NP.st.volume = level;
+    $id("npVol").value = level; $id("mvVol").value = level; $id("mvVolVal").textContent = `${level}%`; fillRange($id("mvVol"));
+  };
+  const draw = drawNowPlaying;
+  drawNowPlaying = function () {
+    merge();
+    if (here() && level !== null) NP.st.volume = level;
+    draw();
+    if (NP.st) clock = { title: NP.st.title, progress: NP.st.progress || 0, at: NP.at, playing: NP.st.playing };
+    showVolume();
+    const state = $id("mvState");
+    if (here() && listening && state.textContent === "Tap This iPhone to listen here") state.textContent = "";
+    if (note?.until < now()) note = null;
+    if (note) state.textContent = note.text;
+    if (here() && NP.st.playing && !listening && Date.now() - asked > 3000) { asked = Date.now(); post({ cmd: "phone-follow" }); }
+  };
+  window.__thursdayPhone = (m) => {
+    listening = m.listening;
+    if (!NP.dragging && now() > ownUntil && m.level !== null) level = m.level;  // its echo of his own drag comes late: it moved the handle back
+    showVolume();
+  };
+
+  // ---- sending it ----
+  // The player takes two commands a second and drops the rest, so quick taps wait their turn here.
+  const line = [];
+  let sending = false, lastSent = -1e9, looking = 0;
+  const look = () => {  // ask again until the Mac has caught up
+    clearTimeout(looking);
+    looking = setTimeout(async () => { await loadNowPlaying(); if (song || note || Object.keys(holds).length) look(); }, 800);
+  };
+  // Next, back or a new place in the song: this iPhone is silent from the tap until the new place gets here.
+  const JUMPS = ["next", "previous", "play_index", "seek"];
+  const jump = (action) => { if (here()) post({ cmd: "phone-music-control", action }); };
+  const finish = (cmd, ok, problem) => {
+    cmd.done = now();
+    if (cmd.jump && !line.some((x) => x.cmd.jump)) jump("skipped");
+    if (ok && here() && !listening) { asked = Date.now(); post({ cmd: "phone-follow" }); }  // starts here now, not at the next look
+    if (!ok) {
+      for (const key of Object.keys(holds)) if (holds[key].cmd === cmd) delete holds[key];
+      if (song?.cmd === cmd) song = null;
+      note = { text: problem, cmd, settle: Infinity, until: now() + 4000 };
+      clock = null; loadNowPlaying();
+    }
+    look();
+  };
+  const pump = async () => {
+    if (sending) return;
+    sending = true;
+    while (line.length) {
+      const wait = line[0].body.action === "output" ? 0 : lastSent + 520 - now();
+      if (wait > 0) { await new Promise((r) => setTimeout(r, wait)); continue; }
+      const { body, cmd } = line.shift();
+      if (body.action !== "output") lastSent = now();
+      let ok = false;
+      try {
+        ok = (await api("/api/music/control", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body), signal: AbortSignal.timeout(8000) })).ok;
+      } catch {}
+      finish(cmd, ok, "Your Mac didn’t take that");
+    }
+    sending = false;
+  };
+  const KIND = { pause: "play", resume: "play", seek: "seek", set_volume: "volume", output: "output" };  // only the last counts
+  const goTo = (item, cmd, rest) => {
+    const st = NP.st;
+    if (!st) return;
+    const from = new Set([...(song?.from || []), st.title]);
+    const fields = item ? { title: item.title, artist: item.artist || "", album: "", duration: seconds(item.duration), liked: false, playing: true,
+      art: item.art ? item.art.replace(/=w\d+-h\d+/, "=w544-h544") : st.art, up_next: rest ?? st.up_next } : { playing: true };
+    from.delete(fields.title);
+    song = { fields, from, cmd, settle: 2500 };
+    delete holds.playing; delete holds.liked;
+    if (!st.playing && here()) post({ cmd: "phone-music-control", action: "resume" });
+    Object.assign(st, fields, { progress: 0 }); NP.at = now();
+    drawNowPlaying();
+  };
+  npCommand = async function (body) {
+    const cmd = { at: now(), done: 0, jump: JUMPS.includes(body.action) }, st = NP.st, act = body.action;
+    if (cmd.jump) jump("skip");
+    const hold = (key, value, settle = 700) => { holds[key] = { value, cmd, settle }; };
+    if (here() && ["pause", "resume"].includes(act)) post({ cmd: "phone-music-control", action: act });
+    if (act === "pause" || act === "resume") { hold("playing", act === "resume"); hold("progress"); if (song) song.fields.playing = act === "resume"; }
+    else if (act === "seek") hold("progress");
+    else if (act === "set_volume") hold("volume", body.level);
+    else if (act === "repeat") hold("repeat", body.repeat);
+    else if (act === "output") hold("output", body.where, 400);
+    else if (act === "like" && st) { hold("liked", st.liked); if (song) song.fields.liked = st.liked; }
+    else if (act === "next") goTo(st?.up_next?.[0], cmd, st?.up_next?.slice(1));
+    else if (act === "play_index") goTo(st?.up_next?.find((q) => q.index === body.index), cmd, st?.up_next?.filter((q) => q.index > body.index));
+    else if (act === "previous") { goTo(null, cmd); note = { text: "Going back…", cmd, settle: 2500 }; }
+    else if (act === "shuffle") note = { text: "Shuffling…", cmd, settle: 700 };
+    if (act === "next" && !st?.up_next?.length) note = { text: "Skipping…", cmd, settle: 2500 };
+    if (note?.cmd === cmd) drawNowPlaying();
+    const same = KIND[act] ? line.findIndex((x) => KIND[x.body.action] === KIND[act]) : -1;
+    if (same >= 0) line.splice(same, 1);
+    line.push({ body, cmd });
+    pump();
+  };
+  mbPlay = async function (it) {  // a song, album or mood he picked
+    const cmd = { at: now(), done: 0, jump: true };
+    jump("skip");
+    if (it.kind === "song") goTo({ title: it.title, artist: it.subtitle, art: it.art }, cmd);
+    note = { text: `Starting ${it.title}…`, cmd, settle: 2500 };
+    NP.queueKey = "";
+    drawNowPlaying();
+    const ok = !!await mbPost("/api/music/play", { kind: it.kind, id: it.id, title: it.title });
+    if (ok && note?.cmd === cmd && it.kind === "song") note = null;
+    finish(cmd, ok, "YouTube Music didn’t take it");
+  };
+
+  let owed = 0;
+  for (const type of ["input", "change"]) document.addEventListener(type, (e) => {
+    const el = e.target;
+    if ((el.id !== "mvVol" && el.id !== "npVol") || !here()) return;
+    e.stopImmediatePropagation();
+    NP.dragging = type === "input";
+    ownUntil = now() + 900;
+    level = +el.value;
+    $id("mvVolVal").textContent = `${level}%`;
+    if (el.id === "mvVol") fillRange(el);
+    if (type === "change") { cancelAnimationFrame(owed); owed = 0; post({ cmd: "phone-volume", level }); }
+    else owed ||= requestAnimationFrame(() => { owed = 0; post({ cmd: "phone-volume", level }); });  // once per frame is plenty
+  }, true);
+
+  const css = document.createElement("style");
+  css.textContent = `
+    #musicDialog button *, .np button *, .np-mini *, [data-np] button * { pointer-events: none; }
+    dialog.music .mv-ctl { gap: 6px !important; }
+    dialog.music .mv-ctl .icon-btn { width: 52px; height: 52px; }
+    dialog.music .mv-ctl .mv-mode { width: 44px; height: 44px; }
+    dialog.music .mv-ctl .mv-play { width: 64px; height: 64px; }
+    dialog.music .mv-seg button { height: 44px; }
+    .np .np-ctl .icon-btn { min-width: 44px; min-height: 44px; }
+    [data-np] button { position: relative; }
+    [data-np] button::after { content: ""; position: absolute; inset: -5px; }
+    .thp-slide { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; cursor: pointer; }
+    .thp-slide input { pointer-events: none; }
+    .mv-seekbox.thp-slide, .mv-vol.thp-slide { padding: 10px 0; margin: -4px 0; }
+    .np-vol.thp-slide { padding: 12px 0; margin: -8px 0; }
+    .slim::-webkit-slider-runnable-track { height: 6px; }
+    .slim::-webkit-slider-thumb { width: 22px; height: 22px; margin-top: -8px; transform: scale(1); }
+    .slim { height: 26px; }
+    #mvVolVal { display: none; }  /* just the slider: he asked for no number */
+    .slim::-webkit-slider-runnable-track { transition: height .15s ease-out; }
+    .slim::-webkit-slider-thumb { transition: margin .15s ease-out; }
+    .thp-slide.on .slim::-webkit-slider-runnable-track { height: 10px; }
+    .thp-slide.on .slim::-webkit-slider-thumb { margin-top: -6px; }
+    @media (hover: none) {  /* a tapped button kept its hover look until the next tap somewhere else */
+      .mv-ctl .icon-btn:hover { background: none; }
+      .mv-ctl .mv-play:hover { background: var(--inverse-bg); opacity: 1; }
+    }`;
+  document.head.append(css);
+
+  let lastTap = null, lastAt = 0;
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest?.("#musicDialog .mv-ctl button, .np-ctl button, .np-mini, [data-np] button");
+    if (!b) return;
+    const at = now(), skip = b.matches("#mvNext, #mvPrev, #npNext, #npPrev, .np-c-next, .np-c-prev");  // these he may tap quickly
+    if (b === lastTap && at - lastAt < (skip ? 160 : 350)) { e.stopImmediatePropagation(); e.preventDefault(); return; }
+    lastTap = b; lastAt = at;
+  }, true);
+
+  const slide = (el) => {
+    const box = el.closest(".mv-seekbox, .mv-vol, .np-vol");
+    if (!box) return;
+    box.classList.add("thp-slide");
+    let drag = null;
+    const tell = (type) => el.dispatchEvent(new Event(type, { bubbles: true }));
+    box.addEventListener("click", (e) => e.preventDefault());
+    // The sheet under it closes by a drag down: a drag that starts on a slider is only the slider's.
+    box.addEventListener("touchstart", (e) => e.stopPropagation(), { passive: true });
+    box.addEventListener("pointerdown", (e) => {
+      if (!e.isPrimary) return;
+      drag = { id: e.pointerId, x: e.clientX, from: +el.value, moving: false, title: NP.st?.title };
+    });
+    box.addEventListener("pointermove", (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      if (!drag.moving) {
+        if (Math.abs(e.clientX - drag.x) < 4) return;
+        drag.moving = true; drag.x = e.clientX; drag.from = +el.value;
+        box.setPointerCapture(e.pointerId);
+        box.classList.add("on");
+      }
+      const span = (+el.max || 0) - (+el.min || 0);
+      el.value = drag.from + (e.clientX - drag.x) / Math.max(1, el.getBoundingClientRect().width) * span;
+      tell("input");
+    });
+    const end = (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const { moving, title } = drag;
+      drag = null;
+      box.classList.remove("on");
+      if (!moving) return;
+      if (el.id === "mvSeek" && title !== NP.st?.title) { NP.seeking = false; drawNowPlaying(); return; }  // the next song began meanwhile
+      tell("change");
+    };
+    box.addEventListener("pointerup", end);
+    box.addEventListener("pointercancel", end);
+  };
+  for (const id of ["mvSeek", "mvVol", "npVol"]) slide($id(id));
+  post({ cmd: "page-note", text: "music page ready" });
+})();
+  // TouchPage.swift
+(() => {
+  const post = (m) => thpToApp(m);
+  try {
+    const phone = matchMedia("(max-width: 800px)");
+
+    // ---- haptics ----
+    const feel = (kind) => post({ cmd: "haptic", kind });
+    const FEEL = [
+      ["medium", "#voiceBtn, #voiceNav, #voiceTop, #voiceEnd"],
+      ["light", "#sendBtn, .suggestion, .mv-play, #mvPrev, #mvNext, .np-ctl button, .np-mini, [data-np] button, #mvLike, .mv-pin, " +
+                ".msg .actions button, .code-head button, #voiceCC, .thp-jump, .thp-err button, .thp-fail button"],
+      ["selection", ".switch, .seg button, .mv-seg button, .mv-mode, #setTabs button, .modes button, .days button"],
+    ];
+    const kindOf = (e) => {
+      const b = e.isTrusted && e.target.closest?.("button");
+      return b && !b.disabled ? FEEL.find(([, sel]) => b.matches(sel))?.[0] : null;
+    };
+    // The music buttons answer as the finger lands, the others when the tap counts (they may be scrolled past).
+    const NOW = ".mv-ctl button, .np-ctl button, .np-mini, [data-np] button, #mvLike, .mv-seg button";
+    let felt = null, feltAt = 0;
+    document.addEventListener("pointerdown", (e) => {
+      const k = kindOf(e), b = k && e.target.closest("button");
+      if (!k) return;
+      if (!b.matches(NOW)) { post({ cmd: "haptic-ready", kind: k }); return; }
+      if (b !== felt || e.timeStamp - feltAt > 160) feel(k);
+      felt = b; feltAt = e.timeStamp;
+    }, { capture: true, passive: true });
+    document.addEventListener("click", (e) => { const k = kindOf(e); if (k && !e.target.closest("button").matches(NOW)) feel(k); }, true);
+
+    // Every button looks pressed the moment it's touched, long enough to see on a quick tap.
+    let pressed = null, pressedAt = 0, px = 0, py = 0;
+    const letGo = () => { const b = pressed; pressed = null; if (b) setTimeout(() => { if (b !== pressed) b.classList.remove("thp-press"); }, Math.max(0, 110 - (performance.now() - pressedAt))); };
+    document.addEventListener("pointerdown", (e) => {
+      letGo();
+      const b = e.target.closest?.("button, .mv-q, .suggestion");
+      if (!b || b.disabled) return;
+      pressed = b; pressedAt = performance.now(); px = e.clientX; py = e.clientY;
+      b.classList.add("thp-press");
+    }, { capture: true, passive: true });
+    document.addEventListener("pointermove", (e) => { if (pressed && Math.hypot(e.clientX - px, e.clientY - py) > 12) letGo(); }, { capture: true, passive: true });
+    for (const type of ["pointerup", "pointercancel"]) document.addEventListener(type, letGo, { capture: true, passive: true });
+      // the page's long press asks for this; iOS has none
+
+    // ---- looks ----
+    const css = document.createElement("style");
+    css.textContent = `
+      .thp-dim { position: fixed; inset: 0; z-index: 60; background: rgba(10,9,7,.5); opacity: 0; pointer-events: none; transition: opacity .25s var(--ease); }
+      body:has(dialog[open]) .thp-dim { opacity: var(--thp-dim, 1); }
+      @supports (transition-behavior: allow-discrete) {
+        dialog::backdrop { background: transparent; }
+        dialog { position: fixed; inset: 0; z-index: 61; transition: opacity .2s var(--ease), display .2s allow-discrete; }
+        dialog:not([open]) { opacity: 0; pointer-events: none; }
+        @starting-style { dialog[open] { opacity: 0; } }
+        @media (max-width: 800px) {
+          dialog.alarms, dialog.settings { transition: none; }  /* opening is the page's own animation */
+          dialog.alarms:not([open]), dialog.settings:not([open]) { opacity: 1; transform: translateY(100%);
+            transition: transform .26s cubic-bezier(.3,0,.2,1), display .26s allow-discrete; }
+          @starting-style { dialog.alarms[open], dialog.settings[open] { opacity: 1; } }
+        }
+      }
+      @supports not (transition-behavior: allow-discrete) { .thp-dim { display: none; } }
+      .thp-press { opacity: .55 !important; transition-duration: 0s !important; }
+      .conv-menu { animation: thp-pop .14s ease-out; transform-origin: top right; }
+      @keyframes thp-pop { from { opacity: 0; transform: scale(.94); } }
+      @media (max-width: 800px) {
+        .msg .actions { gap: 0; }
+        .msg.assistant .actions { margin-left: -13px; }
+        .msg.user .actions { margin-right: -10px; }
+        .msg .actions .icon-btn { width: 44px; height: 44px; flex: none; }
+        .msg .actions .icon-btn svg { width: 18px; height: 18px; }
+        .msg .actions .meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; margin-left: 4px; }
+        .md pre .code-head { padding-top: 0; padding-bottom: 0; }
+        .md pre .code-head button { min-height: 44px; min-width: 60px; }
+        .att .rm { width: 28px; height: 28px; top: 2px; right: 2px; }
+        #voice .ghost { width: 44px; height: 44px; }
+        .icon-btn:active, .suggestion:active, .nav-btn:active, .voice-btn:active { transform: scale(.96); }
+      }`;
+    document.head.append(css);
+    const dim = document.createElement("div");
+    dim.className = "thp-dim";
+    document.body.append(dim);
+
+    // ---- windows ----
+    for (const d of document.querySelectorAll("dialog")) {
+      if (d.id === "loginDialog") continue;  // there's no way around signing in
+      const sheet = d.matches(".alarms, .settings");
+      let typed = false, down = false;
+      d.addEventListener("input", (e) => { if (e.isTrusted && e.target.matches("textarea, input:not([type=range], [type=search], [type=checkbox])")) typed = true; });
+      d.addEventListener("click", (e) => { if (e.target.closest("button")) typed = false; });
+      d.addEventListener("close", () => { typed = false; dim.style.removeProperty("--thp-dim"); dim.style.transition = ""; });
+
+      // A tap outside closes it. With the keyboard up it only puts that away; words he's typed are never thrown out.
+      const outside = (e) => {
+        if (e.target !== d) return false;
+        const r = d.getBoundingClientRect();
+        return e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right;
+      };
+      let field = false;
+      d.addEventListener("pointerdown", (e) => { down = outside(e); field = d.contains(document.activeElement) && document.activeElement.matches("input, textarea, select"); });
+      d.addEventListener("click", (e) => {
+        if (!down || !outside(e)) return;
+        down = false;
+        if (field) { document.activeElement?.blur(); return; }
+        if (!typed) d.close();
+      });
+      if (!sheet) continue;
+
+      // The page drags the sheet (its transform); the dimming follows, and he feels when letting go will close it.
+      let past = false;
+      new MutationObserver(() => {
+        const t = d.style.transform.match(/translateY\(([\d.]+)(px|%)\)/), dragging = d.style.transition.startsWith("none");
+        const share = t ? Math.min(1, t[1] / (t[2] === "%" ? 100 : Math.max(1, d.offsetHeight))) : 0;
+        dim.style.transition = dragging ? "none" : "";
+        dim.style.setProperty("--thp-dim", (1 - share).toFixed(3));
+        const now = dragging && t?.[2] === "px" && t[1] > 110;
+        if (now !== past) { past = now; if (dragging) feel("selection"); }
+      }).observe(d, { attributes: true, attributeFilter: ["style"] });
+
+      // A short quick flick down closes too (the page asks for 110 px).
+      let track = [];
+      d.addEventListener("touchstart", (e) => { track = [[e.timeStamp, e.touches[0].clientY]]; }, { passive: true });
+      d.addEventListener("touchmove", (e) => { track.push([e.timeStamp, e.touches[0].clientY]); if (track.length > 5) track.shift(); }, { passive: true });
+      d.addEventListener("touchend", (e) => {
+        const at = d.style.transform.match(/translateY/) || /^transform/.test(d.style.transition);
+        const [t0, y0] = track[0] || [0, 0], [, y1] = track.at(-1) || [0, 0], moved = y1 - y0;
+        const speed = moved / Math.max(1, e.timeStamp - t0);
+        if (!at || d.style.transform.includes("%") || moved < 24 || speed < 0.5) return;
+        d.style.transition = d.style.transform = "";
+        d.close();
+      }, { passive: true });
+    }
+
+    // ---- the menu, by swipe ----
+    const side = $("sidebar"), shade = $("scrim");
+    let g = null;
+    const sideways = (el) => {  // a code block, a table, the suggestions: their own sideways scroll comes first
+      for (; el && el !== document.body; el = el.parentElement)
+        if (el.scrollWidth > el.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return true;
+      return false;
+    };
+    const place = (x) => { side.style.transform = `translateX(${x - g.w}px)`; shade.style.opacity = x / g.w; };
+    const settle = (open) => {
+      document.body.classList.toggle("nav-open", open);
+      for (const n of [side, shade]) n.style.transition = n.style.transform = n.style.opacity = n.style.visibility = "";
+      if (open !== g.open) feel("light");
+      g = null;
+    };
+    document.addEventListener("touchstart", (e) => {
+      if (g?.on) return settle(g.open);  // a second finger: as it was
+      g = null;
+      if (e.touches.length > 1 || !phone.matches || V.open || document.querySelector("dialog[open], .conv-menu")) return;
+      const t = e.touches[0], open = document.body.classList.contains("nav-open");
+      if (e.target.closest?.("input, textarea, select, .thp-slide, .np-bar") || String(getSelection())) return;
+      if (!open && t.clientX > 24 && sideways(e.target)) return;
+      g = { x: t.clientX, y: t.clientY, open, on: false, w: 0, track: [] };
+    }, { passive: true });
+    const move = (e) => {
+      if (!g) return;
+      const t = e.touches[0], dx = t.clientX - g.x, dy = t.clientY - g.y;
+      if (!g.on) {
+        if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+        if (!e.cancelable || Math.abs(dx) < Math.abs(dy) * 1.5 || (g.open ? dx > 0 : dx < 0)) { g = null; return; }  // a scroll
+        g.on = true; g.x = t.clientX; g.w = side.offsetWidth;
+        if (!g.open) { document.activeElement?.blur(); convList.classList.remove("all"); side.scrollTop = 0; }
+        side.style.transition = shade.style.transition = "none"; side.style.visibility = "visible";
+      }
+      e.preventDefault();
+      g.at = Math.max(0, Math.min(g.w, (g.open ? g.w : 0) + t.clientX - g.x));
+      g.track.push([e.timeStamp, t.clientX]); if (g.track.length > 5) g.track.shift();
+      place(g.at);
+    };
+    for (const n of [document.querySelector("main"), side, shade]) n.addEventListener("touchmove", move, { passive: false });
+    document.addEventListener("touchend", (e) => {
+      if (!g?.on) { g = null; return; }
+      const [t0, x0] = g.track[0], speed = (g.track.at(-1)[1] - x0) / Math.max(1, e.timeStamp - t0);
+      settle(Math.abs(speed) > 0.35 ? speed > 0 : (g.at ?? 0) > g.w / 2);
+    }, { passive: true });
+    document.addEventListener("touchcancel", () => { if (g?.on) settle(g.open); g = null; }, { passive: true });
+
+    post({ cmd: "page-note", text: "touch ready" });
+  } catch (err) { post({ cmd: "page-note", text: "touch failed: " + err.message }); }
+})();
+  // VoicePage.swift
+(() => {
+  const post = (m) => thpToApp(m);
+  try {
+    const feel = (kind) => { if (!V.stand) post({ cmd: "haptic", kind }); };
+    const css = document.createElement("style");
+    css.textContent = `
+      #voice:not(.waiting)[data-state="thinking"] .vfig { transform: scale(.95); }
+      #voice:not(.waiting)[data-state="speaking"] .vfig { transform: scale(1.03); }
+      #voice:not(.waiting)[data-state="error"] .vfig { transform: scale(.92); }
+      .thp-ghost { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; opacity: 0; }`;
+    document.head.append(css);
+    const move = (el, frames, ms, easing, more = {}) =>
+      calm.matches ? null : el.animate(frames, { duration: ms, easing, ...more });
+
+    // ---- opening and closing ----
+    let from = null, open = vFig.classList.contains("open"), flying = [];
+    document.addEventListener("click", (e) => {
+      const b = e.target.closest?.("#voiceBtn, #voiceNav, #voiceTop");
+      if (b) from = { box: (b.querySelector("svg") || b).getBoundingClientRect(), at: performance.now() };
+    }, true);
+    const seen = (r) => r && r.width > 0 && r.right > 0 && r.left < innerWidth && r.bottom > 0 && r.top < innerHeight;
+    // The planet, as a transform of its canvas, sitting over a box on the page.
+    const over = (box) => {
+      const c = orb.cv, w = c.offsetWidth, h = c.offsetHeight, f = $("vfig").getBoundingClientRect();
+      if (!w || !h) return null;
+      const radius = Math.min(w / 4.6, h / 2.6), size = Math.max(22, Math.min(44, box.width));
+      return `translate(${box.x + box.width / 2 - f.x - f.width / 2}px, ${box.y + box.height / 2 - f.y - f.height / 2}px) scale(${Math.min(1, size / 2 / radius)})`;
+    };
+    const settle = () => { for (const a of flying) a?.cancel(); flying = []; };
+    const arrive = () => {
+      settle();
+      const box = from && performance.now() - from.at < 1000 && seen(from.box) ? from.box : null;
+      from = null;
+      const start = box && over(box);
+      const grow = move(orb.cv, [{ transform: start || "scale(.86)" }, { transform: "none" }], start ? 480 : 320, "cubic-bezier(.2,.85,.25,1)");
+      const rise = { fill: "backwards", delay: 90 };
+      flying = [grow,
+        move(document.querySelector("#voice .controls"), [{ opacity: 0, transform: "translateY(22px)" }, { opacity: 1, transform: "none" }], 320, "cubic-bezier(.2,.8,.2,1)", rise),
+        move(document.querySelector("#voice .top"), [{ opacity: 0 }, { opacity: 1 }], 260, "ease-out", rise)];
+      if (grow) grow.onfinish = () => sizeOrb();  // it measures the canvas as drawn: once more at full size
+    };
+    const leave = () => {
+      settle();
+      const box = [$("voiceBtn"), $("sendBtn")].map((b) => b.getBoundingClientRect()).find(seen), end = box && over(box);
+      if (end) flying = [move(orb.cv, [{ transform: "none" }, { transform: end }], 290, "cubic-bezier(.4,0,.6,1)", { fill: "forwards" })];
+      const mine = flying;
+      setTimeout(() => { if (flying === mine) settle(); }, 360);  // out of sight by then
+    };
+
+    // ---- between states ----
+    const ghost = document.createElement("canvas");
+    ghost.className = "thp-ghost"; ghost.setAttribute("aria-hidden", "true");
+    $("vfig").append(ghost);
+    const blend = () => {  // the planet as it was, fading off the one that's now grey (or red again)
+      if (!V.open || calm.matches || !orb.cv.width) return;
+      ghost.width = orb.cv.width; ghost.height = orb.cv.height;
+      ghost.getContext("2d").drawImage(orb.cv, 0, 0);
+      ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 320, easing: "ease-out" }).onfinish = () => { ghost.width = ghost.height = 0; };
+    };
+    let troubled = false;
+    new MutationObserver((changes) => {
+      const now = vFig.classList.contains("open");
+      if (now !== open) { open = now; if (now) { troubled = false; arrive(); } else leave(); }
+      const was = changes.find((c) => c.attributeName === "data-state")?.oldValue, is = vFig.dataset.state;
+      if (was == null || was === is) return;
+      if ((was === "error") !== (is === "error") && !V.muted) blend();
+      if (is === "error" && open && !troubled) { troubled = true; feel("warning"); }  // once: it tries again every 2 s
+    }).observe(vFig, { attributes: true, attributeFilter: ["class", "data-state"], attributeOldValue: true });
+
+    let line = vState.textContent;
+    new MutationObserver(() => {
+      if (vState.textContent === line) return;
+      line = vState.textContent;
+      if (open) move(vState, [{ opacity: 0, transform: "translateY(3px)" }, { opacity: 1, transform: "none" }], 220, "ease-out");
+    }).observe(vState, { childList: true, characterData: true, subtree: true });
+
+    const icon = () => $("voiceOrbBtn").querySelector("use")?.getAttribute("href");
+    const talk = syncTalk;
+    syncTalk = function () {
+      const was = icon(); talk();
+      if (open && icon() !== was) move($("voiceOrbBtn").firstElementChild, [{ opacity: 0, transform: "scale(.7)" }, { opacity: 1, transform: "none" }], 180, "ease-out");
+    };
+
+    const next = setVoiceState, mute = setMuted, stop = interrupt;
+    setVoiceState = function (state) {
+      const starts = state === "listening" && V.cue === true;  // a conversation opening, not her next turn
+      next(state);
+      if (starts && V.state === "listening") feel("light");
+    };
+    setMuted = function (muted) { if (muted !== V.muted) { blend(); feel("light"); } mute(muted); };
+    interrupt = function () { if (V.ws?.readyState === WebSocket.OPEN) feel("light"); stop(); };
+
+    post({ cmd: "page-note", text: "voice ready" });
+  } catch (err) { post({ cmd: "page-note", text: "voice failed: " + err.message }); }
+})();
+  // StandPage.swift
+(() => {
+  const post = (m) => thpToApp(m);
+  try {
+    const css = document.createElement("style");
+    css.textContent = `
+      #voice.hz { --bg: #12110E; --text: #F0ECE3; --text-body: #D6D1C5; --text-muted: #A8A396; --text-faint: #8C877C; --deep: #0A0907;
+        --soft: #2A2822; --soft-2: #37342D; --rule: #2E2C26; --inverse-bg: #F0ECE3; --inverse-text: #12110E; --signal: #E8453A;
+        --signal-text: #FF5A47; --band: #B8301F; --hz-line: #45423A; color-scheme: dark; color: var(--text); background: var(--bg);
+        display: block; padding: 0; overflow: hidden; -webkit-user-select: none; user-select: none; }
+      :root[data-night] #voice.hz { --bg: #000; --text: #D0503F; --text-body: #D0503F; --text-muted: #D0503F; --text-faint: #D0503F;
+        --soft: #1E0C09; --soft-2: #2A110D; --deep: #0D0504; --inverse-bg: #B8432F; --inverse-text: #000; --signal: #B8432F; --signal-text: #D0503F; }
+      #voice.hz.hz-day { --bg: #F5B43C; --text: #16150F; --text-body: #16150F; --text-muted: #16150F; --text-faint: #16150F;
+        --inverse-bg: #16150F; --inverse-text: #F3F0E8; --signal: #E8453A; --band: #B8301F; --soft: #16150F; }
+      :root[data-night] #voice.hz svg, :root[data-night] #voice.hz canvas { filter: none; }
+      #voice.hz::before { z-index: 0; transition: opacity 2s linear;
+        background: radial-gradient(ellipse 85% 100% at 50% 108%, rgba(245, 180, 60, .75), rgba(240, 122, 43, .34) 45%, transparent 85%); }
+      #voice.hz.hz-day::before { opacity: 0; }
+      .hz-sky, .hz-moons, .hz-now { display: none; }
+      #voice.hz .hz-sky, #voice.hz .stage { transform: translate(var(--hz-dx, 0px), var(--hz-dy, 0px)) scale(1.02); transition: transform 5s ease-in-out; }  /* never quite still: see drift */
+      #voice.hz .hz-sky { display: block; position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+      #voice.hz .stage { position: absolute; inset: 0; display: block; }
+      #voice.hz .stage > * { position: absolute; margin: 0; }
+
+      /* the planet takes the tap, wherever it's drawn */
+      #voice.hz .vfig { display: block; left: 0; right: 0; top: var(--hz-top); bottom: 0; width: 100%; aspect-ratio: auto; border-radius: 0;
+        opacity: 1; transform: none; animation: none; }
+      #voice.hz .vfig canvas { visibility: hidden; }
+      #voice.hz .vfig::after { display: none; }
+
+      /* the clock */
+      #voice.hz #standClock { display: none; left: 0; right: 0; top: var(--hz-sky); height: calc(var(--hz-top) - var(--hz-sky)); text-align: center; }
+      #voice.hz.waiting #standClock, #voice.hz.hz-day #standClock { display: flex; flex-direction: column; align-items: center; justify-content: center; }
+      #voice.hz.hz-day #standClock > * { display: none; }
+      #voice.hz.hz-day #standClock > .t { display: block; }
+      #voice.hz #standClock .t { font: 400 var(--hz-clock)/.92 var(--serif); letter-spacing: -.035em; margin: 0; color: var(--text); font-variant-numeric: lining-nums; }
+      #voice.hz #standClock .d { display: block; transition: opacity .25s; margin-top: 14px; font: 400 17px/24px var(--sans); color: var(--text-muted); }
+      #voice.hz.hz-asking #standClock .d, #voice.hz.hz-music #standClock .d, #voice.hz.has-brief #standClock .d { display: none; }
+
+      /* what's next */
+      #voice.hz.waiting .hz-moons { display: block; }
+      .hz-moon { position: absolute; transform: translateX(-50%); min-width: 88px; min-height: 64px; padding: 28px 6px 6px; text-align: center;
+        font: 400 15px/21px var(--sans); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+      .hz-moon b { display: block; font-weight: 400; max-width: 112px; margin: 0 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .hz-moon span { display: block; color: var(--text); white-space: nowrap; }
+      #voice.hz .alarm-chip { background: none; padding: 0; margin-top: 10px; gap: 10px; height: auto; font-size: 15px; }
+      #voice.hz .alarm-chip:not(:has(button)) { display: none; }
+      #voice.hz .alarm-chip button, #voice.hz .tm-btns button { height: 44px; padding: 0 18px; border-radius: 22px; font-size: 15px; margin: 0; }
+      #voice.hz .timers { display: none; margin-top: 10px; }
+      #voice.hz .timers:has(.tm-btns) { display: flex; }
+      #voice.hz .tm-ring, #voice.hz .tm-card { display: none; }
+
+      /* the morning card */
+      #voice.hz .brief { margin: 16px 0 0; width: min(350px, calc(100vw - 48px)); background: none; padding: 0; gap: 12px; }
+      #voice.hz .brief .rows { font-size: 15px; gap: 6px 14px; }
+      #voice.hz .brief .foot { border: 0; padding: 0; gap: 10px; }
+      #voice.hz .brief .foot p { font: 400 19px/1.3 var(--serif); }
+      #voice.hz .brief button { width: 44px; height: 44px; }
+      #voice.hz .brief .close { background: color-mix(in srgb, var(--text) 10%, transparent); }
+
+      /* music */
+      #voice.hz #standClock .np-card { display: none; }
+      #voice.hz.hz-music.waiting #standClock .np-card { display: grid; background: none; border-radius: 0; padding: 0; margin: 0; overflow: visible; }
+      #voice.hz .np-card .np-c-bar { display: none; }
+      #voice.hz .np-card .np-c-meta b { font: 400 var(--hz-song)/1.12 var(--serif); letter-spacing: -.015em; white-space: normal; display: -webkit-box;
+        -webkit-line-clamp: 2; -webkit-box-orient: vertical; padding-bottom: .06em; }
+      #voice.hz .np-card .np-c-meta span { font: 400 17px/1.4 var(--sans); margin-top: 4px; }
+      #voice.hz .np-card button { width: 52px; height: 52px; background: color-mix(in srgb, var(--text) 13%, transparent); }
+      #voice.hz .np-card .np-c-play { background: var(--text); color: var(--bg); }
+      #voice.hz .np-card button svg { width: 22px; height: 22px; }
+      #voice.hz .np-c-art { width: 100%; height: auto; aspect-ratio: 1; border-radius: 14px; }
+      :root[data-night] #voice.hz .np-c-art { filter: brightness(.45) saturate(.6); }
+
+      /* music while they talk: small, by the time */
+      #voice.hz.hz-music:not(.waiting):not(.cooking) #standClock { display: block; height: auto; transition: opacity .25s; }
+      #voice.hz.hz-music:not(.waiting) #standClock .np-card { display: flex; background: none; padding: 0; margin: 0; gap: 10px; width: 230px; border-radius: 0; }
+      #voice.hz.hz-music:not(.waiting) .np-c-prev, #voice.hz.hz-music:not(.waiting) .np-c-next { display: none; }
+      #voice.hz.hz-music:not(.waiting) .np-c-art { width: 40px; height: 40px; border-radius: 8px; }
+      #voice.hz.hz-music:not(.waiting) .np-c-meta b { font: 500 14px/1.35 var(--sans); letter-spacing: 0; -webkit-line-clamp: 1; padding: 0; }
+      #voice.hz.hz-music:not(.waiting) .np-c-meta span { font-size: 13px; margin: 0; }
+      #voice.hz.hz-music:not(.waiting) .np-card button { width: 44px; height: 44px; }
+      #voice.hz.hz-music:not(.waiting) .np-card button svg { width: 17px; height: 17px; }
+      #voice.hz.hz-music.hz-show:not(.waiting) #standClock { opacity: 0; pointer-events: none; }
+
+      /* her words */
+      #voice.hz .hz-now { font: 400 26px/1 var(--serif); color: var(--text-muted); position: absolute; transition: opacity .25s; }
+      #voice.hz:not(.waiting):not(.hz-day) .hz-now { display: block; }
+      #voice.hz.hz-show .hz-now { opacity: 0; }
+      #voice.hz #voiceCaption, #voice.hz #voiceHeard { left: 50%; transform: translateX(-50%); width: min(660px, calc(100vw - 56px)); max-width: none;
+        top: var(--hz-words); height: calc(var(--hz-say) * 3.78); margin: 0; padding: 0; text-align: center; align-content: safe center; text-wrap: pretty;
+        font: 400 var(--hz-say)/1.26 var(--serif); letter-spacing: -.01em; color: var(--text); }
+      #voice.hz #voiceHeard { display: -webkit-box; -webkit-line-clamp: 3; color: var(--text-muted); font-size: calc(var(--hz-say) * .8); height: auto; min-height: 0; }
+      #voice.hz #voiceCaption:not(:empty) ~ #voiceHeard, #voice.hz.waiting #voiceCaption, #voice.hz.waiting #voiceHeard, #voice.hz.hz-day #voiceHeard { display: none; }
+      #voice.hz #voiceCaption .w { opacity: .5; }
+      #voice.hz #voiceCaption .w.on { opacity: 1; }
+      #voice.hz[data-state="error"] #voiceCaption { font: 400 18px/1.45 var(--sans); letter-spacing: 0; color: var(--text-muted); }
+      #voice.hz #voiceState { left: 0; right: 0; top: calc(var(--hz-top) - 94px); font: 400 16px/24px var(--sans); text-align: center; transition: opacity .25s; pointer-events: none; }
+      #voice.hz.waiting #voiceState { top: calc(var(--hz-top) - 40px); opacity: 0; }
+      #voice.hz[data-state="speaking"] #voiceState, #voice.hz.hz-day #voiceState, #voice.hz.cooking #voiceState { opacity: 0; }
+      #voice.hz.waiting.hz-show:not(.hz-music):not(.has-brief) #voiceState { opacity: 1; }
+      #voice.hz.hz-said #voiceState { opacity: 1 !important; }
+      #voice.hz.has-thought.waiting #voiceState::after { content: ""; }
+
+      /* the alarm */
+      #voice.hz.hz-day #standClock { height: auto; top: var(--hz-ring); }
+      #voice.hz.hz-day #voiceCaption { top: calc(var(--hz-ring) + var(--hz-clock) * .95 + 8px); height: 52px; font: 400 18px/26px var(--sans); letter-spacing: 0; }
+      #voice.hz .alarm-ring { width: auto; left: 0; right: 0; display: flex; justify-content: center; }
+      #voice.hz .alarm-ring[hidden] { display: none !important; }
+      #voice.hz .alarm-ring button { flex: none; width: 200px; height: 60px; border-radius: 30px; font-size: 17px; }
+      #voice.hz .alarm-ring #arSnooze { flex: none; background: #16150F; color: #F3F0E8; }
+      #voice.hz .alarm-ring #arStop { background: none; color: #16150F; box-shadow: inset 0 0 0 2px #16150F; }
+
+      /* cooking: the step has the sky, the planet sinks */
+      #voice.hz .cook { left: 50%; transform: translateX(-50%); width: min(640px, calc(100vw - 56px)); top: 0; bottom: calc(100% - var(--hz-top)); height: auto; align-self: stretch; align-content: safe center; }
+      #voice.hz .cook .ck-text { font: 400 clamp(24px, 3.4vw, 32px)/1.24 var(--serif); }
+      #voice.hz .cook .ck-chips span, #voice.hz .cook .ck-chips button, #voice.hz .cook .ck-foot button { height: 44px; border-radius: 22px; padding: 0 18px; font-size: 15px; }
+      #voice.hz.cooking .hz-moons, #voice.hz.cooking .hz-now { display: none; }
+
+      /* the buttons: a few seconds after a touch */
+      #voice.hz .top, #voice.hz .controls { position: absolute; z-index: 4; transition: opacity .3s var(--ease); }
+      #voice.hz:not(.hz-show) .top, #voice.hz:not(.hz-show) .controls { opacity: 0; pointer-events: none; }
+      #voice.hz .top { left: 0; right: 0; width: auto; max-width: none; top: max(10px, env(safe-area-inset-top)); padding: 0 max(20px, env(safe-area-inset-right)) 0 max(20px, env(safe-area-inset-left)); }
+      #voice.hz .top .brand, #voice.hz .np-mini { display: none; }
+      #voice.hz .top .readouts { margin-left: auto; }
+      #voice.hz .ghost { width: 44px; height: 44px; }
+      #voice.hz .controls { left: 0; right: 0; bottom: max(20px, calc(env(safe-area-inset-bottom) + 4px)); display: flex; flex-direction: row; justify-content: center; gap: 22px; pointer-events: none; }
+      #voice.hz .controls button { pointer-events: auto; }
+      #voice.hz:not(.hz-show) .controls button { pointer-events: none; }
+      #voice.hz .round, #voice.hz .round.end { width: 54px; height: 54px; background: #12110E; color: #F0ECE3; }
+      #voice.hz .talk { width: 64px; height: 64px; }
+      #voice.hz.hz-day .top, #voice.hz.hz-day .controls { display: none; }
+      #voice.hz .cam-pip { bottom: calc(100% - var(--hz-top) + 12px); }
+
+      @media (orientation: landscape) {
+        #voice.hz { --hz-clock: min(20vw, 43vh); --hz-say: clamp(24px, min(4.5vw, 9.7vh), 60px); --hz-song: clamp(24px, min(4.6vw, 10vh), 52px); --hz-words: 21vh; --hz-ring: 6vh; }
+        #voice.hz .hz-now { left: max(72px, calc(env(safe-area-inset-left) + 13px)); top: 36px; }
+        #voice.hz.hz-music:not(.waiting) #standClock { left: auto; right: max(72px, calc(env(safe-area-inset-right) + 13px)); top: 24px; }
+        #voice.hz.has-brief.waiting #standClock { flex-direction: row; gap: 48px; }
+        #voice.hz.waiting.hz-show #standClock .d, #voice.hz.waiting.hz-said #standClock .d { opacity: 0; }
+        #voice.hz.has-brief { --hz-clock: min(14vw, 32vh); }
+        #voice.hz.has-brief .hz-moons { display: none; }
+        #voice.hz.hz-music { --hz-clock: min(9vw, 19.4vh); }
+        #voice.hz.hz-music.waiting #standClock { display: block; top: 17vh; height: auto; left: max(74px, calc(env(safe-area-inset-left) + 15px)); right: max(74px, calc(env(safe-area-inset-right) + 15px)); }
+        #voice.hz.hz-music.waiting #standClock .t { position: absolute; right: 0; top: -4px; }
+        #voice.hz.hz-music.waiting #standClock .np-card { width: calc(100% - 25vw); grid-template-columns: min(38vh, 24vw) 52px 52px 52px 1fr; grid-template-rows: 1fr auto; column-gap: 12px; row-gap: 14px; }
+        #voice.hz.hz-music.waiting .np-c-art { grid-row: 1 / 3; margin-right: 0; }
+        #voice.hz.hz-music.waiting .np-c-meta { grid-column: 2 / 6; grid-row: 1; align-content: center; padding-left: 12px; }
+        #voice.hz.hz-music.waiting .np-card button { grid-row: 2; position: relative; left: 12px; }
+        #voice.hz.hz-music.waiting .hz-moons { position: absolute; right: max(74px, calc(env(safe-area-inset-right) + 15px)); top: calc(17vh + min(9vw, 19.4vh) + 12px); display: grid; justify-items: end; }
+        #voice.hz.hz-music.waiting .alarm-chip, #voice.hz.hz-music.waiting .timers { position: absolute; right: 0; top: calc(var(--hz-clock) + 6px); flex-wrap: wrap; justify-content: flex-end; }
+        #voice.hz.hz-day { --hz-clock: min(17vw, 36vh); }
+        #voice.hz .alarm-ring { top: calc(var(--hz-top) - 70px); gap: min(220px, 26vw); }
+        #voice.hz #voiceHeard { top: calc(var(--hz-words) + var(--hz-say) * .8); }
+      }
+      @media (orientation: portrait) {
+        #voice.hz { --hz-clock: min(35vw, 26vh); --hz-say: clamp(26px, 8.4vw, 56px); --hz-song: clamp(26px, 8vw, 44px); --hz-words: 34vh; --hz-ring: 20vh; }
+        #voice.hz .hz-now { left: 0; right: 0; top: max(64px, calc(env(safe-area-inset-top) + 14px)); text-align: center; }
+        #voice.hz.hz-music:not(.waiting) #standClock { left: calc(50% - 115px); right: auto; top: calc(max(64px, env(safe-area-inset-top) + 14px) + 44px); }
+        #voice.hz.has-brief { --hz-clock: min(25vw, 16vh); }
+        #voice.hz.hz-music { --hz-clock: min(22vw, 12vh); }
+        #voice.hz.hz-music.waiting #standClock { top: max(9vh, calc(env(safe-area-inset-top) + 12px)); height: auto; justify-content: flex-start; }
+        #voice.hz.hz-music.waiting #standClock .np-card { order: 3; margin-top: 86px; width: min(74vw, 38vh); grid-template-columns: 1fr 52px 52px 52px 1fr; column-gap: 14px; row-gap: 14px; justify-items: center; }
+        #voice.hz.hz-music.waiting .np-c-art, #voice.hz.hz-music.waiting .np-c-meta { grid-column: 1 / 6; }
+        #voice.hz.hz-music.waiting .np-c-meta { justify-items: center; text-align: center; width: 100%; }
+        #voice.hz.hz-music.waiting .np-c-prev { grid-column: 2; } #voice.hz.hz-music.waiting .np-c-play { grid-column: 3; } #voice.hz.hz-music.waiting .np-c-next { grid-column: 4; }
+        #voice.hz.hz-music.waiting .hz-moons { position: absolute; left: 0; right: 0; top: calc(max(9vh, env(safe-area-inset-top) + 12px) + min(22vw, 12vh) + 10px); display: flex; justify-content: center; gap: 22px; }
+        #voice.hz.hz-music.waiting.hz-asking #standClock .np-card { margin-top: 12px; }
+        #voice.hz .alarm-ring { top: auto; bottom: calc(100% - var(--hz-top) + 40px); gap: 12px; flex-wrap: wrap; }
+        #voice.hz .alarm-ring button { width: min(42vw, 200px); }
+        #voice.hz .cook { padding-top: env(safe-area-inset-top); }
+      }
+      #voice.hz.hz-music.waiting .hz-moon { position: static; transform: none; min-width: 0; min-height: 32px; padding: 4px 0; display: flex; gap: 8px; align-items: center; }
+      #voice.hz.hz-music.waiting .hz-moon b { max-width: 104px; }
+      #voice.hz.hz-music.waiting.hz-asking .hz-moons { display: none; }`;
+    document.head.append(css);
+
+    const root = $("voice"), clock = $("standClock").querySelector(".t");
+    const sky = tmNode("canvas", "hz-sky"), moonsBox = tmNode("div", "hz-moons"), nowBox = tmNode("div", "hz-now");
+    sky.setAttribute("aria-hidden", "true"); nowBox.setAttribute("aria-hidden", "true");
+    root.prepend(sky);
+    root.querySelector(".stage").append(moonsBox, nowBox);
+    const has = (c) => root.classList.contains(c), night = () => "night" in document.documentElement.dataset;
+
+    // ---- where everything is: one planet, and an orbit that runs parallel to its edge ----
+    const G = { w: 0, h: 0, r: 0, top: 0, sky: 0, cx: 0, wide: true };
+    const measure = () => {
+      const w = root.clientWidth, h = root.clientHeight;
+      if (!w || !h) return;
+      G.w = w; G.h = h; G.cx = w / 2; G.wide = w > h;
+      G.r = w * (G.wide ? 1.174 : 1.3);
+      G.top = has("cooking") ? h - 56 : h - (G.wide ? Math.max(72, h * .257) : h * .17);
+      G.sky = G.wide ? h * .076 : h * .2;
+      const dpr = Math.min(2, devicePixelRatio || 1);
+      sky.width = Math.round(w * dpr); sky.height = Math.round(h * dpr);
+      root.style.setProperty("--hz-top", `${G.top.toFixed(1)}px`);
+      root.style.setProperty("--hz-sky", `${G.sky.toFixed(1)}px`);
+      S.drawn = "";
+      placeMoons();
+    };
+    const edge = (x, r) => G.top + G.r - Math.sqrt(Math.max(0, r * r - (x - G.cx) ** 2));
+    const orbitR = () => G.r + G.top - G.sky;
+    const S = { drawn: "", up: 0, top: 0, lvl: 0, ph: 0, line: 1, x: 0, y: 0, size: 10, last: 0, orbit: 1, second: 0, secondAt: null, swing: 0 };
+
+    // ---- her moons: what's next, the most pressing first ----
+    const time = (d) => new Date(d).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).replace(/[^0-9:.]/g, "");
+    const Next = { at: 0, title: "", start: 0 };
+    const loadNext = async () => {
+      Next.at = Date.now();
+      if (ME?.role !== "admin") return;
+      try {
+        const n = (await (await api("/api/widget")).json()).next || {};
+        Next.title = n.title || ""; Next.start = n.start ? Date.parse(n.start) : 0;
+      } catch {}
+      drawMoons();
+    };
+    let marks = [];
+    window.__standDraws = () => S.count;
+    const listMoons = () => {
+      const all = [], now = (Date.now() + Tm.skew) / 1000;
+      const timers = Tm.list.filter((t) => !t.done || now - t.done < TIMER_SHOW_S);
+      for (const t of [...timers].sort((a, b) => !!b.done - !!a.done || a.ends - b.ends))
+        all.push({ kind: "timer", name: t.label || "Timer", text: t.done ? "Done" : fmtLeft(t.ends - now), color: t.done ? "#F07A2B" : "" });
+      if (V.thought) all.push({ kind: "thought", name: "She has", text: "a thought", color: "#F5B43C" });
+      const left = Alm.at - Date.now();
+      if (Alm.at && left > 0 && left < 12 * 3600e3) all.push({ kind: "alarm", name: "Alarm", text: time(Alm.at) });
+      if (Next.title && Next.start > Date.now() && Next.start - Date.now() < 12 * 3600e3) all.push({ kind: "event", name: Next.title, text: time(Next.start) });
+      return all.slice(0, 2);
+    };
+    const spot = (i) => {
+      const dx = marks.length < 2 && !G.wide ? 0 : G.w * (G.wide ? .3474 : .27) * (i ? -1 : 1);
+      return { x: G.cx + dx, y: edge(G.cx + dx, orbitR()) };
+    };
+    const placeMoons = () => {
+      [...moonsBox.children].forEach((el, i) => {
+        const p = has("hz-music") ? null : spot(i);
+        el.style.left = p ? `${p.x}px` : ""; el.style.top = p ? `${p.y - 10}px` : "";
+      });
+    };
+    const drawMoons = () => {
+      if (!has("hz")) return;
+      const was = marks.map((m) => m.kind + m.name).join();
+      marks = listMoons();
+      if (marks.map((m) => m.kind + m.name).join() !== was || moonsBox.children.length !== marks.length) {  // same ones: only their times change
+        moonsBox.replaceChildren(...marks.map((m) => {
+          const b = tmNode("button", "hz-moon"); b.type = "button";
+          b.append(tmNode("b", "", m.name), tmNode("span"));
+          b.onclick = (e) => {
+            e.stopPropagation();
+            if (m.kind === "alarm") { Alm.menu = !Alm.menu; drawAlarm(); }
+            else if (m.kind === "thought") $("vfig").click();
+            else $("standClock").click();
+          };
+          return b;
+        }));
+        placeMoons();
+      }
+      marks.forEach((m, i) => { const s = moonsBox.children[i].lastChild; if (s.textContent !== m.text) s.textContent = m.text; });
+      if (has("waiting")) root.classList.toggle("hz-asking", !!root.querySelector("#standClock .alarm-chip:not([hidden]) button, #standClock .tm-btns"));
+    };
+
+    // ---- music: while it plays, and for two minutes after a pause so Play is at hand ----
+    let heardAt = 0;
+    const song = () => {
+      const st = NP.st;
+      if (st?.playing) heardAt = Date.now();
+      return !!(st && st.connected && st.title && (st.playing || Date.now() - heardAt < 120e3));
+    };
+    const progress = () => {
+      const st = NP.st;
+      return st?.duration ? Math.min(1, ((st.progress || 0) + (st.playing ? (performance.now() - NP.at) / 1000 : 0)) / st.duration) : 0;
+    };
+    const mode = () => {
+      const ringing = !!Alm.ringing, music = !ringing && !has("has-brief") && song();
+      if (has("hz-day") !== ringing) root.classList.toggle("hz-day", ringing);
+      if (has("hz-music") !== music) { root.classList.toggle("hz-music", music); placeMoons(); }
+    };
+
+    // ---- the drawing ----
+    const paint = (t) => {
+      if (!G.w) measure();
+      if (!G.w) return;
+      const c = sky.getContext("2d"), dt = Math.min(.05, t - (S.last || t)), still = calm.matches; S.last = t;
+      const ease = (v, to, tau) => { const n = v + (to - v) * (still ? 1 : 1 - Math.exp(-dt / tau)); return Math.abs(to - n) < (Math.abs(to) > 2 ? .1 : .004) ? to : n; };
+      const st = vFig.dataset.state, day = has("hz-day"), rest = has("waiting") && !day, music = rest && has("hz-music");
+      const dark = night() && !day, grey = V.muted || st === "error";
+      const loud = S.bands ? (S.bands[0] + S.bands[1] + S.bands[2] + S.bands[3] + S.bands[4]) / 5 : 0;
+      const want = rest ? 0 : Math.min(1, loud * (st === "speaking" ? 2.2 : st === "listening" ? 1.5 : 0) + (st === "thinking" ? .14 : 0));
+      S.lvl = ease(S.lvl, want, want > S.lvl ? .09 : .32);
+      S.up = ease(S.up, 1, .28);
+      S.top = S.top ? ease(S.top, G.top, .3) : G.top;
+      S.orbit = ease(S.orbit, rest && !music && !has("hz-show") && !dark ? 1 : 0, .25);
+      if (S.lvl > 0) S.ph += dt * (3.2 + 3 * S.lvl);
+      S.swing = ease(S.swing, st === "thinking" && !rest ? 1 : 0, .4);
+      if (S.swing > 0) S.sw = (S.sw || 0) + dt * 2; else S.sw = 0;
+
+      // where the moon belongs
+      let to;
+      if (day) to = { x: G.cx, y: G.top, size: 13 };
+      else if (music) { const half = G.r * Math.sin(Math.min(1.2, Math.acos(Math.max(-1, 1 - (G.h - G.top) / G.r)))), x = Math.round(2 * (G.cx + Math.min(half, G.cx) * (2 * progress() - 1))) / 2; to = { x, y: edge(x, G.r), size: 9 }; }
+      else if (rest) to = { ...(marks.length || G.wide ? spot(0) : { x: G.cx, y: edge(G.cx, orbitR()) }), size: dark ? 8 : 10 };
+      else { const x = G.cx + Math.sin(S.sw) * 84 * S.swing; to = { x, y: edge(x, G.r) - 46 - (still ? 0 : 10 * S.lvl), size: 10 }; }
+      if (!S.x || (music && Math.abs(to.x - S.x) + Math.abs(to.y - S.y) < 2)) Object.assign(S, { x: to.x, y: to.y });  // along with the song: a few steps a second
+      if (!S.last0) { S.last0 = 1; S.size = to.size; }
+      S.x = ease(S.x, to.x, rest ? .3 : .22); S.y = ease(S.y, to.y, rest ? .3 : .22); S.size = ease(S.size, to.size, .2);
+      const named = !(G.wide && has("has-brief")) && !has("cooking"), two = rest && !music && named && marks.length > 1;
+      if (two) S.secondAt = spot(1);
+      S.second = ease(S.second, two ? 1 : 0, .25);
+
+      const colors = marks.map((m) => m.color).join();
+      const now = [S.lvl, S.up, S.top, S.orbit, S.x, S.y, S.size, S.second, S.lvl > 0 ? S.ph : 0].map((v) => v.toFixed(2)).join() +
+        [day, dark, grey, music, named, colors, sky.width].join();
+      if (now === S.drawn) return;  // nothing moved: leave the screen as it is
+      S.drawn = now; S.count = (S.count || 0) + 1;
+
+      const k = sky.width / G.w, ink = day ? "#FBF9F4" : dark ? "#D0503F" : "#F0ECE3";
+      const cy = S.top + G.r + (1 - S.up) * (G.h - G.top + 20);
+      c.setTransform(k, 0, 0, k, 0, 0); c.clearRect(0, 0, G.w, G.h);
+      if (S.orbit > 0) {
+        c.globalAlpha = S.orbit; c.strokeStyle = "#45423A"; c.lineWidth = 1.5;
+        c.beginPath(); c.arc(G.cx, cy, orbitR(), Math.PI, 2 * Math.PI); c.stroke(); c.globalAlpha = 1;
+      }
+      // The planet's edge and its bands: waves run outward from the middle with her voice, smaller further in.
+      const amp = still ? 0 : (G.wide ? 15 : 13) * S.lvl, lift = still ? 5 * S.lvl : 0, spread = G.w * .36;
+      const curve = (inset, share, lag) => {
+        const r = G.r - inset + lift;
+        for (let x = -8; x <= G.w + 8; x += 4) {
+          const d = x - G.cx, y = cy - Math.sqrt(Math.max(0, r * r - d * d));
+          const wave = amp ? amp * share * Math.exp(-((d / spread) ** 2)) * Math.cos(Math.sqrt(d * d + 900) / 27 - S.ph + lag) : 0;
+          x === -8 ? c.moveTo(x, y - wave) : c.lineTo(x, y - wave);
+        }
+      };
+      const red = grey ? "#8C877C" : "#E8453A", band = grey ? "#6F6A60" : "#B8301F";
+      if (dark) {
+        c.beginPath(); curve(0, 1, 0); c.strokeStyle = grey ? "#4A463F" : "#7E2A20"; c.lineWidth = 2; c.stroke();
+      } else {
+        c.beginPath(); curve(0, 1, 0); c.lineTo(G.w + 8, G.h + 8); c.lineTo(-8, G.h + 8); c.closePath(); c.fillStyle = red; c.fill();
+        c.strokeStyle = band;
+        const u = G.r / 1000;
+        for (const [inset, width, share, lag] of [[36, 15, .8, .7], [78, 22, .55, 1.4], [128, 15, .35, 2], [172, 20, .25, 2.6]]) {
+          if (inset * u - 20 > G.h - S.top) continue;
+          c.beginPath(); curve(inset * u, share, lag); c.lineWidth = width * u; c.stroke();
+        }
+      }
+      if (music) {  // the part of the song that's played
+        c.beginPath();
+        for (let x = -4; x < S.x; x += 4) x === -4 ? c.moveTo(x, edge(x, G.r)) : c.lineTo(x, edge(x, G.r));
+        c.lineTo(S.x, edge(S.x, G.r)); c.strokeStyle = ink; c.lineWidth = dark ? 2 : 5; c.lineCap = "round"; c.stroke();
+      }
+      const dot = (x, y, size, color, a) => { c.globalAlpha = a; c.fillStyle = color; c.beginPath(); c.arc(x, y, size, 0, 2 * Math.PI); c.fill(); c.globalAlpha = 1; };
+      if (S.second > 0 && S.secondAt) dot(S.secondAt.x, S.secondAt.y, dark ? 8 : 10, (two && marks[1]?.color) || ink, S.second);
+      dot(S.x, S.y - (day && amp ? amp * Math.cos(30 / 27 - S.ph) : 0), S.size, (rest && !music && named && marks[0]?.color) || ink, 1);
+    };
+    const orbDraw = drawOrb;
+    drawOrb = function (bands, t) { if (!has("hz")) return orbDraw(bands, t); S.bands = bands; paint(t); };
+
+    // ---- the buttons ----
+    let hide = 0;
+    const reveal = (ms = 5000) => {
+      if (!has("hz")) return;
+      root.classList.add("hz-show"); clearTimeout(hide);
+      hide = setTimeout(() => { if (V.muted || vFig.dataset.state === "error" || !$("voiceMission").hidden) reveal(); else root.classList.remove("hz-show"); }, ms);
+    };
+    root.addEventListener("pointerdown", () => reveal(), true);
+    root.addEventListener("focusin", (e) => { if (e.target.matches?.(":focus-visible")) reveal(); });
+    let said = 0;
+    const tell = () => {  // "Snoozed for 9 minutes", "Alarm off", what went wrong: shown a moment where it's otherwise hidden
+      if (!has("waiting") || !vState.textContent || vState.textContent === STATE_TEXT.wake) return root.classList.remove("hz-said");
+      root.classList.add("hz-said"); clearTimeout(said);
+      said = setTimeout(() => { root.classList.remove("hz-said"); if (V.state === "wake") vState.textContent = STATE_TEXT.wake; }, 5000);
+    };
+    new MutationObserver(tell).observe(vState, { childList: true, characterData: true, subtree: true });
+
+    // ---- following the page ----
+    const refresh = () => { if (!has("hz")) return; mode(); drawMoons(); };
+    const wrap = (f) => function (...a) { const r = f.apply(this, a); try { refresh(); } catch (err) { console.warn("stand", err); } return r; };
+    drawAlarm = wrap(drawAlarm); drawTimers = wrap(drawTimers); drawNowPlaying = wrap(drawNowPlaying); drawBrief = wrap(drawBrief);
+    const setClock = () => {
+      const at = time(Date.now());
+      if (nowBox.textContent !== at) nowBox.textContent = at;
+      if (clock.textContent !== at) clock.textContent = at;
+    };
+    // A screen that's on all night wears where it's always lit: everything moves a few pixels each minute, too slow to see.
+    const drift = () => {
+      const m = Date.now() / 60e3;
+      root.style.setProperty("--hz-dx", `${(G.w * .008 * Math.sin(m * .7)).toFixed(1)}px`);
+      root.style.setProperty("--hz-dy", `${(G.h * .008 * Math.cos(m * .43)).toFixed(1)}px`);
+    };
+    let minute = 0;
+    const onMinute = () => {  // on the minute; the page's own timer is up to 15 s late
+      clearTimeout(minute);
+      if (!has("hz") || !V.open) return;
+      setClock(); drift(); if (has("waiting")) tickClock();
+      if (Date.now() - Next.at > 10 * 60e3) loadNext();
+      refresh();
+      minute = setTimeout(onMinute, 60000 - Date.now() % 60000 + 30);
+    };
+    let was = "";
+    const follow = () => {
+      const is = [has("open"), has("hz"), has("waiting"), has("cooking"), has("has-thought"), has("has-brief"), vFig.dataset.state].join();
+      if (is === was) return;
+      const before = was.split(","), opened = has("open") && has("hz") && (before[0] !== "true" || before[1] !== "true");
+      was = is;
+      if (!has("hz")) return;
+      if (opened) { S.up = calm.matches ? 1 : 0; S.x = 0; S.top = 0; measure(); reveal(); onMinute(); }
+      else if (String(has("cooking")) !== before[3]) measure();
+      if (vFig.dataset.state === "error") reveal();
+      tell(); refresh();
+    };
+    new MutationObserver(follow).observe(root, { attributes: true, attributeFilter: ["class", "data-state"] });
+    new ResizeObserver(() => { if (has("hz")) { S.x = 0; measure(); } }).observe(root);
+    const show = showStand;
+    showStand = function () { show(); root.classList.toggle("hz", V.stand); if (!V.stand) { root.classList.remove("hz-show", "hz-said", "hz-music", "hz-day", "hz-asking"); requestAnimationFrame(sizeOrb); } };
+    showStand();
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) { S.drawn = ""; onMinute(); } });
+    post({ cmd: "page-note", text: "stand ready" });
+  } catch (err) { post({ cmd: "page-note", text: "stand failed: " + err.message }); }
+})();
+}
+</script>
+<!-- page fixes: end -->
 </body>
 </html>
