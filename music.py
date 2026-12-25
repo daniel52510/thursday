@@ -153,6 +153,41 @@ def patch(**changes) -> None:
             st.setdefault("video", {})["likeStatus"] = 2 if changes["liked"] else 1
 
 
+def _seconds(text: Any) -> int | None:
+    """The queue's "4:12" (or a number) as seconds."""
+    if isinstance(text, (int, float)):
+        return int(text)
+    try:
+        parts = [int(p) for p in str(text).split(":")]
+    except ValueError:
+        return None
+    total = 0
+    for p in parts:
+        total = total * 60 + p
+    return total
+
+
+def patch_skip(index: int | None = None) -> None:
+    """Next (or a song picked from Up next): the cache shows that song at once, from the queue, instead of the old one
+    for up to STATE_EVERY_S until the next real read (2026-12-24)."""
+    with _lock:
+        st = _state["value"]
+        if not st:
+            return
+        player = st.setdefault("player", {})
+        queue = player.get("queue") or {}
+        items = queue.get("items") or []
+        at = (queue.get("selectedItemIndex") or 0) + 1 if index is None else index
+        if not 0 <= at < len(items):
+            return
+        item = items[at]
+        st["video"] = {"id": item.get("videoId"), "title": item.get("title"), "author": item.get("author"),
+                       "thumbnails": item.get("thumbnails") or [], "durationSeconds": _seconds(item.get("duration")),
+                       "likeStatus": 1}
+        queue["selectedItemIndex"] = at
+        player.update(videoProgress=0, trackState=PLAYING)
+
+
 def now_playing() -> dict:
     """For the web player: track, artwork, position, volume (his level, not the ducked one while THURSDAY talks),
     repeat, like, where it plays, and what's up next."""
@@ -263,6 +298,7 @@ async def phone_stream():
             data = await proc.stdout.read(4096)
             if not data:
                 break
+            heard_by(app=False)
             yield data
     finally:
         _phone_listeners[:] = [b for b in _phone_listeners if b is not buf]
@@ -608,6 +644,14 @@ def music_control(args: Dict[str, Any]) -> ToolResult:
     commands = {"pause": "pause", "resume": "play", "next": "next", "previous": "previous", "volume_up": "volumeUp",
                 "volume_down": "volumeDown", "like": "toggleLike", "mute": "mute", "unmute": "unmute"}
     try:
+        restore = _duck["restore"]
+        if action in ("set_volume", "volume_up", "volume_down") and restore is not None:
+            # Mid-turn the music is down for her: his new level is the one it comes back to (2026-12-24: "turn it
+            # up" while she talked went from 20 to 30, quieter than before, and stayed there).
+            step = {"volume_up": 10, "volume_down": -10}.get(action, 0)
+            level = int(args.get("level") or 50) if action == "set_volume" else restore + step
+            _duck["restore"] = max(0, min(100, level))
+            return ToolResult(ok=True, tool_name="music_control", data={"done": action, "after_she_talks": _duck["restore"]})
         if action == "set_volume":
             level = max(0, min(100, int(args.get("level") or 50)))
             _cmd("setVolume", level)
@@ -617,8 +661,9 @@ def music_control(args: Dict[str, Any]) -> ToolResult:
                 _playing["on"] = action == "resume"
         else:
             return ToolResult(ok=False, tool_name="music_control", error=f"unknown action {action}")
-        if action.startswith("volume") or action in ("set_volume", "mute", "unmute", "pause"):
+        if action.startswith("volume") or action == "set_volume":
             _duck["restore"] = None  # he set it himself: don't put the old level back after this turn
+        # A pause or mute keeps the level to come back to: "pause the music" mid-turn left it at DUCK_VOLUME for good.
         return ToolResult(ok=True, tool_name="music_control", data={"done": action})
     except (httpx.HTTPError, RuntimeError, ValueError) as exc:
         return ToolResult(ok=False, tool_name="music_control", error=_why(exc))
@@ -639,6 +684,8 @@ def music_output(args: Dict[str, Any]) -> ToolResult:
     where = str(args.get("where") or "")
     if where not in ("satellite", "mac", "phone"):
         return ToolResult(ok=False, tool_name="music_output", error="where must be satellite, phone or mac")
+    if OUTPUT["where"] != where:
+        logger.info("music: output %s -> %s", OUTPUT["where"], where)
     OUTPUT["where"] = where
     _tell_taps()
     if where in ("satellite", "phone") and not _taps:
@@ -725,6 +772,10 @@ async def serve_tap(ws) -> None:
                 for q in list(_phone_listeners):
                     q.extend(frame)  # phone_stream paces it and fills silence between songs itself
                     del q[:max(0, len(q) - _phone_buffer_bytes())]
+                if apps := [s for s in SESSIONS if s.phone_music]:  # the app in voice mode: live, with her voice
+                    if small := to_satellite(frame):
+                        for s in apps:
+                            s.send_music(small)
                 continue
             frame = to_satellite(frame)
             if not frame:
@@ -771,11 +822,46 @@ def _why(exc: Exception) -> str:
 
 # --- ducking (voice_ws) ---------------------------------------------------------------------
 
+# Music stays down while ANY voice session is mid-turn (2026-12-24). Each session used to duck and unduck on its own:
+# one ending put the music back up while another still talked, and a false start that ended before its duck() had read
+# the player left the music down until the next turn. Sessions report in (talking), and settle() applies the result
+# under one lock, so a duck and an unduck never cross.
+_talking: set = set()
+_duck_lock = threading.Lock()
+# Who listens to "This iPhone": the app ducks its own copy at once (voice mode plays it with her voice), Safari can't
+# (an <audio>'s volume is fixed on iOS) and needs the app's volume lowered, a few seconds late.
+_listeners = {"app": 0.0, "web": 0.0}
+LISTENER_S = 15.0  # a playlist fetch (each second or so while playing) or an MP3 stream within this long
+
+
+def heard_by(app: bool) -> None:
+    _listeners["app" if app else "web"] = time.monotonic()
+
+
+def talking(who: object, on: bool) -> bool:
+    """A voice session is mid-turn (on) or idle (voice_ws, on the event loop). True when the music should change:
+    then run settle() off the loop."""
+    was = bool(_talking)
+    (_talking.add if on else _talking.discard)(who)
+    return bool(_talking) != was
+
+
+def settle() -> None:
+    """Down while anyone talks to him, his level back once nobody does (a thread: it's HTTP)."""
+    with _duck_lock:
+        if _talking and _duck["restore"] is None:
+            duck()
+        elif not _talking and _duck["restore"] is not None:
+            unduck()
+
+
 def duck() -> None:
     """Someone started talking to him: music down to DUCK_VOLUME, if it's playing louder. On the
-    satellite the satellite ducks it itself, at once."""
+    satellite the satellite ducks it itself, at once; so does the app for "This iPhone"."""
     if OUTPUT["where"] == "satellite":
         return
+    if OUTPUT["where"] == "phone" and time.monotonic() - _listeners["web"] > LISTENER_S:
+        return  # only the app listens (or nobody): lowering the Mac's volume would only reach it seconds late
     try:
         now = _now(state())
         if now["playing"] and (now["volume"] or 0) > DUCK_VOLUME and _duck["restore"] is None:

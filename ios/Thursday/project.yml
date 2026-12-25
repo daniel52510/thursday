@@ -62,6 +62,7 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         ITSAppUsesNonExemptEncryption: false
         NSSupportsLiveActivities: true
+        NSAlarmKitUsageDescription: A backup alarm on this iPhone, in case THURSDAY can't reach it in the morning.
   ThursdayWidgets:
     # The Live Activity (lock screen, Dynamic Island, StandBy) and the home screen and StandBy widgets.
     type: app-extension

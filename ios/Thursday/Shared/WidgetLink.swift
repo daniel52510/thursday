@@ -63,10 +63,15 @@ enum WidgetLink {
 
     /// The music widget's buttons: pause, resume, next.
     static func music(_ action: String) async {
-        guard var req = request("api/music/control") else { return }
+        await post("api/music/control", ["action": action])
+    }
+
+    /// A button outside the app's page (a widget, a backup alarm's Stop), with the shared login.
+    static func post(_ path: String, _ body: [String: Any] = [:]) async {
+        guard var req = request(path) else { return }
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try? JSONSerialization.data(withJSONObject: ["action": action])
+        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
         _ = try? await URLSession.shared.data(for: req)
     }
 

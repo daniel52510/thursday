@@ -64,3 +64,13 @@ def test_skipping_a_one_off_alarm_turns_it_off(monkeypatch):
     monkeypatch.setattr(alarms, "initalize_db", lambda: db)
     alarms.skip_next(_alarm("06:30"), datetime(2026, 12, 24, 3, 0, tzinfo=timezone.utc))
     assert db.updates == [{"enabled": False}]
+
+
+def test_the_phone_backs_up_every_ring_in_the_next_day():
+    """The iPhone's backup alarms (AlarmKit): both rings tonight, none disabled, skipped or past a day."""
+    now = datetime(2026, 12, 24, 3, 0, tzinfo=timezone.utc)  # 22:00 on the 23rd in New York
+    skipped = {**_alarm("05:00"), "last_fired_at": "2026-12-24T10:00:00+00:00"}  # he skipped tomorrow's 5:00
+    got = alarms.upcoming([_alarm("06:30"), _alarm("23:30"), _alarm("07:00", enabled=False), skipped], now)
+    assert [at for _, at in got] == [datetime(2026, 12, 24, 4, 30, tzinfo=timezone.utc),
+                                     datetime(2026, 12, 24, 11, 30, tzinfo=timezone.utc)]
+    assert alarms.upcoming([_alarm("06:30", days=range(5))], datetime(2026, 12, 27, 3, 0, tzinfo=timezone.utc)) == []

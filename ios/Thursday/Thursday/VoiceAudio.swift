@@ -41,9 +41,11 @@ final class VoiceAudio: @unchecked Sendable {
                                 options: [.defaultToSpeaker, .allowBluetoothHFP, .allowBluetoothA2DP])
         try session.setActive(true)
         try engine.inputNode.setVoiceProcessingEnabled(true)  // echo cancellation: her voice stays out of the mic
-        // Voice processing turns other audio (his music on this iPhone) far down by default: only a little here.
+        // Voice processing turns other audio far down by default: only a little here, and steady. Advanced ducking
+        // dipped it whenever iOS thought it heard a voice, the song's own singer included (2026-12-24). The music
+        // that matters plays on `music` below, with her voice, and voice mode ducks that itself.
         engine.inputNode.voiceProcessingOtherAudioDuckingConfiguration =
-            .init(enableAdvancedDucking: true, duckingLevel: .min)
+            .init(enableAdvancedDucking: false, duckingLevel: .min)
         engine.attach(voice)
         engine.attach(music)
         engine.connect(voice, to: engine.mainMixerNode, format: format)
@@ -57,32 +59,55 @@ final class VoiceAudio: @unchecked Sendable {
         voice.play()
         music.play()
         running = true
-        // AirPods in or out, a route change: the engine stops itself with new formats; start it again.
-        NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) {
-            [weak self] _ in
-            guard let self, self.running else { return }
-            self.engine.inputNode.removeTap(onBus: 0)
-            self.installMicTap()
-            try? self.engine.start()
-            self.voice.play()
-            self.music.play()
+        // AirPods in or out, Bluetooth coming and going, a call or Siri ending: start again, safely (resume). Once per
+        // session, removed in stop(). (2026-12-24: added on every open and never removed, and the interruption one
+        // ran even with voice mode closed; with no usable mic engine.start() failed quietly, then play() on the
+        // stopped engine crashed the app, seconds into voice mode while he travelled.)
+        observers = [
+            NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) {
+                [weak self] _ in self?.resume("route change")
+            },
+            NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) {
+                [weak self] note in
+                guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                      AVAudioSession.InterruptionType(rawValue: raw) == .ended else { return }
+                try? AVAudioSession.sharedInstance().setActive(true)
+                self?.resume("interruption ended")
+            },
+        ]
+    }
+
+    private var observers: [NSObjectProtocol] = []
+    /// Why the engine couldn't come back (for the core's log, NativeVoice's diag); empty when it's fine.
+    private(set) var lastFailure = ""
+
+    /// The engine again after iOS stopped it: the mic tap for the route there is now, then the players, and only once
+    /// the engine is really running (play() on a stopped engine is a crash, not an error).
+    private func resume(_ why: String) {
+        guard running else { return }
+        engine.inputNode.removeTap(onBus: 0)
+        installMicTap()
+        do {
+            try engine.start()
+        } catch {
+            lastFailure = "\(why): \(error.localizedDescription)"
+            return
         }
-        NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) {
-            [weak self] note in
-            // A call or Siri took the audio; when it's back, so are we.
-            guard let self, let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
-                  AVAudioSession.InterruptionType(rawValue: raw) == .ended else { return }
-            try? AVAudioSession.sharedInstance().setActive(true)
-            try? self.engine.start()
-            self.voice.play()
-            self.music.play()
-        }
+        guard engine.isRunning else { lastFailure = "\(why): engine not running"; return }
+        lastFailure = ""
+        voice.play()
+        music.play()
     }
 
     /// The mic, framed for the server. The converter is made from the first real buffer's format: asked up front, on
     /// the very first run (before iOS had the mic permission) the format was empty and no frame ever went up.
     private func installMicTap() {
         let input = engine.inputNode
+        // A route with no usable mic (a Bluetooth speaker or car that only plays): no tap until there is one, instead
+        // of tapping a 0-channel input.
+        let hardware = input.inputFormat(forBus: 0)
+        guard hardware.sampleRate > 0, hardware.channelCount > 0 else { micMissing = true; return }
+        micMissing = false
         input.installTap(onBus: 0, bufferSize: 1024, format: nil) { [weak self] buffer, _ in
             guard let self else { return }
             self.micLevel = Self.level(buffer)
@@ -98,18 +123,26 @@ final class VoiceAudio: @unchecked Sendable {
     }
 
     /// For the server's log: what the mic looks like and how much has gone up.
+    private(set) var micMissing = false
+
     var micReport: String {
         let f = framerFormat
-        return "\(Int(f?.sampleRate ?? 0)) Hz x\(f?.channelCount ?? 0), \(framesOut) frames"
+        return "\(Int(f?.sampleRate ?? 0)) Hz x\(f?.channelCount ?? 0), \(framesOut) frames" + (micMissing ? ", no mic on this route" : "")
+            + (lastFailure.isEmpty ? "" : ", restart failed (\(lastFailure))")
     }
 
     @MainActor
     func stop() {
         guard running else { return }
+        observers.forEach { NotificationCenter.default.removeObserver($0) }
+        observers = []
         engine.inputNode.removeTap(onBus: 0)
         engine.mainMixerNode.removeTap(onBus: 0)
         engine.stop()
         running = false
+        music.stop()  // what's queued goes; the next music starts from a fresh preroll
+        musicHeld = []
+        musicEnds = 0
         stopVoice()
         Self.playbackOnly()  // music on this iPhone goes back to AirPods in full quality
     }
@@ -168,7 +201,7 @@ final class VoiceAudio: @unchecked Sendable {
     func stopVoice() {
         generation += 1
         voice.stop()
-        if running { voice.play() }
+        if running && engine.isRunning { voice.play() }
         pending = 0
         ended = false
         started = false
@@ -176,8 +209,20 @@ final class VoiceAudio: @unchecked Sendable {
 
     // ---- the Mac's music on a stand ("MUS0" + 24 kHz mono int16) ----
 
+    // As the Pi holds it (2026-12-24): frames were played the moment they came, so Wi-Fi jitter was a gap and a burst
+    // after a stall was delay that never went away. Now it starts once MUSIC_PREROLL is in (and again after running
+    // dry), and frames past MUSIC_MAX ahead are dropped. Kept by the clock, not by completion callbacks, which a
+    // route change can drop.
+    private static let musicPreroll: TimeInterval = 0.4
+    private static let musicMax: TimeInterval = 1.2
+    private var musicEnds: TimeInterval = 0           // when what's scheduled runs out
+    private var musicHeld: [AVAudioPCMBuffer] = []    // waiting for the preroll
+    private(set) var musicFrames = 0, musicDropped = 0  // for the core's log (NativeVoice's diag)
+    var musicGain: Float { music.volume }
+
     func playMusic(_ pcm: Data) {
         guard running else { return }
+        musicFrames += 1
         let n = pcm.count / 2
         guard n > 0, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(n)) else { return }
         buffer.frameLength = AVAudioFrameCount(n)
@@ -186,10 +231,25 @@ final class VoiceAudio: @unchecked Sendable {
             let s = raw.bindMemory(to: Int16.self)
             for i in 0..<n { out[i] = Float(Int16(littleEndian: s[i])) / 32768 }
         }
-        music.scheduleBuffer(buffer)
+        let now = ProcessInfo.processInfo.systemUptime
+        let seconds = Double(n) / Self.rate
+        if musicEnds > now {  // playing: keep it going, unless it's already too far ahead
+            guard musicEnds - now < Self.musicMax else { musicDropped += 1; return }
+            music.scheduleBuffer(buffer)
+            musicEnds += seconds
+            return
+        }
+        musicHeld.append(buffer)  // ran dry (or just starting): wait for a cushion
+        let held = musicHeld.reduce(0.0) { $0 + Double($1.frameLength) / Self.rate }
+        guard held >= Self.musicPreroll else { return }
+        musicHeld.forEach { music.scheduleBuffer($0) }
+        musicHeld = []
+        musicEnds = now + held
     }
 
     func duckMusic(_ gain: Double) { music.volume = Float(max(0, min(1, gain))) }
+    /// He's talking over her (voice_ws SOFT_BARGE): her voice down to a murmur, or back up.
+    func duckVoice(_ gain: Double) { voice.volume = Float(max(0, min(1, gain))) }
 
     // ---- alarms and cues ----
 

@@ -6,6 +6,7 @@ self-improvement runner, the brain disk, and recent turn latency. "How are you d
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from collections import deque
@@ -23,6 +24,7 @@ from agent_loop import URL as OLLAMA_URL
 from calendar_tool import TURN
 from tools import ToolResult
 OLLAMA_BASE = OLLAMA_URL.split("/api/")[0]
+logger = logging.getLogger("thursday.voice")
 HOSTMEM = Path(os.getenv("HOSTMEM_FILE", "/hostmem/host-mem.json"))
 RUNNER_OUT = Path(os.getenv("REPO_DIR", "/repo")) / "runner-out"
 BRAIN = Path(os.getenv("THURSDAY_BRAIN_DIR", "brain"))
@@ -99,7 +101,10 @@ def snapshot() -> dict:
                    "gpu_pct": mem.get("gpu_pct"), "gpu_mem_gb": mem.get("gpu_mem_gb"),
                    "ram_used_gb": round(total - mem.get("available_gb", 0), 1) if total else None, "ram_total_gb": total,
                    "swap_used_gb": round(mem.get("swap_used_mb", 0) / 1024, 1),
-                   "swap_total_gb": round(mem.get("swap_total_mb", 0) / 1024, 1), "age_s": round(time.time() - mem["at"])}
+                   "swap_total_gb": round(mem.get("swap_total_mb", 0) / 1024, 1), "age_s": round(time.time() - mem["at"]),
+                   "heat": hot(mem) or "normal"}
+            if hot(mem):
+                problems.append(f"the Mac is {hot(mem)}")
         mem_age = round(time.time() - mem.get("at", 0))
         memory = {"available_gb": mem.get("available_gb"), "pressure": {1: "normal", 2: "warning", 4: "critical"}.get(
             mem.get("pressure"), mem.get("pressure")), "reading_age_s": mem_age}
@@ -218,3 +223,49 @@ def start_watchdog() -> None:
                 time.sleep(0.1)
             stalls.warning("event loop blocked %.1f s; it was running:\n%s", _beat["at"] - began, where)
     threading.Thread(target=watch, daemon=True, name="loop-watchdog").start()
+
+
+# --- heat (2026-12-24) ------------------------------------------------------------------------------------------
+# He worries about the Mac Studio when he's away ("what if lint got in?"). macOS slows the Mac down for heat long
+# before anything could be harmed, and records it (scripts/host_mem.sh reads it every 15 s): that's the early sign
+# of dust or a blocked vent. Two readings in a row, then one push to his phone, at most every HEAT_PUSH_EVERY_S.
+HEAT_CHECK_S = 60
+HEAT_PUSH_EVERY_S = 6 * 3600
+_heat = {"hot_readings": 0, "pushed_at": 0.0}
+
+
+def hot(mem: dict) -> str:
+    """'' when the Mac runs at full speed; otherwise what macOS is doing about heat, in words."""
+    warning, limit = int(mem.get("thermal_warning") or 0), int(mem.get("cpu_speed_limit") or 100)
+    if limit < 100:
+        return f"slowed to {limit}% for heat"
+    if warning > 0:
+        return f"warm enough that macOS flagged it (thermal warning level {warning})"
+    return ""
+
+
+def check_heat(mem: dict, now: float) -> str | None:
+    """The push to send, if any (two hot readings in a row, not pushed lately)."""
+    why = hot(mem)
+    _heat["hot_readings"] = _heat["hot_readings"] + 1 if why else 0
+    if _heat["hot_readings"] >= 2 and now - _heat["pushed_at"] >= HEAT_PUSH_EVERY_S:
+        _heat["pushed_at"] = now
+        return (f"The Mac Studio is {why}. It's protecting itself, nothing is at risk, but it's running hot: check "
+                "that the vents (the ring underneath, the back) are clear, and give them a dust-off when you can.")
+    return None
+
+
+async def watch_heat() -> None:
+    import approvals
+    while True:
+        await asyncio.sleep(HEAT_CHECK_S)
+        try:
+            mem = json.loads(HOSTMEM.read_text())
+        except (OSError, ValueError):
+            continue
+        if time.time() - mem.get("at", 0) > 120:
+            continue  # a stale reading says nothing about now
+        if message := check_heat(mem, time.monotonic()):
+            logger.warning("heat: %s", hot(mem))
+            await asyncio.to_thread(approvals.push, "THURSDAY: the Mac is running hot", message,
+                                    tags=("thermometer",), priority=4)

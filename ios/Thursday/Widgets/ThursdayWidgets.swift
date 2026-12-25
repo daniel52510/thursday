@@ -10,6 +10,7 @@ struct ThursdayWidgets: WidgetBundle {
         TalkWidget()
         TodayWidget()
         MusicWidget()
+        if #available(iOS 26.0, *) { BackupAlarmActivity() }
     }
 }
 

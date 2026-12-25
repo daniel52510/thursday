@@ -98,6 +98,8 @@ LAUGH_BACK = os.getenv("VOICE_LAUGH_BACK", "1") != "0"
 LAUGH_WINDOW_S = 8.0  # from the end of her reply to the end of his laugh
 LAUGH_CLIPS = (("chuckle", 900), ("laugh", 1800), ("laugh-big", 10**9))  # by how long he laughed, ms
 LAUGH_DEAF_S = 2.2  # the Pi has no echo cancellation: the longest clip plus room echo
+LAUGH_BACK_GAP_S = 90.0
+LAUGH_BACK_ODDS = 0.5
 # Talking over him, the way people do (2026-11-10): his voice drops at once, like someone trailing off; a real
 # interruption (still talking after SOFT_MAX_MS, or words that aren't a listener's noise) stops him; "yeah",
 # "mm-hm", a laugh or a cough brings him back up and he carries on. The web page and the Pi both duck.
@@ -182,6 +184,14 @@ def _unmenu(piece: str) -> str:
     return (m["head"] or "") + q["ask"].rstrip(" ,") + (", question" if tag else "") + "?"
 
 
+# Two questions back to back (2026-12-24): "How are you doing? How was the flight?" in greeting after greeting, with
+# "never two questions in one reply" in her rules. A generic check-in followed straight by another question goes; the
+# specific one is the one he'd answer. A check-in on its own stays.
+_GENERIC_ASK = re.compile(r"(?:so,?\s+|and\s+)?(?:how(?:'s|\s+is|\s+are|\s+have)?\s+(?:it going|you(?:\s+been|\s+doing)?"
+                          r"(?:\s+today)?|things(?:\s+going)?(?:\s+with you)?|everything(?:\s+going)?(?:\s+on your end|\s+with you)?|"
+                          r"your (?:day|night|morning)(?:\s+going)?)|what'?s up(?:\s+with you)?|you good)\s*\?", re.I)
+
+
 # Help-desk sign-offs no one says across a table (2026-11-10: "Does that make sense, or did you want to...?").
 # Dropped when there's something before them; a reply that is only "Anything else?" stays.
 _HELPDESK = re.compile(r"(?:does (?:that|this|it) (?:make sense|help|answer your question)|(?:i )?hope (?:that|this) helps|"
@@ -212,6 +222,7 @@ class _QuestionGate:
     def __init__(self, delivery: bool = False, ask_ok: bool = True) -> None:
         self.held, self.changed, self.said, self.opener = "", False, False, ""
         self.delivery, self.ask_ok, self.pending = delivery, ask_ok, ""
+        self.generic = ""  # a generic check-in, held until we know whether a question follows (_GENERIC_ASK)
 
     def feed(self, text: str) -> str:
         self.held += text
@@ -224,6 +235,8 @@ class _QuestionGate:
     def flush(self) -> str:
         out, self.held = self.held, ""
         out = self._pass(out)
+        if self.generic:  # nothing followed the check-in: it stays
+            out, self.generic = out + self.generic, ""
         if self.pending:  # nothing followed the closing check-in: it goes
             self.pending, self.changed = "", True
         if self.opener and not self.said:  # the opener was the whole reply: say it after all
@@ -241,6 +254,18 @@ class _QuestionGate:
                 p = p.lstrip()  # the space after the held opener
                 if not p:
                     continue
+            if self.generic:
+                if not p.strip():
+                    self.generic += p
+                    continue
+                if p.rstrip().endswith("?"):
+                    self.generic, self.changed = "", True  # two questions: the specific one stays
+                else:
+                    out.append(self.generic)
+                    self.generic = ""
+            if p.rstrip().endswith("?") and _GENERIC_ASK.fullmatch(VOICE_TAG.sub(" ", p).strip()):
+                self.generic = p
+                continue
             if (_HELPDESK.fullmatch(p.strip()) or is_checkin(p)) and self.said:  # "Too much, or just right?"
                 if out and not out[-1].strip():
                     out.pop()  # the space before it goes too
@@ -673,6 +698,54 @@ DEBUG_WAV_DIR = os.getenv("VOICE_DEBUG_WAV_DIR", "")
 _debug_n = 0
 _tts_caps = {"at": 0.0, "stream": False, "rate": 24000, "engine": ""}
 
+# The voice goes cold when it sits idle (2026-12-24): after a quiet stretch her first piece took 2.57 s to its first
+# audio against 0.27 s warm, and it took two pieces to warm back up. So it's warmed ahead, only when it's gone cold:
+# when his page opens or comes back to the front (/api/voice/warm), when a voice session connects, and when he
+# starts talking after a quiet stretch (his own words give it the time). A real piece cancels a warm-up still running,
+# so a warm-up never holds her voice up.
+TTS_COLD_S = float(os.getenv("TTS_COLD_S", "90"))
+TTS_WARM_LINES = ("Mm.", "Okay, sure.")
+_tts_used = {"at": 0.0}
+_tts_warming: dict = {"task": None}
+
+
+def warm_tts(reason: str) -> bool:
+    """Warm the voice in the background if it has gone cold. True when a warm-up started."""
+    task = _tts_warming["task"]
+    if time.monotonic() - _tts_used["at"] < TTS_COLD_S or (task and not task.done()):
+        return False
+    _tts_warming["task"] = asyncio.create_task(_warm_tts(reason))
+    return True
+
+
+async def _warm_tts(reason: str) -> None:
+    started, firsts = time.monotonic(), []
+    try:
+        async with httpx.AsyncClient() as http:
+            for line in TTS_WARM_LINES:
+                t, first = time.monotonic(), None
+                async with http.stream("POST", f"{TTS_BASE_URL}/speak/stream", json={"text": line, "voice": TARA_TTS_VOICE},
+                                       timeout=TTS_TIMEOUT) as resp:
+                    async for _ in resp.aiter_bytes():
+                        first = first or time.monotonic() - t
+                firsts.append(round((first or 0) * 1000))
+        _tts_used["at"] = time.monotonic()
+        logger.info("voice warmed (%s): first audio %s ms, %d ms in all", reason, " -> ".join(map(str, firsts)),
+                    round((time.monotonic() - started) * 1000))
+    except asyncio.CancelledError:
+        logger.info("voice warm-up (%s) gave way to a real piece after %d ms", reason, round((time.monotonic() - started) * 1000))
+        raise
+    except Exception as exc:  # the voice server is down: the real piece will say so
+        logger.info("voice warm-up (%s) failed: %s", reason, type(exc).__name__)
+
+
+def _tts_busy() -> None:
+    """A real piece: the voice is in use (warm), and a warm-up still running gives way to it."""
+    _tts_used["at"] = time.monotonic()
+    task = _tts_warming["task"]
+    if task and not task.done():
+        task.cancel()
+
 logger = logging.getLogger("thursday.voice")
 # Its own stream handler, not "any handler": diagnostics.py adds a warnings recorder to this logger, and when it
 # was imported first the old `if not logger.handlers` skipped this one, so every INFO line (turn timings, calls,
@@ -756,7 +829,10 @@ WAKE_TAIL_S = 2.0  # what he says after "Hey THURSDAY" until the page's "start" 
 CAMERA_FRAME_MAX_S = 4.0
 GLANCE_EVERY_S = 15.0
 FRAME_MAX_B64 = 400_000  # ~300 KB of JPEG: a 768 px frame is ~45 KB
-KEEP_WARM_S = float(os.getenv("VOICE_KEEP_WARM_S", "900"))
+# Every 3 minutes, not 15 (2026-12-24): background jobs on the same model (greetings, check-ins, her nightly time)
+# knock her ~22.5k-token prompt out of Ollama's cache, and a cold first turn re-read all of it (12-30 s). A pass on a
+# warm cache costs ~0.5 s of GPU; on a cold one it's exactly the re-read his first words would have waited for.
+KEEP_WARM_S = float(os.getenv("VOICE_KEEP_WARM_S", "180"))
 KEEP_WARM_CHECK_S = 60.0
 SPARE_MAX_AGE_S = 5 * 3600  # before purge_premades (6 h) would take it
 _SPARE: dict[str, tuple[str, float]] = {}  # user id -> (pre-made conversation, created)
@@ -1139,10 +1215,70 @@ def _tts_body(text: str, style: dict | None) -> dict:
     return {"text": text, "voice": TARA_TTS_VOICE} if (style or {}).get("voice") == "tara" else {"text": text}
 
 
+# Her laughs (2026-12-24): he picked the laughing "More Samantha" delivery by ear, then said he didn't hear any laughs.
+# cara renders <laugh> as a short breath 15-20 dB under her speech. A tag is now a real laugh in her voice: the clips
+# she laughs back at him with (assets/sounds), at her speaking level, each time a little different (pitch and pace
+# within a few percent, level within ~1.5 dB) so it never sounds like the same recording twice. Orpheus voices only.
+LAUGH_IN = {"laugh": ("laugh", "laugh-big"), "chuckle": ("chuckle",)}
+LAUGH_GAIN = 0.55  # softer than her speech (the clips run ~3 dB above it): a laugh under the words, not a sound effect
+LAUGH_FADE_S = (0.03, 0.12)  # in, out: no edge where the recording starts or stops
+SOUNDS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "sounds")
+_LAUGH_TAG = re.compile(r"\s*<(laugh|chuckle)>\s*", re.I)
+_laugh_wavs: dict[str, np.ndarray] = {}
+_laugh_rng = random.Random()
+
+
+def laugh_parts(text: str) -> list[str]:
+    """The piece cut at its laugh tags: text, "laugh" / "chuckle", text... Parts with nothing to say are left out."""
+    if _tts_caps["engine"] not in ("orpheus", ""):
+        return [text]
+    out = []
+    for i, part in enumerate(_LAUGH_TAG.split(text)):
+        if i % 2:
+            out.append(part.lower())
+        elif re.search(r"\w", part):
+            out.append(part.strip())
+    return out or [text]
+
+
+def laugh_pcm(kind: str, rate: int = 24000) -> bytes:
+    name = _laugh_rng.choice(LAUGH_IN[kind])
+    if name not in _laugh_wavs:
+        with wave.open(os.path.join(SOUNDS_DIR, f"thursday-tara-bc-{name}.wav")) as w:
+            x = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2").astype(np.float32) / 32768
+            _laugh_wavs[name] = np.interp(np.arange(0, len(x), w.getframerate() / rate), np.arange(len(x)), x)
+    x = _laugh_wavs[name]
+    step = _laugh_rng.uniform(0.95, 1.05)  # a touch higher and quicker, or lower and slower
+    y = np.interp(np.arange(0, len(x) - 1, step), np.arange(len(x)), x) * LAUGH_GAIN * _laugh_rng.uniform(0.85, 1.0)
+    fade_in, fade_out = (min(len(y) // 4, int(t * rate)) for t in LAUGH_FADE_S)
+    y[:fade_in] *= np.linspace(0, 1, fade_in)
+    y[len(y) - fade_out:] *= np.linspace(1, 0, fade_out)
+    return (np.clip(y, -1, 1) * 32767).astype("<i2").tobytes()
+
+
+def _no_opening_laugh(parts: list[str]) -> list[str]:
+    """A recorded laugh as the very first sound of a reply is the one that sounds canned: it goes (the words stay)."""
+    return parts[1:] if len(parts) > 1 and parts[0] in LAUGH_IN else parts
+
+
 async def _tts(http: httpx.AsyncClient, text: str, style: dict | None = None) -> bytes | None:
     text = _speakable(text)
     if not text:
         return None
+    _tts_busy()
+    parts = _no_opening_laugh(laugh_parts(text))  # pieces made ahead are a reply's opening
+    if len(parts) > 1 or parts[0] in LAUGH_IN:  # a real laugh in it: her words around it, then one WAV
+        rate, pcm = _tts_caps["rate"], b""
+        for part in parts:
+            if part in LAUGH_IN:
+                pcm += laugh_pcm(part, rate)
+                continue
+            r = await http.post(f"{TTS_BASE_URL}/speak/file", json=_tts_body(part, style), timeout=TTS_TIMEOUT)
+            r.raise_for_status()
+            if r.status_code != 204:
+                with wave.open(io.BytesIO(r.content)) as w:
+                    rate, pcm = w.getframerate(), pcm + w.readframes(w.getnframes())
+        return await asyncio.to_thread(rocky_voice.process_wav, _pcm_to_wav(pcm, rate), text, style) if pcm else None
     # /speak/file returns the WAV itself: one round trip instead of two.
     resp = await http.post(f"{TTS_BASE_URL}/speak/file", json=_tts_body(text, style), timeout=TTS_TIMEOUT)
     resp.raise_for_status()
@@ -1204,6 +1340,48 @@ def _wav_seconds(wav: bytes) -> float:
             return w.getnframes() / w.getframerate()
     except (wave.Error, EOFError, ZeroDivisionError):
         return 0.0
+
+
+# Her voice on the Pi (2026-12-24): the voice server's replies peak at only -19 to -5 dBFS (RMS -28 to -21), and the
+# Pi's mixer was already at full, so she was too quiet in the room. Replies to a satellite get SAT_VOICE_GAIN_DB more,
+# with a peak limiter holding them under SAT_VOICE_CEILING. Its envelope carries across a reply's pieces (one per
+# session), so a sentence split for streaming never jumps in level. Phones and the web have their own volume.
+SAT_VOICE_GAIN_DB = float(os.getenv("SAT_VOICE_GAIN_DB", "9"))
+SAT_VOICE_CEILING = 0.89          # -1 dBFS
+_LIFT_BLOCK = 48                  # 2 ms at 24 kHz
+_LIFT_RELEASE = 0.995             # per block: about 0.8 s to let go fully, so speech doesn't pump
+
+
+class _Lift:
+    def __init__(self, gain_db: float = SAT_VOICE_GAIN_DB) -> None:
+        self.gain = 10 ** (gain_db / 20)
+        self.reduce = 1.0  # the limiter's gain now
+
+    def __call__(self, wav: bytes) -> bytes:
+        if self.gain == 1.0:
+            return wav
+        try:
+            with wave.open(io.BytesIO(wav)) as w:
+                if w.getsampwidth() != 2 or w.getnchannels() != 1:
+                    return wav
+                rate, pcm = w.getframerate(), w.readframes(w.getnframes())
+        except (wave.Error, EOFError):
+            return wav
+        x = np.frombuffer(pcm, dtype="<i2").astype(np.float32) * (self.gain / 32768)
+        n = len(x) // _LIFT_BLOCK * _LIFT_BLOCK
+        gains = np.empty(len(x) // _LIFT_BLOCK + 1, dtype=np.float32)
+        for i, block in enumerate(range(0, n, _LIFT_BLOCK)):
+            peak = float(np.max(np.abs(x[block:block + _LIFT_BLOCK]))) or 1e-9
+            # Down at once for a peak (that block included), back up slowly.
+            self.reduce = min(SAT_VOICE_CEILING / peak, 1 - (1 - self.reduce) * _LIFT_RELEASE, 1.0)
+            gains[i] = self.reduce
+        if len(x) > n:
+            peak = float(np.max(np.abs(x[n:]))) or 1e-9
+            self.reduce = min(SAT_VOICE_CEILING / peak, self.reduce)
+        gains[-1] = self.reduce
+        x *= np.repeat(gains, _LIFT_BLOCK)[: len(x)]
+        y = np.clip(x, -1.0, 1.0) * 32767
+        return _pcm_to_wav(y.astype("<i2").tobytes(), rate)
 
 
 def _pcm_to_wav(pcm: bytes, rate: int = SAMPLE_RATE) -> bytes:
@@ -1316,17 +1494,36 @@ async def _tts_stream(http: httpx.AsyncClient, text: str, first_bytes: int = STR
     the rest at STREAM_MIN_BYTES. Leaving early (barge-in) closes the request, which stops the
     server's generation. Logs one "piece:" line with the TTS's speed and Rocky's CPU cost."""
     text = _speakable(text)
+    _tts_busy()
     rate = _tts_caps["rate"]
     rocky = rocky_voice.Stream(rate, text, style, state=rocky_state)  # style: his voice volume / whisper (mind.voice_style)
     unstick = _Unstick(rate)
     started, first_byte, out_bytes = time.monotonic(), None, 0
     sent: list[bytes] = []  # Rocky's output, kept only for DEBUG_WAV_DIR
-    async with http.stream("POST", f"{TTS_BASE_URL}/speak/stream", json=_tts_body(text, style), timeout=TTS_TIMEOUT) as resp:
-        if resp.status_code == 204:  # nothing speakable after cleanup
-            return
-        resp.raise_for_status()
+    parts = laugh_parts(text)
+    if rocky_state is not None and not rocky_state.get("said"):  # the reply's first piece
+        parts = _no_opening_laugh(parts)
+    if rocky_state is not None:
+        rocky_state["said"] = True
+
+    async def audio():
+        """The piece's sound in order: the voice server's words, and a real laugh where she wrote one (laugh_parts).
+        Leaving early closes the request being streamed, which stops the server's generation."""
+        for part in parts:
+            if part in LAUGH_IN:
+                yield laugh_pcm(part, rate)
+                continue
+            async with http.stream("POST", f"{TTS_BASE_URL}/speak/stream", json=_tts_body(part, style),
+                                   timeout=TTS_TIMEOUT) as resp:
+                if resp.status_code == 204:  # nothing speakable after cleanup
+                    continue
+                resp.raise_for_status()
+                async for data in resp.aiter_bytes():
+                    yield data
+
+    if True:  # (kept at this depth: the piece's whole pipeline below is unchanged)
         buf, ready, first = b"", b"", True
-        async for data in resp.aiter_bytes():
+        async for data in audio():
             if first_byte is None:
                 first_byte = time.monotonic()
             buf += data
@@ -1443,6 +1640,9 @@ class Session:
         self.sat_status: dict = {}  # a satellite's latest "status" report, for /api/info
         self.heard_at = 0.0  # last time the user said something; alarms check on them instead of re-waking
         self._music_q: asyncio.Queue | None = None  # music frames for a satellite (send_music)
+        self.phone_music = False  # the app plays "This iPhone" from this socket while voice mode is open
+        self._laughed_back_at = 0.0  # LAUGH_BACK_GAP_S
+        self._lift = _Lift()  # her voice on a satellite: louder, limited
 
     def send_music(self, frame: bytes) -> None:
         """A music frame (music.serve_tap) for this satellite, "MUS0" + PCM. Queued and sent by one task
@@ -1473,6 +1673,7 @@ class Session:
             self._spoke_until = time.monotonic()  # when her voice stopped: a laugh right after is at her line
         if state == "listening":
             self._word = None  # a new utterance: any old searching pause is gone
+            warm_tts("he's talking")  # after a quiet stretch the voice is cold: warm it while he speaks
         if state != "listening":
             self._pause = None  # a pause the turn never resolved (idle, barge-in): not his to log
         if self._soft is not None and state != "speaking":
@@ -1486,11 +1687,9 @@ class Session:
             # Its own cues and clips follow his voice volume too (replies already have it, from rocky_voice).
             style = self._style()  # volume, and whose voice (the Pi picks its own clips by it)
             await self.ws.send_json({"type": "voice", "volume": style.get("volume", 1.0), "name": style.get("voice", "leo")})
-        # Music down while anyone talks to him, back after (music.py); off the event loop: it's HTTP.
-        if was == "idle" and state != "idle":
-            self._music_task = asyncio.create_task(asyncio.to_thread(music.duck))  # kept: unreferenced tasks can vanish
-        elif state == "idle" and was != "idle":
-            self._music_task = asyncio.create_task(asyncio.to_thread(music.unduck))
+        # Music down while anyone talks to him, back once nobody does (music.settle); off the event loop: it's HTTP.
+        if music.talking(self, state != "idle"):
+            self._music_task = asyncio.create_task(asyncio.to_thread(music.settle))  # kept: unreferenced tasks can vanish
         if state == "idle":
             self.idle_since = time.monotonic()
         await self.ws.send_json({"type": "state", "state": state, **({"again": True} if again else {})})
@@ -1565,6 +1764,10 @@ class Session:
                 await self.ws.send_json(timers.snapshot())  # his page draws running timers from the start
         elif kind == "stand":
             await self._set_stand(bool(msg.get("on")))
+        elif kind == "phone_music":
+            # The app with "This iPhone" on and voice mode open (2026-12-24): the music comes here, with her voice,
+            # so the phone's echo cancellation keeps it out of the mic and voice mode ducks it at once.
+            self.phone_music = bool(msg.get("on"))
         elif kind == "thought":  # he tapped the dot: she says what was on her mind
             t = _pending_thought(self.user["id"])
             if t and await self.announce(audio=t["audio"], conversation_id=t["cid"], cue="announce"):
@@ -1900,6 +2103,8 @@ class Session:
                                          "cps": round(self._chars_per_s, 1)})
             seg.setdefault("start", start)
             seg["end"] = self._play_end
+        if self.role == "satellite":
+            wav = self._lift(wav)  # louder in the room (_Lift)
         await self.ws.send_bytes(wav)
 
     async def _run_turn(self, pcm: bytes, spec: asyncio.Task | None = None, barge_fallback: bool = False) -> None:
@@ -2099,6 +2304,13 @@ class Session:
             mind.log_reaction(self.user["id"], self._conversation_id, "laughed")
         if not LAUGH_BACK or self._style().get("voice") != "tara" or night.is_night():
             return
+        # Organic (2026-12-24, "the laugh felt pre-recorded and scripted"): a small chuckle, not a full recorded laugh,
+        # at most once every LAUGH_BACK_GAP_S and then only some of the time, like a friend who doesn't laugh at
+        # every single thing.
+        if time.monotonic() - self._laughed_back_at < LAUGH_BACK_GAP_S or random.random() > LAUGH_BACK_ODDS:
+            return
+        self._laughed_back_at = time.monotonic()
+        clip = "chuckle"
         self._bc_clip = clip
         if self.role == "satellite":
             self._deaf_until = time.monotonic() + LAUGH_DEAF_S
@@ -2610,6 +2822,9 @@ class Session:
             return
         if not force and time.monotonic() - self._warmed_at < WARM_EVERY_S:
             return
+        import agent_stream
+        if agent_stream.warming() and not force:
+            return  # another read of her prompt is running (his page opening): one at a time
         self._warmed_at = time.monotonic()
         if self._conversation_id is None:
             # The first turn of a new conversation brings its own memory note: warmed without it, that turn re-read
@@ -2639,6 +2854,8 @@ class Session:
             asyncio.create_task(asyncio.to_thread(_tell_phone_watching, False))
         SATELLITES.discard(self)
         SESSIONS.discard(self)
+        if music.talking(self, False):  # it went mid-turn: the music comes back up
+            self._music_task = asyncio.create_task(asyncio.to_thread(music.settle))
         if self._premade:
             initalize_db().drop_premade(self._premade, self.user["id"])  # nobody spoke in it
         if self._turn and not self._turn.done():
@@ -2676,9 +2893,24 @@ def _stale(user_id: str, cid: str) -> bool:
     return bool(conv) and agent_stream._note_stale(conv)
 
 
-async def _warm_spare(user: dict) -> None:
+def warm_model(user: dict, reason: str) -> bool:
+    """His page opened (/api/voice/warm): her prompt read now, so it's cached by the time he talks. Cheap when it's
+    warm already (a cache hit and one token); skipped while anyone's mid-turn or another read is running."""
+    import agent_stream
+    if agent_stream.warming() or any(_busy(s) for s in SESSIONS) or time.monotonic() - _model_warmed["at"] < 60:
+        return False
+    _model_warmed["at"] = time.monotonic()
+    _model_warmed["task"] = asyncio.create_task(_warm_spare(user, force=True))
+    logger.info("warming her prompt (%s)", reason)
+    return True
+
+
+_model_warmed: dict = {"at": -1e9, "task": None}
+
+
+async def _warm_spare(user: dict, force: bool = False) -> None:
     """One pre-made conversation for his next session, warm: made, or remade before it's purged, and re-warmed when
-    its note goes stale or KEEP_WARM_S has passed."""
+    its note goes stale or KEEP_WARM_S has passed (force: now)."""
     db, uid, now = initalize_db(), user["id"], time.monotonic()
     cid, made = _SPARE.get(uid, (None, 0.0))
     if cid and (now - made > SPARE_MAX_AGE_S or not db.get_conversation(cid, uid)):
@@ -2688,7 +2920,7 @@ async def _warm_spare(user: dict) -> None:
         cid = db.create_conversation(db.PREMADE_TITLE, uid)["id"]
         _SPARE[uid] = (cid, now)
         _spare_warmed.pop(uid, None)
-    if now - _spare_warmed.get(uid, -1e9) >= KEEP_WARM_S or _stale(uid, cid):
+    if force or now - _spare_warmed.get(uid, -1e9) >= KEEP_WARM_S or _stale(uid, cid):
         _spare_warmed[uid] = now
         await warm_cache(user, None, cid)
 
@@ -2739,6 +2971,7 @@ async def voice_ws(ws: WebSocket) -> None:
     SESSIONS.add(session)
     logger.info("voice session opened for %s (frame=%dms, vad=%s)", user["username"], FRAME_MS, session.endpointer.cfg)
     warm_fillers()
+    warm_tts("session")
     try:
         while True:
             msg = await ws.receive()

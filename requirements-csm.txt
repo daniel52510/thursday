@@ -1,0 +1,5 @@
+# Tara's voice on Sesame CSM-1B (voice_csm.py), native on the Mac's GPU via MLX: scripts/run_csm_native.sh
+mlx-audio==0.6.5
+fastapi
+uvicorn[standard]
+httpx

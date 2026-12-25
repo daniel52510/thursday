@@ -2441,7 +2441,15 @@ const npCards = [...document.querySelectorAll("[data-np]")].map((el) => {
 });
 async function loadNowPlaying() {
   if (document.hidden || ME?.role !== "admin") return;
-  try { const res = await api("/api/music/now"); if (res.ok) { NP.st = await res.json(); NP.at = performance.now(); } } catch {}
+  try {
+    const res = await api("/api/music/now");
+    if (res.ok) {
+      NP.st = await res.json(); NP.at = performance.now();
+      // A read that left before his tap landed: keep what he pressed for a moment (the button flicked back).
+      if (NP.hold && performance.now() < NP.hold.until) NP.st.playing = NP.hold.playing;
+      if (PH.here && NP.st.playing) phoneHere(false);  // resumed from elsewhere (her, the stand): sound back on
+    }
+  } catch {}
   drawNowPlaying();
 }
 function drawNowPlaying() {
@@ -2467,6 +2475,8 @@ function drawNowPlaying() {
     c.bar.style.width = prog;
   }
   if (!NP.dragging && st.volume != null) $("npVol").value = st.volume;
+  // Switched away (by voice, or another device), sheet open or not; a read from before he picked This iPhone doesn't count.
+  if (st.output !== "phone" && PH.want && performance.now() - PH.since > 4000) phoneStop();
   if ($("musicDialog").open) drawMusicView(pos);
 }
 // The slim sliders paint their own fill (--p), since a styled track has no accent-color progress.
@@ -2488,8 +2498,7 @@ function drawMusicView(pos) {
   $("mvLike").classList.toggle("on", !!st.liked);
   for (const b of document.querySelectorAll("#musicDialog [data-where]")) b.setAttribute("aria-pressed", String(b.dataset.where === st.output));
   if (st.output === "phone" && !PH.want && !st.ducked) $("mvState").textContent = "Tap This iPhone to listen here";
-  if (st.output !== "phone" && PH.want) phoneStop();  // switched away (by voice, or another device)
-  if (PH.want) phoneMeta();
+  if (PH.want && !(NATIVE_MUSIC && APP)) phoneMeta();  // the app shows its own card, never the system's Now Playing
   const key = (st.up_next || []).map((q) => q.index + q.title).join("|");
   if (key !== NP.queueKey) {
     NP.queueKey = key;
@@ -2517,7 +2526,16 @@ function npToggle() {
   if (!NP.st) return;
   NP.st.playing = !NP.st.playing; NP.st.progress = (NP.st.progress || 0) + (performance.now() - NP.at) / 1000; NP.at = performance.now();
   drawNowPlaying();  // flip the button at once
+  NP.hold = { playing: NP.st.playing, until: performance.now() + 2500 };
+  if (NP.st.output === "phone") phoneHere(!NP.st.playing);  // the phone is seconds behind the Mac: silent now
   npCommand({ action: NP.st.playing ? "resume" : "pause" });
+}
+// "This iPhone" plays seconds behind the Mac (HLS), so a pause the Mac takes keeps playing here for 3-4 s: the phone
+// goes silent at the tap instead, and comes back when the music does (2026-12-24).
+function phoneHere(paused) {
+  PH.here = paused;
+  if (NATIVE_MUSIC && APP) native({ cmd: "phone-music-pause", paused });
+  else if (PH.audio) PH.audio.muted = paused;
 }
 $("npPlay").onclick = npToggle; $("npMini").onclick = npToggle; $("mvPlay").onclick = npToggle;
 const openMusic = () => { closeNav(); NP.queueKey = ""; $("musicDialog").showModal(); loadNowPlaying(); clearInterval(NP.fast); NP.fast = setInterval(loadNowPlaying, 2500); loadBrowse(); };
@@ -2625,12 +2643,12 @@ for (const b of document.querySelectorAll("#musicDialog [data-where]")) b.onclic
 // Not voice mode's Web Audio: iOS held that whenever the mic was refused, so nothing played. A media element needs no
 // mic, keeps playing with the screen locked and gets the lock-screen controls; pausing there pauses the Mac's player
 // (the stream stays connected, so it comes back at once).
-const PH = { audio: null, want: false, retry: 0 };
+const PH = { audio: null, want: false, retry: 0, here: false, since: 0 };
 function phoneListen() {
   // In the app it plays natively (PhoneMusic.swift): as page audio, iOS's Now Playing took StandBy and the lock screen
   // from THURSDAY's own card.
-  if (NATIVE) { native({ cmd: "phone-music", on: true }); return; }
-  PH.want = true;
+  PH.want = true; PH.since = performance.now();
+  if (NATIVE_MUSIC && APP) { native({ cmd: "phone-music", on: true }); return; }
   if (!PH.audio) {
     PH.audio = new Audio(); PH.audio.preload = "none";
     for (const ev of ["error", "ended", "stalled"]) PH.audio.addEventListener(ev, () => {
@@ -2651,9 +2669,9 @@ function phoneReconnect() {
   PH.audio.play().catch((e) => { vdiag("phone-music", { ev: "play-refused", why: String(e?.name || e) }); $("mvState").textContent = "Tap This iPhone to listen here"; });
 }
 function phoneStop() {
-  if (NATIVE) { native({ cmd: "phone-music", on: false }); return; }
-  PH.want = false; clearTimeout(PH.retry);
-  if (PH.audio) { PH.audio.pause(); PH.audio.removeAttribute("src"); PH.audio.load(); }
+  PH.want = false; PH.here = false; clearTimeout(PH.retry);
+  if (NATIVE_MUSIC && APP) { native({ cmd: "phone-music", on: false }); return; }
+  if (PH.audio) { PH.audio.muted = false; PH.audio.pause(); PH.audio.removeAttribute("src"); PH.audio.load(); }
 }
 function phoneMeta() {
   const st = NP.st; if (!("mediaSession" in navigator) || !st?.title) return;
@@ -2663,8 +2681,8 @@ function phoneMeta() {
 }
 if ("mediaSession" in navigator) {
   const ms = navigator.mediaSession;
-  ms.setActionHandler("play", () => { PH.audio?.play().catch(() => {}); npCommand({ action: "resume" }); });
-  ms.setActionHandler("pause", () => npCommand({ action: "pause" }));  // the Mac pauses; the stream stays connected
+  ms.setActionHandler("play", () => { PH.audio?.play().catch(() => {}); phoneHere(false); npCommand({ action: "resume" }); });
+  ms.setActionHandler("pause", () => { phoneHere(true); npCommand({ action: "pause" }); });  // the Mac pauses; the stream stays connected
   ms.setActionHandler("nexttrack", () => npCommand({ action: "next" }));
   ms.setActionHandler("previoustrack", () => npCommand({ action: "previous" }));
 }
@@ -2685,7 +2703,15 @@ $("npBar").onclick = (e) => {
 };
 setInterval(loadNowPlaying, 5000);
 setInterval(() => { if (NP.st?.playing) drawNowPlaying(); }, 1000);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) loadNowPlaying(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { loadNowPlaying(); warmVoice(); } });
+// Her voice goes cold when it sits idle (~2.3 s more to her first word): opening THURSDAY or coming back to it warms
+// it ahead, so it's ready by the time he talks. The server skips it when it's already warm (voice_ws.warm_tts).
+let voiceWarmedAt = 0;
+function warmVoice() {
+  if (performance.now() - voiceWarmedAt < 60000) return;
+  voiceWarmedAt = performance.now();
+  api("/api/voice/warm", { method: "POST" }).catch(() => {});
+}
 
 // ---------- health (is every part of THURSDAY up?) ----------
 let healthTimer = 0;
@@ -2790,6 +2816,8 @@ function drawMac(m) {
   const rows = [
     ["CPU", m.cpu_pct, `${m.cpu_pct}% · load ${m.load1} / ${m.cores}`],
     ["GPU", m.gpu_pct, `${m.gpu_pct}% busy`],
+    // Busy is her working (near 100% while she thinks and speaks); heat is macOS slowing the Mac down to cool it.
+    ["Heat", !m.heat || m.heat === "normal" ? 0 : 100, !m.heat || m.heat === "normal" ? "Normal · full speed" : m.heat],
     ["RAM", m.ram_total_gb ? m.ram_used_gb / m.ram_total_gb * 100 : 0, `${m.ram_used_gb} / ${m.ram_total_gb} GB`],
     ["GPU memory", m.ram_total_gb ? m.gpu_mem_gb / m.ram_total_gb * 100 : 0, `${m.gpu_mem_gb} GB of shared RAM`],
     ["Swap", m.swap_total_gb ? m.swap_used_gb / m.swap_total_gb * 100 : 0, `${m.swap_used_gb} / ${m.swap_total_gb} GB`],
@@ -3729,7 +3757,15 @@ function syncTalk() {
 }
 
 // In the iPhone app, voice mode's mic, sound and connection are native (see NativeSocket below).
-const NATIVE = !!window.webkit?.messageHandlers?.thursday;
+// 2026-12-24: away from home the app crashed seconds into voice mode: when the phone's audio route changed (Bluetooth
+// coming and going) its native engine restarted with no usable mic and then played on a stopped engine. Until the
+// fixed app is installed (it needs the Mac), voice mode in the app runs on this page's own web audio, as Safari does;
+// music on this iPhone still plays through the app's own player (APP), which never touches that engine and sounds
+// better than the page's. Back to true once the app with the VoiceAudio fix is on the phone.
+const APP = !!window.webkit?.messageHandlers?.thursday;
+const NATIVE_VOICE = true;   // his call (2026-12-24): native voice now, crash risk accepted until the fix is installed
+const NATIVE_MUSIC = false;  // ...and the page's own player for "This iPhone" meanwhile
+const NATIVE = NATIVE_VOICE && APP;
 function native(msg) { try { window.webkit.messageHandlers.thursday.postMessage(msg); } catch {} }
 
 function setVoiceState(next) {
@@ -5574,6 +5610,7 @@ window.addEventListener("hashchange", () => {
 });
 (async () => {
   await loadMe();
+  warmVoice();
   await Promise.all([loadInfo(), loadConversations()]);
   loadNowPlaying();
   if (conversationId) await openConversation(conversationId);

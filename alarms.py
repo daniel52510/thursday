@@ -109,6 +109,20 @@ def next_alarm(alarms_: list[dict], now_utc: datetime) -> tuple[dict, datetime] 
     return best
 
 
+def upcoming(alarms_: list[dict], now_utc: datetime, within: timedelta = timedelta(days=1)) -> list[tuple[dict, datetime]]:
+    """Every ring of these alarms within `within`, soonest first: the iPhone's backup alarms (2026-12-24). A ring he
+    skipped or one that already went doesn't count."""
+    out = []
+    for alarm in alarms_:
+        if not alarm["enabled"]:
+            continue
+        for days in range(within.days + 2):
+            at = scheduled_today(alarm, now_utc + timedelta(days=days))
+            if at is not None and now_utc < at <= now_utc + within and _not_fired_since(alarm, at):
+                out.append((alarm, at))
+    return sorted(out, key=lambda pair: pair[1])
+
+
 def next_ring(alarms_: list[dict], now_utc: datetime) -> datetime | None:
     found = next_alarm(alarms_, now_utc)
     return found[1] if found else None
