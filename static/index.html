@@ -693,6 +693,9 @@
     #voice.hz.open .cook.long:has(.ck-note) .ck-text { font-size: 18px; } #voice.hz.open .cook.long:has(.ck-note) .ck-foot button.go { height: 44px; }
     #voice.hz.open .cook.long:has(.ck-note) :is(.ck-note, .ck-list) { font-size: 15px; line-height: 19px; }
   }
+  /* The ending: the dish and how long it took, alone in the middle. */
+  .cook.ended { transition: opacity .6s var(--ease); } .cook.ended.gone { opacity: 0; }
+  #voice.open .cook.ended { justify-content: center; align-content: center; text-align: center; text-wrap: balance; }
   @media (orientation: landscape) and (max-height: 520px) {  /* the stand sideways: the dish on the left, the list on the right */
     #voice .cook.prep { grid-template: "bar list" auto "top list" minmax(0, 1fr) "foot list" auto / minmax(0, 2fr) minmax(0, 3fr); gap: 10px 24px; }
     #voice.hz .cook.prep { width: min(740px, calc(100vw - 56px)); padding: 20px 0 36px; }
@@ -4419,6 +4422,7 @@ function fitCook() {
 new ResizeObserver(fitCook).observe($("cook"));  // the stand makes room for the card just after it opens, and when turned
 // In cook mode: up to two running, or the one that just finished with +1 min and Stop. Only the times change each second.
 function drawCookTimers() {
+  if (Ck.end && shownTimers().some((t) => t.done)) endEnding();
   const box = $("cook").querySelector(".ck-tm");
   if (!box) return;
   // This step's own timer (cook.py knows which, his tap or her voice) runs on the step's button; the others go below.
@@ -4518,12 +4522,33 @@ const COOK_WORDS = /\b(tsp|tbsp|teaspoons?|tablespoons?|cups?|grams?|oven|boil|s
 function setCook(ev) {
   const on = !!Ck.s; Ck.s = ev && ev.active ? ev : null;
   if (!Ck.s) ckSay("");
+  if (Ck.s) { clearTimeout(Ck.end); Ck.end = 0; }
+  else if (on && ev?.finished && V.open && !shownTimers().some((t) => t.done)) return ckEnding(ev.finished);  // a timer that's ringing comes first
+  else if (Ck.end) return;  // the same news twice: from the button and from the server
   drawCook();
   if (!on && Ck.s) ckState(V.state);
 }
 async function loadCook() {
   if (ME?.id !== "owner") return;
   try { setCook(await (await api("/api/cook")).json()); } catch {}
+}
+// The last step done: the dish, how long it took, and the card fades back to where he was. A tap or his next words end it sooner.
+const ENDING_MS = 6000;
+function ckEnding(f) {
+  const box = $("cook"), m = f.minutes, long = m >= 60 ? [`${Math.floor(m / 60)} h`, m % 60 ? `${m % 60} min` : ""].filter(Boolean).join(" ") : `${m} min`;
+  Ck.drawn = null; $("cookBar").hidden = true; $("cookBar").replaceChildren();
+  $("voice").classList.add("cooking"); $("voice").classList.remove("cook-prep");
+  // No time for one he only paged through, or left open since yesterday.
+  const card = [tmNode("div", "ck-text", f.title || "Enjoy it."), tmNode("p", "ck-list", [m >= 2 && m <= 720 ? `Cooked in ${long}.` : "", f.title ? "Enjoy it." : ""].filter(Boolean).join(" "))];
+  box.className = "cook ended"; box.hidden = false; box.setAttribute("role", "status"); box.replaceChildren(...card);
+  card.forEach((el, i) => glide(el, [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], 520, { delay: 120 + i * 260, fill: "backwards" }));
+  box.onclick = endEnding; Ck.end = setTimeout(endEnding, ENDING_MS);
+}
+function endEnding() {
+  if (!Ck.end) return;
+  clearTimeout(Ck.end); Ck.end = 0;
+  $("cook").classList.add("gone");
+  setTimeout(() => { if (!Ck.s && !Ck.end) drawCook(); }, calm.matches ? 0 : 600);
 }
 function cookCall(path, opts) { call(path, opts).then(setCook).catch((e) => ckTell(e.message)); }
 const CK_X = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"/></svg>';
@@ -4569,7 +4594,7 @@ function ckState(next) {
   else if (CK_HOLD[Say.kind]) ckLater(CK_HOLD[Say.kind]);
   else ckQuiet();
 }
-function ckHeard(text) { Say.moved = false; if (ckWords()) ckSay("heard", `“${text}”`); else if (Ck.s) ckSay(""); }
+function ckHeard(text) { endEnding(); Say.moved = false; if (ckWords()) ckSay("heard", `“${text}”`); else if (Ck.s) ckSay(""); }
 // A piece of her reply. Reading out the step he moved to is on the card already: only what she asks after it shows.
 function ckAnswer(seg, text) {
   if (!ckWords()) return;
@@ -4591,6 +4616,7 @@ function drawCook() {
   const same = was && now && was.dish === now.dish;
   if (same && was.prep && c.prep && was.index === c.index && updateIngredients(box, c, c.factor > was.factor)) { bar.replaceChildren(); drawCookBar(bar, c, "ingredients"); return; }
   const from = same && !was.prep && !c.prep ? stepPlaces(box) : null;
+  box.classList.remove("ended", "gone"); box.onclick = null; box.removeAttribute("role");
   $("voice").classList.toggle("cooking", !!c); if (!c) $("voice").classList.remove("cook-prep");
   box.hidden = bar.hidden = !c;
   box.replaceChildren(); bar.replaceChildren();

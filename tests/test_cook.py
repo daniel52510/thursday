@@ -109,6 +109,35 @@ def test_he_can_leave_from_any_step_and_from_the_ingredients():
     assert cook.cook_stop({}).ok and cook.line("", before) == "Enjoy it!"
 
 
+def test_the_card_hears_what_he_finished_and_how_long_it_took(monkeypatch):
+    clock = [1_800_000_000.0]
+    monkeypatch.setattr(cook.time, "time", lambda: clock[0])
+    web_recipe()
+    clock[0] += 30 * 60  # getting the ingredients out isn't cooking
+    cook.move("next")
+    clock[0] += 60
+    cook.move("ingredients")  # a look back at the list doesn't start the count again
+    cook.move("next")
+    while cook.current()["index"] < len(cook.current()["steps"]) - 1:
+        cook.move("next")
+    title = cook.current()["title"]
+    clock[0] += 71 * 60
+    cook.stop()
+    assert cook.state() == {"type": "cook", "active": False, "finished": {"title": title, "minutes": 72}}
+    clock[0] += cook.ENDING_S
+    assert cook.state() == {"type": "cook", "active": False}  # a page opened later has no ending to show
+
+
+def test_closing_a_recipe_halfway_has_no_ending():
+    cooking(0)
+    cook.stop()
+    assert "finished" not in cook.state()
+    cooking(1)
+    cook.stop()
+    cook.stop()  # nothing open any more
+    assert "finished" not in cook.state()
+
+
 def test_a_bare_stop_on_a_step_isnt_for_the_recipe():
     cooking(1)
     for said in ("Stop", "stop talking", "wait", "Hold on", "cancel", "never mind", "Stop cooking the onions", "When do I stop cooking it?",

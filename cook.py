@@ -41,6 +41,7 @@ PATH = os.path.join(os.getenv("THURSDAY_BRAIN_DIR", "./brain"), "cook.json")
 MAX_STEPS = recipes.MAX_STEPS
 COOK_IDLE_S = 3 * 3600
 MAX_INGREDIENTS = 40  # of a recipe she writes
+ENDING_S = 10  # a page hears that he finished within this long
 MAX_NOTE = 60  # under a step: one line on the stand, two on a phone
 UNTITLED = "the recipe"
 FOUND_KEEP_S = 1800          # "let's cook it" still means the recipe she found this long ago
@@ -53,7 +54,7 @@ _unread: dict[str, Any] = {}  # {"dish", "at", "turn"}: a look-up that found not
 _found: dict[str, Any] = {}  # {"recipe", "others", "dish", "seen", "at"}: the last recipe_find
 _loop: asyncio.AbstractEventLoop | None = None
 _loaded = False
-_finished = False  # the last cook that closed was on its last step (what line() says about it)
+_finished: dict[str, Any] = {}  # {"title", "minutes", "at"}: the last cook to close, if it was on its last step (what line() and the card say)
 
 
 def _load() -> None:
@@ -92,8 +93,9 @@ def current() -> dict | None:
 
 def state() -> dict:
     c = current()
-    if not c:
-        return {"type": "cook", "active": False}
+    if not c:  # the card's ending goes to the pages that were showing it, not to one opened later
+        done = {k: _finished[k] for k in ("title", "minutes")} if _finished and time.time() - _finished["at"] < ENDING_S else None
+        return {"type": "cook", "active": False, **({"finished": done} if done else {})}
     have = set(c.get("have") or [])
     return {"type": "cook", "active": True, "title": c["title"], "index": c["index"], "steps": c["steps"],
             "source": c.get("source", ""), "url": c.get("url", ""), "prep": bool(c.get("prep")),
@@ -523,6 +525,8 @@ def move(to: str, n: int | None = None) -> dict | None:
     c["at"] = time.time()
     if (c["index"], bool(c.get("prep"))) != was:
         c["since"] = c["at"]
+    if was[1] and not c.get("prep") and not c.get("begun"):
+        c["started"] = c["at"]  # cooking starts at the first step, not while he gets the ingredients out
     c["begun"] = c.get("begun", False) or not c.get("prep")
     # He's cooking it: a recipe from the web saves itself at its first step, one she wrote with him once he's past it.
     if not c.get("saved") and not c.get("prep") and c["title"] != UNTITLED and (c.get("base") or c["index"]):
@@ -537,7 +541,9 @@ def move(to: str, n: int | None = None) -> dict | None:
 def stop() -> None:
     global _finished
     c = current()
-    _finished = bool(c) and not c.get("prep") and c["index"] == len(c["steps"]) - 1
+    _finished = {}
+    if c and not c.get("prep") and c["index"] == len(c["steps"]) - 1:
+        _finished = {"title": "" if c["title"] == UNTITLED else c["title"], "minutes": round((time.time() - c.get("started", time.time())) / 60), "at": time.time()}
     _cook.clear()
     _found.clear()  # cooked (or dropped): she stops offering it
     _unread.clear()
@@ -645,7 +651,7 @@ def begin(r: dict, servings: int = 0) -> dict:
     _load()
     _unread.clear()
     _cook.clear()
-    _cook.update(title=r["title"], steps=[dict(s) for s in r["steps"]], index=0, at=time.time(), since=time.time())
+    _cook.update(title=r["title"], steps=[dict(s) for s in r["steps"]], index=0, at=time.time(), since=time.time(), started=time.time())
     if r["ingredients"]:
         _cook.update(url=r["url"], source=r["source"], photo=r.get("photo") or "", total_minutes=r["total_minutes"],
                      servings=r["servings"], cut_short=bool(r.get("cut_short")), base=list(r["ingredients"]),
@@ -734,7 +740,7 @@ def cook_start(args: Dict[str, Any]):
         return _result("cook_start", False, error="give the recipe as at least 2 steps")
     _unread.clear()
     _cook.clear()
-    _cook.update(title=" ".join(str(args.get("title") or UNTITLED).split())[:60], steps=steps, index=0, at=time.time(), since=time.time())
+    _cook.update(title=" ".join(str(args.get("title") or UNTITLED).split())[:60], steps=steps, index=0, at=time.time(), since=time.time(), started=time.time())
     logger.info("cook: %s, %d steps", _cook["title"], len(steps))
     _changed()
     return _result("cook_start", True, {"title": _cook["title"], **_step_data(_cook)})

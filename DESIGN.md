@@ -295,7 +295,8 @@ live caption in Newsreader 25px (spoken words `--text`, upcoming words `--rule-s
 
 **Cook mode** (2026-12-26): amounts are plain text, one solid button (`--inverse-bg`: Start, Next, Done, or Stop once a
 timer ends), Back and the ingredients as quiet labels. `--stripe-orange` means time and nothing else. The top line is "2 of 8" and one thin progress line; upright, the step is as
-large as its length allows and the buttons stay at the bottom.
+large as its length allows and the buttons stay at the bottom. After the last step: the dish, "Cooked in 1 h 12 min. Enjoy it.",
+then it fades.
 
 ### Chat mode
 Sidebar 280px (`--surface`): new conversation, Today / Missions / This week, user chip
