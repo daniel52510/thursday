@@ -146,6 +146,10 @@ def owner_only(user: dict = Depends(current_user)) -> dict:
     return user
 
 
+import voice_http  # noqa: E402  (needs current_user above)
+app.include_router(voice_http.routes(current_user))  # /api/voice/turns: voice over plain HTTPS, for the Watch
+
+
 def require(*roles: str):
     def check(user: dict = Depends(current_user)) -> dict:
         if user["role"] not in roles:
@@ -448,7 +452,8 @@ def next_alarm(user: dict = Depends(admin_only)):
     from datetime import datetime, timezone
     found = alarms.next_alarm(initalize_db().list_alarms(user["id"]), datetime.now(timezone.utc))
     return {"at": found[1].isoformat() if found else None, "id": found[0]["id"] if found else None,
-            "repeats": bool(found and found[0]["days"]), "sound": mind.alarm_sound(user["id"])}
+            "repeats": bool(found and found[0]["days"]), "sound": mind.alarm_sound(user["id"]),
+            "ringing": alarms.ringing(user["id"])}  # {"id", "label", "since"} while one goes off, else null
 
 
 @app.get("/api/alarms/upcoming")

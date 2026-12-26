@@ -386,12 +386,34 @@ async def _ring(alarm: dict, at: datetime, now: datetime) -> bool:
                 _start_wakeup(alarm, sat, conv_id, prepared["reply"] if prepared else "")
             else:
                 asyncio.create_task(_briefing_heard(alarm, key, sat, time.monotonic()))
+            _rang(alarm)  # after _start_wakeup, whose end_wakeup clears the last one
             return True
     return False
 
 
+# The alarm going off right now, per user (GET /api/alarms/next "ringing": the Watch shows it): from the moment it
+# rings until he dismisses or snoozes it (end_wakeup), the wake-up gives up, or a briefing's PHONE_AFTER_S passes.
+_ringing: dict[str, dict] = {}
+
+
+def ringing(user_id: str) -> dict | None:
+    return _ringing.get(user_id)
+
+
+def _rang(alarm: dict) -> None:
+    h, m = (int(x) for x in alarm["time"].split(":"))
+    label = f"{h % 12 or 12}:{m:02d} {'AM' if h < 12 else 'PM'}"
+    _ringing[alarm["user_id"]] = {"id": alarm["id"], "label": label, "since": int(time.time())}
+
+
+def _quiet(alarm: dict) -> None:
+    if (_ringing.get(alarm["user_id"]) or {}).get("id") == alarm["id"]:
+        _ringing.pop(alarm["user_id"], None)
+
+
 def end_wakeup(user_id: str) -> bool:
     """They're up, or snoozed: stop trying to wake them. Safe from a tool's thread."""
+    _ringing.pop(user_id, None)
     task = _wakeups.pop(user_id, None)
     if task:
         task.get_loop().call_soon_threadsafe(task.cancel)
@@ -406,6 +428,7 @@ def _start_wakeup(alarm: dict, sat, conversation_id: str, first_line: str = "") 
 async def _briefing_heard(alarm: dict, key: tuple, sat, rang: float) -> None:
     """A briefing alarm he hasn't said a word to in PHONE_AFTER_S: a gentle push, in case he slept through it."""
     await asyncio.sleep(PHONE_AFTER_S)
+    _quiet(alarm)  # a briefing rings once: it's over by now
     if sat.heard_at < rang:
         _phone(alarm, key, "Your alarm went off and I didn't hear from you.", urgent=False)
 
@@ -456,6 +479,7 @@ async def _keep_waking(alarm: dict, sat, conversation_id: str, first_line: str =
                         else "no answer", tries, MAX_NUDGES, "prepared" if audio else "live")
         logger.info("wake-up %s: gave up after %d nudges", alarm["time"], MAX_NUDGES)
     finally:
+        _quiet(alarm)  # gave up (or ended): not going off any more
         writer.cancel()
         if _wakeups.get(alarm["user_id"]) is asyncio.current_task():
             _wakeups.pop(alarm["user_id"], None)

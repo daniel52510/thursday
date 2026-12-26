@@ -2829,8 +2829,8 @@ class Session:
         await self.set_state("idle")
 
     def _log_timing(self) -> None:
-        logger.info("turn timing: %s", " ".join(f"{k}={v}" for k, v in self._timing.items()))
-        row = {"at": time.time(), "role": self.role,
+        logger.info("turn timing: device=%s %s", self.device, " ".join(f"{k}={v}" for k, v in self._timing.items()))
+        row = {"at": time.time(), "role": self.role, "device": self.device,
                **{k: v for k, v in self._timing.items() if isinstance(v, (int, float))}}
         RECENT_TURNS.append(row)
         _keep_turn(row)
