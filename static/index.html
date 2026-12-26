@@ -1128,6 +1128,14 @@
   .set-group .set-toggle { margin: 0; padding: 10px 0; min-height: 52px; } .set-group .set-toggle span { font-size: 15px; color: var(--text); }
   .set-group .switch::before { content: ""; position: absolute; inset: -10px -6px; }  /* a full-size target for a thumb */
   .set-group .set-row { margin: 0; padding: 12px 0; }
+  .set-group .set-row > button { min-height: 44px; }
+  .set-toggle small { display: block; margin-top: 2px; font-size: 13px; line-height: 1.4; color: var(--text-muted); }
+  .set-list.set-group > div { min-height: 52px; padding: 8px 0; border-bottom: 0; font-size: 15px; } .set-list.set-group > div:first-child { border-top: 0; }
+  .set-list .wide { flex-wrap: wrap; } .set-list .wide .grow { flex: 1 0 100%; } .set-list .wide select { flex: 1; min-width: 0; min-height: 44px; }
+  .set-more summary { display: flex; align-items: center; min-height: 46px; font-size: 15px; cursor: pointer; list-style: none; }
+  .set-more summary::-webkit-details-marker { display: none; }
+  .set-more summary::after { content: "+"; margin-left: auto; font-size: 20px; font-weight: 300; color: var(--text-muted); } .set-more[open] summary::after { content: "–"; }
+  .set-group.set-more > .set-steps { margin: 0; padding: 12px 0 16px 20px; }
   .set-group .set-note { margin: 0; padding: 0 0 12px; } .set-group .set-note:empty { display: none; }
   .set-group + .set-p { margin: 0 6px 16px; font-size: 13px; line-height: 1.45; }
   dialog.settings .set-note, dialog.settings .set-val, dialog.settings .set-list small { font-family: var(--sans); font-size: 13px; }
@@ -5956,6 +5964,8 @@ const ROLE_NAMES = { admin: "Admin", family: "Family", friend: "Friend", guest: 
 
 // The last /api/voice answer: the list shows it at once, then corrects it.
 const SetV = { v: null, page: "", n: 0, top: 0 };
+// Set up once, then never read again: folded away.
+const setMore = (title, ...steps) => el("details", { className: "set-group set-more" }, el("summary", { textContent: title }), el("ol", { className: "set-steps" }, ...steps.map((t) => el("li", { textContent: t }))));
 const setGroup = (...kids) => el("div", { className: "set-group" }, ...kids);
 // Levels and switches save the moment they change (alarms.py / night.py read them when they're needed).
 const setSlider = (label, key, min, max, value, fmt) => {
@@ -5969,15 +5979,15 @@ const setSlider = (label, key, min, max, value, fmt) => {
   };
   return el("div", { className: "set-slide" }, el("div", {}, el("span", { textContent: label }), out), inp, n);
 };
-const setToggle = (v, key, label, onText, offText) => {
+const setToggle = (v, key, label, sub) => {
   const sw = el("button", { className: "switch", type: "button", role: "switch" }), n = note();
-  sw.setAttribute("aria-checked", String(!!v[key])); sw.setAttribute("aria-label", label);
+  sw.setAttribute("aria-checked", String(!!v[key])); sw.setAttribute("aria-label", `${label}. ${sub}`);
   sw.onclick = async () => {
     const on = sw.getAttribute("aria-checked") !== "true";
-    try { await call("/api/voice", jsonReq("PUT", { [key]: on })); sw.setAttribute("aria-checked", String(on)); say(n, on ? onText : offText); }
+    try { await call("/api/voice", jsonReq("PUT", { [key]: on })); sw.setAttribute("aria-checked", String(on)); say(n, ""); }
     catch (e) { say(n, e.message, true); }
   };
-  return [el("div", { className: "set-toggle" }, el("span", { textContent: label }), sw), n];
+  return [el("div", { className: "set-toggle" }, el("span", {}, label, el("small", { textContent: sub })), sw), n];
 };
 // Every page: its title, the page back leads to ("" = the list), and what the list says it's set to.
 const cap = (t) => t[0].toUpperCase() + t.slice(1);
@@ -6022,15 +6032,16 @@ const PANES = {
     persona.value = ME.persona_id || "";
     const youNote = note();
     persona.onchange = async () => { try { ME = await call("/api/me", jsonReq("PATCH", { persona_id: persona.value })); say(youNote, `She'll be ${ME.persona} from your next conversation.`); } catch (e) { say(youNote, e.message, true); } };
-    body.append(el("p", { className: "set-p", textContent: "Your name, and who THURSDAY is with you." }),
-      el("div", { className: "set-row" }, name, btn("Save name", async () => {
+    name.setAttribute("aria-label", "Your name"); persona.setAttribute("aria-label", "Who she is with you");
+    body.append(el("h3", { className: "set-h", textContent: "Your name" }),
+      el("div", { className: "set-row" }, name, btn("Save", async () => {
         try { ME = await call("/api/me", jsonReq("PATCH", { display_name: name.value })); await loadMe(); say(youNote, "Saved."); } catch (e) { say(youNote, e.message, true); }
       })),
-      el("div", { className: "set-row" }, persona), youNote);
+      el("h3", { className: "set-h", textContent: "Who she is with you" }), el("div", { className: "set-row" }, persona), youNote);
 
     const limit = ME.daily_token_limit;
     body.append(el("h3", { className: "set-h", textContent: "Today" }),
-      el("p", { className: "set-p", textContent: `${fmtTokens(ME.tokens_today)} tokens used${limit != null ? ` of ${fmtTokens(limit)}` : ""}. Resets at midnight UTC.` }));
+      el("p", { className: "set-p", textContent: `${fmtTokens(ME.tokens_today)} tokens used${limit != null ? ` of ${fmtTokens(limit)}. Resets at midnight UTC` : ""}.` }));
 
     const cur = textIn({ type: "password", placeholder: "Current password", autocomplete: "current-password" });
     const next = textIn({ type: "password", placeholder: "New password (8+)", autocomplete: "new-password" });
@@ -6100,29 +6111,33 @@ const PANES = {
       catch (e) { say(sndNote, e.message, true); }
     };
     const testNote = note();
-    const test = el("button", { className: "secondary", type: "button", textContent: "Test the alarm on the speaker" });
+    const test = el("button", { className: "secondary", type: "button", textContent: "Try it on the speaker" });
     test.onclick = async () => { try { await call("/api/alarms/test", jsonReq("POST", {})); say(testNote, "Playing it on the speaker now."); } catch (e) { say(testNote, e.message, true); } };
-    body.append(el("p", { className: "set-p", textContent: "How the wake-up sounds, separate from her everyday voice. It's never whispered or night-quiet, and night mode ends when it rings." }),
+    body.append(el("p", { className: "set-p", textContent: "Its own sound and volume, never whispered." }),
       setGroup(el("div", { className: "set-row" }, snd, play), sndNote,
-        setSlider("Alarm voice", "alarm_volume", 10, 100, v.alarm_volume ?? 80, (x) => `${x}%`),
-        setSlider("Alarm sound volume", "alarm_chime", 0, 100, v.alarm_chime ?? 60, (x) => x === 0 ? "Off" : `${x}%`)),
-      setGroup(...toggle("alarm_gentle", "Gentle start: the first sound soft, rising over the next tries", "The first sound is soft, then it rises.", "Every sound at full level."),
-        ...toggle("alarm_training", "Today's training in the morning briefing", "She'll add the session and your first lift's weight.", "No training in the briefing."),
-        ...toggle("alarm_phone", "Phone backup: a push when you don't answer or aren't home", "If you sleep through it or you're out, your phone gets it too.", "The speaker only."),
-        ...toggle("alarm_check", "Bedtime check: \"good night\" checks tomorrow's alarm against your first event", "She'll offer an earlier alarm when your morning needs one.", "No alarm check at good night."),
-        ...toggle("alarm_music", "Music wake-up: music fades in instead of the chime", "Music first, then her voice a minute later.", "The chime, as usual.")),
+        setSlider("Her voice", "alarm_volume", 10, 100, v.alarm_volume ?? 80, (x) => `${x}%`),
+        setSlider("Sound", "alarm_chime", 0, 100, v.alarm_chime ?? 60, (x) => x === 0 ? "Off" : `${x}%`)),
+      setGroup(...toggle("alarm_gentle", "Gentle start", "The first sound is soft, then it rises."),
+        ...toggle("alarm_music", "Wake to music", "Music first, then her voice a minute later."),
+        ...toggle("alarm_training", "Today's training", "The session and your first lift, in the briefing."),
+        ...toggle("alarm_phone", "Phone backup", "Your phone gets it too if you sleep through it or you're out."),
+        ...toggle("alarm_check", "Bedtime check", "At “good night”, she offers an earlier alarm if your first event needs one.")),
       el("label", { className: "field" }, "Wake-up music", mq), mqNote,
       el("div", { className: "row" }, test), testNote);
   },
 
   async night(body) {
-    body.append(el("p", { className: "set-p", textContent: "Night runs 10 pm to 7 am, or from when you say \"good night\" (lights fade out, music fades, notifications wait till morning, she whispers and keeps it short) until \"good morning\". Your Watch ends it when you're up." }),
-      el("h3", { className: "set-h", textContent: "Follow your iPhone's Sleep Focus" }),
-      el("p", { className: "set-p", textContent: "Shortcuts → Automation → New → Sleep (or Focus: Sleep) → When turning on → Get Contents of URL: POST to " + location.origin + "/api/night, header Authorization: Bearer <your Siri device token>, JSON body mode = night, by = sleep focus. Make a second one for When turning off with mode = day. Turn off Ask Before Running." }));
+    body.append(el("p", { className: "set-p", textContent: "From 10 pm to 7 am, or from “good night” to “good morning”. Your alarm ends it, or your Watch when you're up." }),
+      el("p", { className: "set-p", textContent: "The lights and music fade, she whispers and keeps it short, and notifications wait till morning." }),
+      setMore("Follow your iPhone's Sleep Focus",
+        "Shortcuts → Automation → New → Sleep (or Focus: Sleep) → When turning on.",
+        `Add Get Contents of URL: POST to ${location.origin}/api/night. Header Authorization: Bearer <your Siri device token>. JSON body: mode = night, by = sleep focus.`,
+        "Make a second one for When turning off, with mode = day.",
+        "Turn off Ask Before Running on both."));
   },
 
   async voiceid(body) {
-    body.append(el("p", { className: "set-p", textContent: "On the satellite, THURSDAY knows your voice. Anything sensitive (your calendar, health, phone calls, approvals) only works when it's you talking; anyone else in the room gets a polite no. In this app and on your phone, your login does the same job." }));
+    body.append(el("p", { className: "set-p", textContent: "On the speaker, she knows your voice. Your calendar, health, calls and approvals only work when it's you talking. Anyone else gets a polite no. In this app, your sign-in does that job." }));
   },
 
   async accounts(body) {
@@ -6131,12 +6146,12 @@ const PANES = {
     if (!ME.vault) {
       body.append(el("p", { className: "set-p", textContent: "Saving credentials is off: the server has no vault key." }));
     } else if (ME.credentials.apple_calendar) {
-      body.append(el("p", { className: "set-p", textContent: "Connected. THURSDAY can read and (after you confirm) change your calendar." }),
+      body.append(el("p", { className: "set-p", textContent: "Connected. She can read it, and change it only after you say yes." }),
         el("div", { className: "set-row" }, btn("Disconnect", async () => { await call("/api/me/credentials/apple_calendar", { method: "DELETE" }); await loadMe(); openSettings("accounts"); }, true)));
     } else {
       const user = textIn({ type: "email", placeholder: "Apple ID email", autocomplete: "username" });
       const pass = textIn({ type: "password", placeholder: "xxxx-xxxx-xxxx-xxxx", autocomplete: "new-password" });
-      body.append(el("p", { className: "set-p", textContent: "Use an app-specific password, never your Apple ID password: appleid.apple.com → Sign-In and Security → App-Specific Passwords. It's stored encrypted and never shown again." }),
+      body.append(el("p", { className: "set-p", textContent: "Use an app-specific password, never your Apple ID password. Make one at appleid.apple.com → Sign-In and Security. It's kept encrypted." }),
         el("div", { className: "set-row" }, user, pass, btn("Connect", async () => {
           say(calNote, "Checking with iCloud…");
           try { const r = await call("/api/me/credentials/apple_calendar", jsonReq("PUT", { username: user.value, app_password: pass.value })); await loadMe(); openSettings("accounts"); }
@@ -6152,12 +6167,12 @@ const PANES = {
       if (!ME.vault) {
         body.append(el("p", { className: "set-p", textContent: "Saving credentials is off: the server has no vault key." }));
       } else if (ME.credentials.gmail) {
-        body.append(el("p", { className: "set-p", textContent: "Connected. THURSDAY can read your inbox, save drafts, and send email to you or your email contacts (Contacts), only after you say yes to each one." }),
+        body.append(el("p", { className: "set-p", textContent: "Connected. She can read your inbox and save drafts. She sends only to you and your email contacts, and only after you say yes to each one." }),
           el("div", { className: "set-row" }, btn("Disconnect", async () => { await call("/api/me/credentials/gmail", { method: "DELETE" }); await loadMe(); openSettings("accounts"); }, true)));
       } else {
         const gu = textIn({ type: "email", placeholder: "you@gmail.com", autocomplete: "username" });
         const gp = textIn({ type: "password", placeholder: "16-letter app password", autocomplete: "off" });
-        body.append(el("p", { className: "set-p", textContent: "Make an app password at myaccount.google.com/apppasswords (it needs 2-Step Verification on), then paste it here. She sends only to your email contacts, and only after you say yes to each email." }),
+        body.append(el("p", { className: "set-p", textContent: "Make an app password at myaccount.google.com/apppasswords (2-Step Verification has to be on). She sends only to your email contacts, and only after you say yes to each email." }),
           el("div", { className: "set-row" }, gu, gp, btn("Connect", async () => {
             say(gNote, "Checking with Gmail…");
             try { await call("/api/me/credentials/gmail", jsonReq("PUT", { username: gu.value, app_password: gp.value })); await loadMe(); openSettings("accounts"); }
@@ -6169,19 +6184,19 @@ const PANES = {
   },
 
   async memory(body) {
-    body.append(el("p", { className: "set-p", textContent: "What THURSDAY knows about you and how you want her to talk. Everything here stays on your Mac; edit or delete anything." }));
+    body.append(el("p", { className: "set-p", textContent: "All of this stays on your Mac." }));
     // Custom instructions: free text he follows in every reply.
     const ins = el("textarea", { className: "set-text", rows: 4, maxLength: 1500, placeholder: "e.g. Keep answers short. Call me boss. Metric units. No sugar-coating." });
     const insNote = note();
     try { ins.value = (await call("/api/me/instructions")).text; } catch (e) { say(insNote, e.message, true); }
-    body.append(el("h3", { className: "set-h", textContent: "How you want her to talk" }), ins,
+    body.append(el("h3", { className: "set-h", textContent: "How she talks to you" }), ins,
       el("div", { className: "set-row" }, btn("Save", async () => {
         try { await call("/api/me/instructions", jsonReq("PUT", { text: ins.value })); say(insNote, ins.value.trim() ? "Saved. She follows this from the next reply." : "Cleared."); }
         catch (e) { say(insNote, e.message, true); }
       })), insNote);
     // Facts: key -> value, editable.
     const facts = await call("/api/me/facts");
-    const list = el("div", { className: "set-list" }), factNote = note();
+    const list = el("div", { className: "set-list set-group" }), factNote = note();
     const pretty = (k) => k.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
     const show = (v) => typeof v === "string" ? v : JSON.stringify(v);
     for (const [k, v] of Object.entries(facts)) {
@@ -6197,8 +6212,8 @@ const PANES = {
         try { await call(`/api/me/facts/${encodeURIComponent(k)}`, { method: "DELETE" }); openSettings("memory"); } catch (e) { say(factNote, e.message, true); }
       })));
     }
-    if (!Object.keys(facts).length) list.append(el("div", {}, el("span", { className: "grow", textContent: "Nothing yet. She learns as you talk, or add something below." })));
-    const nk = textIn({ placeholder: "What (e.g. Favorite team)", maxLength: 60 }), nv = textIn({ placeholder: "Value (e.g. Miami Heat)", maxLength: 500 });
+    if (!Object.keys(facts).length) list.append(el("div", {}, el("span", { className: "grow", textContent: "Nothing yet. She learns as you talk." })));
+    const nk = textIn({ placeholder: "What, like favorite team", maxLength: 60 }), nv = textIn({ placeholder: "Answer, like Miami Heat", maxLength: 500 });
     body.append(el("h3", { className: "set-h", textContent: "What she knows about you" }), list,
       el("div", { className: "set-row" }, nk, nv, btn("Add", async () => {
         if (!nk.value.trim() || !nv.value.trim()) return;
@@ -6206,7 +6221,7 @@ const PANES = {
       })), factNote);
     // Conversation memories: one summary per past conversation.
     const mems = await call("/api/me/memories");
-    const mlist = el("div", { className: "set-list" }), memNote = note();
+    const mlist = el("div", { className: "set-list set-group" }), memNote = note();
     for (const m of mems) {
       const when = m.happened_at ? new Date(m.happened_at).toLocaleDateString([], { month: "short", day: "numeric" }) : "";
       mlist.append(row(m.summary || "(no summary)", when, iconBtn("i-trash", "Forget this conversation", async () => {
@@ -6214,23 +6229,23 @@ const PANES = {
       })));
     }
     if (!mems.length) mlist.append(el("div", {}, el("span", { className: "grow", textContent: "No conversation memories yet." })));
-    body.append(el("h3", { className: "set-h", textContent: "What she remembers from your conversations" }),
-      el("p", { className: "set-p", textContent: "A short note per conversation, so she can pick up where you left off. Forgetting one deletes the note, not the conversation." }),
+    body.append(el("h3", { className: "set-h", textContent: "Past conversations" }),
+      el("p", { className: "set-p", textContent: "One short note each. Deleting a note keeps the conversation." }),
       mlist, memNote);
   },
 
   async calls(body) {
-    body.append(el("p", { className: "set-p", textContent: "THURSDAY can phone you and the people below for you: deliver a message, ask a question, place an order. She always reads the call back and waits for your yes first." }),
-      el("h3", { className: "set-h", textContent: "Safety limits" }),
-      el("p", { className: "set-p", textContent: "Only you and these contacts, US and Canada numbers only. At most 10 calls a day and 3 minutes a call. On a call she can't use any tools or share anything about you beyond the message, unless you say \"you can give them my name and number\"." }));
-    const list = el("div", { className: "set-list" }), cNote = note();
+    body.append(el("p", { className: "set-p", textContent: "She can call only you and the people below, to pass on a message, ask something or place an order. She reads it back and waits for your yes first." }),
+      el("h3", { className: "set-h", textContent: "Limits" }),
+      el("p", { className: "set-p", textContent: "US and Canada numbers, 10 calls a day, 3 minutes each. On a call she can't use tools, and she shares only the message unless you say “you can give them my name and number”." }));
+    const list = el("div", { className: "set-list set-group" }), cNote = note();
     const contacts = await call("/api/contacts");
     for (const c of contacts) list.append(row(c.name, c.display, iconBtn("i-trash", `Remove ${c.name}`, async () => {
       if (!confirm(`Remove ${c.name}? THURSDAY won't be able to call them.`)) return;
       try { await call(`/api/contacts/${encodeURIComponent(c.name)}`, { method: "DELETE" }); openSettings("calls"); } catch (e) { say(cNote, e.message, true); }
     })));
     if (!contacts.length) list.append(el("div", {}, el("span", { className: "grow", textContent: "No contacts yet." })));
-    const nn = textIn({ placeholder: "Name (e.g. Mom)", maxLength: 40 }), num = textIn({ type: "tel", placeholder: "(305) 555-0123" });
+    const nn = textIn({ placeholder: "Name, like Mom", maxLength: 40 }), num = textIn({ type: "tel", placeholder: "(305) 555-0123" });
     body.append(el("h3", { className: "set-h", textContent: "Who she can call" }), list,
       el("div", { className: "set-row" }, nn, num, btn("Add", async () => {
         try { const c = await call("/api/contacts", jsonReq("POST", { name: nn.value, number: num.value })); say(cNote, `Saved ${c.name}: ${c.display}.`); setTimeout(() => openSettings("calls"), 900); }
@@ -6249,15 +6264,15 @@ const PANES = {
   },
 
   async familyFacts(body) {
-    body.append(el("p", { className: "set-p", textContent: "Shared with everyone in the family (not friends or guests). THURSDAY also adds to it when family members tell her about the household." }));
+    body.append(el("p", { className: "set-p", textContent: "Family members see this, friends and guests don't. She adds to it as you all talk." }));
     const facts = await call("/api/family/facts");
-    const list = el("div", { className: "set-list" });
+    const list = el("div", { className: "set-list set-group" });
     for (const [k, v] of Object.entries(facts)) {
-      list.append(row(document.createTextNode(typeof v === "string" ? v : JSON.stringify(v)), k.replaceAll("_", " "),
+      list.append(row(cap(k.replaceAll("_", " ")), typeof v === "string" ? v : JSON.stringify(v),
         iconBtn("i-trash", "Remove", async () => { await call(`/api/family/facts/${encodeURIComponent(k)}`, { method: "DELETE" }); openSettings("people"); })));
     }
-    const key = textIn({ placeholder: "What (e.g. dog's name)", maxLength: 80 });
-    const value = textIn({ placeholder: "Value (e.g. Luna)", maxLength: 500 });
+    const key = textIn({ placeholder: "What, like dog's name", maxLength: 80 });
+    const value = textIn({ placeholder: "Answer, like Luna", maxLength: 500 });
     const n = note();
     body.append(Object.keys(facts).length ? list : el("p", { className: "set-p", textContent: "Nothing shared yet." }),
       el("div", { className: "set-row" }, key, value, btn("Add", async () => {
@@ -6267,10 +6282,10 @@ const PANES = {
 
   async users(body) {
     const users = await call("/api/users");
-    const list = el("div", { className: "set-list" });
+    const list = el("div", { className: "set-list set-group" });
     for (const u of users) {
-      const usage = `${fmtTokens(u.tokens_today)}${u.daily_token_limit != null ? ` / ${fmtTokens(u.daily_token_limit)}` : ""} tokens today`;
-      const sub = `@${u.username} · ${ROLE_NAMES[u.role]} · ${usage}${u.disabled ? " · disabled" : ""}${u.can_log_in ? "" : " · no password yet"}`;
+      const usage = `${fmtTokens(u.tokens_today)}${u.daily_token_limit != null ? ` of ${fmtTokens(u.daily_token_limit)}` : ""} tokens today`;
+      const sub = `@${u.username}${u.role === "admin" ? " · Admin" : ""} · ${usage}${u.disabled ? " · disabled" : ""}${u.can_log_in ? "" : " · no password yet"}`;
       const actions = [];
       if (u.role !== "admin") {
         const role = el("select", { style: "width:auto" }, ...["family", "friend", "guest"].map((r) => el("option", { value: r, textContent: ROLE_NAMES[r] })));
@@ -6290,15 +6305,17 @@ const PANES = {
           }),
           btn(u.disabled ? "Enable" : "Disable", async () => { await call(`/api/users/${u.id}`, jsonReq("PATCH", { disabled: !u.disabled })); openSettings("people"); }, true));
       }
-      list.append(row(document.createTextNode(u.display_name), sub, ...actions));
+      const r = row(u.display_name, sub, ...actions);
+      if (actions.length) r.className = "wide";  // the name gets a line of its own, its controls the next
+      list.append(r);
     }
-    const uname = textIn({ placeholder: "username", autocapitalize: "none", maxLength: 32 });
+    const uname = textIn({ placeholder: "Username", autocapitalize: "none", maxLength: 32 });
     const dname = textIn({ placeholder: "Name", maxLength: 60 });
     const role = el("select", {}, ...["family", "friend", "guest"].map((r) => el("option", { value: r, textContent: ROLE_NAMES[r] })));
     const pass = textIn({ type: "password", placeholder: "Password (8+)", autocomplete: "new-password" });
     const n = note();
     body.append(list, el("h3", { className: "set-h", textContent: "Add someone" }),
-      el("p", { className: "set-p", textContent: "Guests get a daily token limit (change it after). Family members share the family memory." }),
+      el("p", { className: "set-p", textContent: "Family shares the family memory. Guests get a daily token limit." }),
       el("div", { className: "set-row" }, uname, dname),
       el("div", { className: "set-row" }, role, pass, btn("Add", async () => {
         try { await call("/api/users", jsonReq("POST", { username: uname.value, display_name: dname.value, role: role.value, password: pass.value })); openSettings("people"); }
@@ -6309,18 +6326,18 @@ const PANES = {
   async personas(body) {
     const personas = await call("/api/personas");
     const name = textIn({ placeholder: "Name", maxLength: 40 });
-    const prompt = el("textarea", { placeholder: "Who she is and how she talks. Replaces her personality; her tool and fact rules always stay.", maxLength: 8000 });
+    const prompt = el("textarea", { placeholder: "Who she is and how she talks. Her rules about tools and facts always stay.", maxLength: 8000 });
     let editing = null;
-    const list = el("div", { className: "set-list" });
+    const list = el("div", { className: "set-list set-group" });
     for (const p of personas) {
-      list.append(row(document.createTextNode(p.name), `${p.prompt.length} characters`,
+      list.append(row(p.name, p.prompt.replace(/\s+/g, " ").slice(0, 60) + (p.prompt.length > 60 ? "…" : ""),
         iconBtn("i-edit", "Edit", () => { editing = p.id; name.value = p.name; prompt.value = p.prompt; name.focus(); }),
         iconBtn("i-trash", "Delete", async () => { if (confirm(`Delete ${p.name}? Anyone using it goes back to THURSDAY.`)) { await call(`/api/personas/${p.id}`, { method: "DELETE" }); openSettings("personas"); } })));
     }
     const n = note();
-    body.append(el("p", { className: "set-p", textContent: "Everyone picks theirs under You. THURSDAY as she is stays the default." }),
+    body.append(el("p", { className: "set-p", textContent: "Another way for her to be. Everyone picks theirs under You." }),
       personas.length ? list : el("p", { className: "set-p", textContent: "No personas yet." }),
-      el("h3", { className: "set-h", textContent: "New or edited persona" }), el("div", { className: "set-row" }, name), el("div", { className: "set-row" }, prompt),
+      el("h3", { className: "set-h", textContent: "Add or edit" }), el("div", { className: "set-row" }, name), el("div", { className: "set-row" }, prompt),
       el("div", { className: "row" }, btn("Save", async () => {
         try { await call(editing ? `/api/personas/${editing}` : "/api/personas", jsonReq(editing ? "PUT" : "POST", { name: name.value, prompt: prompt.value })); openSettings("personas"); }
         catch (e) { say(n, e.message, true); }
@@ -6330,15 +6347,15 @@ const PANES = {
   async devices(body) {
     const [devices, users] = await Promise.all([call("/api/devices"), call("/api/users")]);
     const names = Object.fromEntries(users.map((u) => [u.id, u.display_name]));
-    const list = el("div", { className: "set-list" });
+    const list = el("div", { className: "set-list set-group" });
     for (const d of devices) {
-      list.append(row(document.createTextNode(d.name), `acts as ${names[d.user_id] || "?"} · last seen ${d.last_seen_at ? new Date(d.last_seen_at).toLocaleString() : "never"}`,
+      list.append(row(d.name, `${names[d.user_id] || "?"} · ${d.last_seen_at ? `seen ${new Date(d.last_seen_at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}` : "never seen"}`,
         btn("Revoke", async () => { if (confirm(`Revoke ${d.name}? It stops working right away.`)) { await call(`/api/devices/${d.id}`, { method: "DELETE" }); openSettings("devices"); } }, true)));
     }
-    const dname = textIn({ placeholder: "Device name (e.g. Kitchen Pi)", maxLength: 60 });
+    const dname = textIn({ placeholder: "Name, like Kitchen Pi", maxLength: 60 });
     const who = el("select", {}, ...users.filter((u) => !u.disabled).map((u) => el("option", { value: u.id, textContent: u.display_name })));
     const out = el("div");
-    body.append(el("p", { className: "set-p", textContent: "Satellites and scripts sign in with a device token instead of a password. Each one acts as one person and can be revoked on its own." }),
+    body.append(el("p", { className: "set-p", textContent: "Speakers and scripts sign in with their own token. Each acts as one person." }),
       devices.length ? list : el("p", { className: "set-p", textContent: "No devices." }),
       el("h3", { className: "set-h", textContent: "Add a device" }),
       el("div", { className: "set-row" }, dname, who, btn("Create token", async () => {
@@ -6351,9 +6368,9 @@ const PANES = {
     // The THURSDAY iPhone app (ios/): on the phone, one tap hands it a one-time code through thursday://pair, and the
     // app trades it for its own device token (server.pair_claim). No QR, no typing, the token never in a URL.
     const pairNote = el("p", { className: "set-note" });
-    body.append(el("h3", { className: "set-h", textContent: "The THURSDAY iPhone app" }),
-      el("p", { className: "set-p", textContent: "On your iPhone, with the app installed: tap below and the app opens and pairs itself. It shows up in the list above as “iPhone app”." }),
-      el("div", { className: "set-row" }, btn("Pair the iPhone app", async () => {
+    body.append(el("h3", { className: "set-h", textContent: "iPhone app" }),
+      el("p", { className: "set-p", textContent: "On your iPhone with the app installed, tap this and it pairs itself." }),
+      el("div", { className: "set-row" }, btn("Pair this iPhone", async () => {
         try {
           const p = await call("/api/pair/start", jsonReq("POST", {}));
           pairNote.textContent = "Opening THURSDAY… Nothing happened? Install the app first; the code works for 5 minutes.";
@@ -6380,10 +6397,10 @@ const PANES = {
       "Add If: Dictionary Value \"listen\" is true → Run Shortcut: THURSDAY (she asked you something: it listens again).",
       "Say \"Hey Siri, THURSDAY\". For a silent start: Settings → Accessibility → Touch → Back Tap → Double Tap → THURSDAY. It's also in Control Center and on CarPlay and your Watch.",
     ];
-    body.append(el("h3", { className: "set-h", textContent: "iPhone: Hey Siri, THURSDAY" }),
-      el("p", { className: "set-p", textContent: "THURSDAY answers from your phone and can call, text, play music, start directions and set timers on it. Calls and texts are always confirmed on the phone first." }),
+    body.append(el("h3", { className: "set-h", textContent: "“Hey Siri, THURSDAY”" }),
+      el("p", { className: "set-p", textContent: "She can call, text, play music, start directions and set timers on your phone. You confirm calls and texts there first." }),
       el("label", { className: "field" }, "Music app on your iPhone", app), appNote,
-      el("ol", { className: "set-steps" }, ...steps.map((t) => el("li", { textContent: t }))));
+      setMore("How to set it up", ...steps));
   },
 };
 
