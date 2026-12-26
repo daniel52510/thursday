@@ -225,3 +225,36 @@ def test_the_energy_line():
     curve = mix.energy_curve([-40.0] * 10 + [-8.0] * 60 + [-20.0] * 10)
     assert len(curve) == 40 and curve[0] == 0.0 and max(curve) == 1.0 and 0 < curve[-1] < 1
     assert mix.energy_curve([]) == []
+
+
+def test_a_set_that_finds_nothing_says_so(monkeypatch):
+    import asyncio
+    import dj_set
+
+    async def seed(self):
+        pass
+
+    async def hear(self, limit=6):
+        pass
+    monkeypatch.setattr(dj_set.Set, "seed", seed)
+    monkeypatch.setattr(dj_set.Set, "hear_ahead", hear)
+    monkeypatch.setattr(dj_set, "make_plan", lambda said: dj_set.fallback_plan(said))
+    live = mix.Live()
+    with pytest.raises(RuntimeError, match="Nothing I found fits"):
+        asyncio.run(live.start("rainy Sunday jazz"))
+    assert live.starting is None and "Nothing I found" in live.error
+
+
+def test_background_failures_are_logged(caplog):
+    import asyncio
+
+    async def boom():
+        raise ValueError("no song")
+
+    async def go():
+        t = asyncio.create_task(boom())
+        t.add_done_callback(mix._log_failure("cueing the next song"))
+        await asyncio.sleep(0.01)
+    with caplog.at_level("ERROR", logger="thursday.voice.dj"):
+        asyncio.run(go())
+    assert "cueing the next song failed: ValueError: no song" in caplog.text

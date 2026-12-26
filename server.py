@@ -589,7 +589,7 @@ async def dj_play(body: DjPlayIn, user: dict = Depends(_dj_owner)):
 
 
 class DjStartIn(BaseModel):
-    vibe: str = Field(default="party", max_length=80)
+    vibe: str = Field(default="party", max_length=120)  # a preset, "my likes", or his own description
 
 
 class DjSayIn(BaseModel):
@@ -603,8 +603,10 @@ async def dj_start(body: DjStartIn, user: dict = Depends(_dj_owner)):
     import dj_mix
     try:
         await dj_mix.LIVE.start(body.vibe)
+    except RuntimeError as exc:  # ours, said plainly ("Nothing I found fits ...")
+        raise HTTPException(409, str(exc)[:200])
     except Exception as exc:  # the app, YouTube or a song: say what, never a bare 500
-        raise HTTPException(409, f"Couldn't start the set: {type(exc).__name__}: {exc}"[:200])
+        raise HTTPException(409, f"Couldn't start the set ({type(exc).__name__}). Try again in a moment.")
     return dj_mix.LIVE.state()
 
 

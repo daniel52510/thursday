@@ -12,8 +12,10 @@ touch faster.").
 from __future__ import annotations
 
 import asyncio
+import json
 import random
 import re
+import time
 
 import httpx
 import numpy as np
@@ -101,11 +103,22 @@ def likes() -> list[dict]:
     return tracks
 
 
+DESCRIBED_MAX = 120     # his description, kept whole up to this
+_LIKES_SAID = re.compile(r"(?:play\s+)?(?:my\s+)?(?:likes|liked\s+songs|liked\s+music|favou?rites)", re.I)
+
+
 def vibe_of(text: str) -> str:
-    t = " ".join((text or "").lower().split())
-    if re.search(r"\b(my\s+)?(likes|liked\s+songs|favou?rites)\b", t):
+    """A preset only when the whole text is one ("party", "my likes"); anything else is his description, kept whole:
+    "70s late night" is not "late night", and "rock favourites" is not his likes (2026-12-26)."""
+    t = " ".join((text or "").split())[:DESCRIBED_MAX]
+    plain = t.lower().strip(" .!?,")
+    if not plain:
+        return DEFAULT_VIBE
+    if plain in VIBES:
+        return plain
+    if _LIKES_SAID.fullmatch(plain):
         return LIKES
-    return next((v for v in VIBES if v in t), t[:60] or DEFAULT_VIBE)
+    return t
 
 
 def energy(p: dict) -> float:
@@ -144,9 +157,16 @@ def speed(a: dict, b: dict) -> float:
 class Set:
     """One DJ set: the vibe, what's played, what's heard and waiting, his requests and steering."""
 
-    def __init__(self, vibe: str = DEFAULT_VIBE, rng: random.Random | None = None):
+    def __init__(self, vibe: str = DEFAULT_VIBE, rng: random.Random | None = None, plan: dict | None = None):
         self.vibe = vibe_of(vibe)
+        self.described = self.vibe not in VIBES
+        self.plan = plan or (fallback_plan(self.vibe) if self.described else None)
+        self.title = self.plan["title"] if self.plan else self.vibe.capitalize()
         self.arc, self.query = VIBES.get(self.vibe, (VIBES[DEFAULT_VIBE][0], self.vibe))
+        if self.plan:
+            start, middle, end = self.plan["energy"]
+            self.arc = [(0, start), (6, middle), (12, end)]
+        self.searched: dict[str, int] = {}  # a plan search -> how many results it has given (to ask for more)
         self.played: list[str] = []
         self.artists: list[str] = []
         self.pool: dict[str, dict] = {}       # id -> {"title", "artist", "art", "lean"}: songs she could play
@@ -159,19 +179,41 @@ class Set:
 
     # --- what she could play ---------------------------------------------------------------------------------------
 
-    def add(self, tracks: list[dict], lean: bool = False) -> None:
+    def add(self, tracks: list[dict], lean: bool = False, fit: float = 0.0) -> int:
+        """Songs she could play. `fit`: how sure it's on theme (FIT_NAMED for a song the plan named, FIT_SEARCHED for
+        the plan's searches and playlists, 0 for radio, which drifts). Returns how many were new."""
+        added = 0
         for t in tracks:
             vid = t.get("videoId") or t.get("id")
-            if vid and vid not in self.pool and vid not in self.played and is_song(t):
-                artists = t.get("artists")
-                artist = ", ".join(a["name"] for a in artists) if isinstance(artists, list) else (t.get("artist") or "")
-                self.pool[vid] = {"title": t.get("title") or "", "artist": artist, "lean": lean,
-                                  "art": (t.get("thumbnail") or [{}])[-1].get("url", "") if isinstance(t.get("thumbnail"), list) else ""}
+            if not vid or vid in self.pool or vid in self.played or vid in self.passed or not is_song(t):
+                continue
+            artists = t.get("artists")
+            artist = ", ".join(a["name"] for a in artists) if isinstance(artists, list) else (t.get("artist") or "")
+            if self.avoided(f"{t.get('title') or ''} {artist}") or not self.in_years(_year(t)):
+                continue
+            thumbs = t.get("thumbnails") or t.get("thumbnail")
+            self.pool[vid] = {"title": t.get("title") or "", "artist": artist, "lean": lean, "fit": fit,
+                              "art": thumbs[-1].get("url", "") if isinstance(thumbs, list) and thumbs else ""}
+            added += 1
+        return added
+
+    def avoided(self, text: str) -> bool:
+        low = text.lower()
+        return bool(self.plan) and any(a.lower() in low for a in self.plan["avoid"])
+
+    def in_years(self, year: int | None) -> bool:
+        """Inside the plan's years (a year's slack: reissues), or not known."""
+        span = (self.plan or {}).get("years")
+        return not (span and year and not span[0] - 1 <= year <= span[1] + 1)
 
     async def seed(self) -> None:
-        """The vibe's search, and the radio of his most-played songs."""
+        """The vibe's search, and the radio of his most-played songs; for a described set, the plan's songs (only
+        real ones), its searches and a playlist or two, and no radio of his favourites (they'd pull it off theme)."""
         import music
         from ytmusicapi import YTMusic
+        if self.described:
+            await self._seed_plan()
+            return
         if self.vibe == LIKES:  # his likes, and nothing else until they run low
             try:
                 mine = await asyncio.to_thread(likes)
@@ -190,6 +232,35 @@ class Set:
         favourites = sorted(set(mine), key=mine.count, reverse=True)[:2]
         for vid in favourites:
             await self.radio(vid)
+
+    async def _seed_plan(self) -> None:
+        yt = YTMusic_()
+        named = await _gather([_find_named(yt, s) for s in self.plan["songs"]])
+        found = [t for t in named if t]
+        self.add(found, fit=FIT_NAMED)
+        results = await _gather([asyncio.to_thread(yt.search, q, filter="songs", limit=SEARCH_LIMIT)
+                                 for q in self.plan["searches"]])
+        for q, hits in zip(self.plan["searches"], results):
+            self.searched[q] = len(hits or [])
+            self.add(hits or [], fit=FIT_SEARCHED)
+        lists = await asyncio.to_thread(yt.search, self.plan["searches"][0], filter="playlists", limit=PLAYLISTS)
+        tracks = await _gather([asyncio.to_thread(yt.get_playlist, p["browseId"], limit=PLAYLIST_TRACKS)
+                                for p in (lists or [])[:PLAYLISTS] if p.get("browseId")])
+        for got in tracks:
+            self.add((got or {}).get("tracks") or [], fit=FIT_SEARCHED)
+        dj.logger.info("dj: plan %r: %d of %d named songs are real, %d songs in all", self.title, len(found),
+                       len(self.plan["songs"]), len(self.pool))
+
+    async def more_of_the_plan(self) -> int:
+        """When the pool runs low: the plan's searches again, further down their results (before any radio)."""
+        if not self.plan:
+            return 0
+        yt, added = YTMusic_(), 0
+        for q in self.plan["searches"]:
+            hits = await asyncio.to_thread(yt.search, q, filter="songs", limit=self.searched.get(q, 0) + SEARCH_LIMIT)
+            self.searched[q] = len(hits or [])
+            added += self.add(hits or [], fit=FIT_SEARCHED)
+        return added
 
     async def radio(self, video_id: str, lean: bool = False) -> None:
         from ytmusicapi import YTMusic
@@ -271,6 +342,7 @@ class Set:
         if meta.get("lean"):
             total += 0.6
             why.insert(0, "what you asked for")
+        total += meta.get("fit", 0.0)  # the plan's own songs over radio's (radio drifts off theme)
         total += self.rng.uniform(0, 0.8 if self.surprise else 0.05)
         return total, (", ".join(why[:2]).capitalize() + ".") if why else ""
 
@@ -278,7 +350,8 @@ class Set:
         """(id, her reason) for the next song: a request first, then the best heard song, then any unplayed one."""
         if self.requests:
             return self.requests.pop(0), "Your request."
-        ready = [v for v in self.heard if v not in self.played and v not in self.passed]
+        ready = [v for v in self.heard if v not in self.played and v not in self.passed
+                 and self.in_years(self.heard[v].get("year"))]
         if ready:
             ranked = sorted(((self.score(cur, v), v) for v in ready), key=lambda x: x[0][0], reverse=True)
             (_, why), vid = ranked[0]
@@ -298,3 +371,118 @@ class Set:
 
     def skipped(self, vid: str) -> None:
         self.passed.add(vid)
+
+
+
+# --- a set from his description ("70s late night", "early 2000s rock"): the local model plans it ---------------------
+FIT_NAMED, FIT_SEARCHED = 0.6, 0.4
+SEARCH_LIMIT, PLAYLISTS, PLAYLIST_TRACKS = 12, 2, 40
+PLAN_TIMEOUT_S = 8.0
+PLAN_SYSTEM = (
+    "You plan a DJ set from the listener's description. Answer only JSON, exactly these keys:\n"
+    '{"title": short name for the set, "searches": 3 to 5 YouTube Music search queries that find songs for it, '
+    '"songs": 12 to 15 real, well-known songs that fit, each {"title": ..., "artist": ...}, '
+    '"years": [first year, last year] if the description names an era, else null, '
+    '"energy": [start, middle, end] each 0 to 1 (0 calm, 1 peak dance floor), '
+    '"avoid": words of titles or artists that would be off theme, or []}\n'
+    "Only songs you are sure exist, by the artist who made them famous. No DJ mixes, medleys or compilations.")
+
+
+def _year(t: dict) -> int | None:
+    y = t.get("year") or t.get("release_year")
+    try:
+        y = int(str(y)[:4])
+    except (TypeError, ValueError):
+        return None
+    return y if 1900 <= y <= 2100 else None
+
+
+def _text(v, limit: int) -> str:
+    return " ".join(str(v or "").split())[:limit]
+
+
+def checked_plan(raw: dict, said: str) -> dict:
+    """The model's plan with every field checked and limited (anything wrong takes a safe default)."""
+    raw = raw if isinstance(raw, dict) else {}
+    searches = [q for q in (_text(x, 80) for x in (raw.get("searches") or [])[:5]) if q] or [said]
+    songs = []
+    for x in (raw.get("songs") or [])[:30]:
+        if isinstance(x, dict) and (t := _text(x.get("title"), 100)) and (a := _text(x.get("artist"), 80)):
+            songs.append({"title": t, "artist": a})
+        if len(songs) == 15:
+            break
+    years = raw.get("years")
+    try:
+        years = [int(years[0]), int(years[1])] if isinstance(years, list) and len(years) == 2 else None
+        years = sorted(years) if years and all(1900 <= y <= 2030 for y in years) else None
+    except (TypeError, ValueError):
+        years = None
+    energy = raw.get("energy")
+    try:
+        energy = [float(np.clip(float(e), 0.1, 1.0)) for e in energy][:3] if isinstance(energy, list) else []
+    except (TypeError, ValueError):
+        energy = []
+    avoid = [a for a in (_text(x, 40) for x in (raw.get("avoid") or [])[:8]) if a and len(a) >= 3]
+    return {"title": _text(raw.get("title"), 60) or said[:60], "searches": searches, "songs": songs,
+            "years": years, "energy": energy if len(energy) == 3 else [0.5, 0.6, 0.5], "avoid": avoid}
+
+
+def fallback_plan(said: str) -> dict:
+    """No model (off, slow, or nonsense): a search for his whole description."""
+    return checked_plan({}, said)
+
+
+def make_plan(said: str) -> dict:
+    """One call to the model that's loaded (blocking, at most PLAN_TIMEOUT_S); the fallback if it fails."""
+    import requests
+    from agent_loop import MODEL, OLLAMA_KEEP_ALIVE, OLLAMA_OPTIONS, URL
+    started = time.monotonic()
+    try:
+        r = requests.post(URL, timeout=PLAN_TIMEOUT_S, json={
+            "model": MODEL, "system": PLAN_SYSTEM, "prompt": f"Description: {said}", "format": "json", "stream": False,
+            "think": False, "options": OLLAMA_OPTIONS, "keep_alive": OLLAMA_KEEP_ALIVE})
+        r.raise_for_status()
+        plan = checked_plan(json.loads(r.json()["response"]), said)
+    except Exception as exc:
+        dj.logger.info("dj: no plan for %r (%s): searching his words", said, type(exc).__name__)
+        return fallback_plan(said)
+    dj.logger.info("dj: planned %r in %d ms: %s", said, (time.monotonic() - started) * 1000,
+                   json.dumps({k: plan[k] for k in ("title", "searches", "years", "energy", "avoid")})
+                   + f", {len(plan['songs'])} songs")
+    return plan
+
+
+def YTMusic_():
+    from ytmusicapi import YTMusic
+    return YTMusic(location="US", language="en")
+
+
+async def _gather(coros: list, limit: int = 6) -> list:
+    """Many look-ups at once, a few at a time; a failed one is None."""
+    gate = asyncio.Semaphore(limit)
+
+    async def one(c):
+        async with gate:
+            try:
+                return await c
+            except Exception:
+                return None
+    return await asyncio.gather(*(one(c) for c in coros))
+
+
+def _plain(s: str) -> str:
+    s = re.sub(r"\s*[\(\[].*?[\)\]]", "", s or "").lower()
+    return re.sub(r"[^a-z0-9 ]+", "", s.replace("&", "and")).strip()
+
+
+async def _find_named(yt, song: dict) -> dict | None:
+    """A song the plan named, as YouTube Music has it: only if its title and artist match (the model can invent)."""
+    hits = await asyncio.to_thread(yt.search, f"{song['title']} {song['artist']}", filter="songs", limit=3)
+    want_t, want_a = _plain(song["title"]), _plain(song["artist"])
+    for h in hits or []:
+        t = _plain(h.get("title") or "")
+        names = [_plain(a.get("name") or "") for a in h.get("artists") or []]
+        if t and (t == want_t or t.startswith(want_t) or want_t.startswith(t)) and \
+                any(n and (n in want_a or want_a in n) for n in names):
+            return h
+    return None

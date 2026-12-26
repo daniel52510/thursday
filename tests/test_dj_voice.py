@@ -53,17 +53,17 @@ def test_a_set_plays_on_the_device_he_asked_from(monkeypatch, owner):
     calls = []
     monkeypatch.setattr(music, "_follow_origin", lambda: calls.append("followed") or "phone")
 
-    async def start(self, vibe):
-        calls.append(vibe)
+    async def start(self, vibe, wait=True):
+        calls.append(vibe if not wait else "waited")
     monkeypatch.setattr(dj_mix.Live, "start", start)
     monkeypatch.setattr(dj, "_loop", __import__("asyncio").new_event_loop())
     import threading
     threading.Thread(target=dj._loop.run_forever, daemon=True).start()
     try:
-        assert dj.dj_tool({"action": "start", "vibe": "chill"}).ok
+        assert dj.dj_tool({"action": "start", "vibe": "70s late night"}).ok
     finally:
         dj._loop.call_soon_threadsafe(dj._loop.stop)
-    assert calls == ["followed", "chill"]  # the output follows him first, then the set starts
+    assert calls == ["followed", "70s late night"]  # the output follows him, then the set starts without waiting
 
 
 @pytest.mark.parametrize("asked, gets", [(None, 160), (96, 96), (100, 96), (256, 192), (40, 64)])

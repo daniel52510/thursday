@@ -203,6 +203,7 @@ async def profile(video_id: str) -> dict:
     track = await dj.fetch(video_id)
     started = time.monotonic()
     found = await asyncio.get_running_loop().run_in_executor(_pool(), analyze, track.data)
+    found["year"] = track.year
     with _connect() as conn:
         conn.execute("INSERT OR REPLACE INTO profiles VALUES (?,?,?,?,?,?,?)", (video_id, track.title, track.artist,
                      track.duration_s, VERSION, json.dumps(found), time.time()))

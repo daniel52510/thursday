@@ -78,9 +78,21 @@ def test_a_skipped_song_isnt_picked_again():
     assert s.pick(None)[0] == "b"
 
 
-def test_vibes():
-    assert dj_set.vibe_of("Late night please") == "late night" and dj_set.vibe_of("") == dj_set.DEFAULT_VIBE
-    assert dj_set.vibe_of("90s house") == "90s house"  # her own words become the search
+@pytest.mark.parametrize("said, vibe", [
+    ("party", "party"), ("Late night", "late night"), ("", dj_set.DEFAULT_VIBE),
+    ("70s late night", "70s late night"),             # not "late night": his words, whole
+    ("early 2000s rock", "early 2000s rock"),
+    ("rock favourites", "rock favourites"),           # not his likes
+    ("my favourites", dj_set.LIKES),
+])
+def test_a_preset_only_when_the_whole_text_is_one(said, vibe):
+    assert dj_set.vibe_of(said) == vibe
+
+
+def test_his_description_is_kept_whole():
+    said = "slow soulful songs for a rainy Sunday morning with coffee and nowhere to be, mostly 60s and 70s"
+    assert len(said) > 60 and dj_set.vibe_of(said) == said
+    assert len(dj_set.vibe_of("x " * 100)) <= dj_set.DESCRIBED_MAX
 
 
 @pytest.mark.parametrize("item, song", [
@@ -144,3 +156,68 @@ def test_without_his_likes_she_uses_what_he_plays(monkeypatch):
     s = dj_set.Set("my likes")
     asyncio.run(s.seed())
     assert list(s.pool) == ["aaaaaaaaaaa"]
+
+
+
+def test_the_models_plan_is_checked_and_limited():
+    p = dj_set.checked_plan({"title": "70s Late Night " * 9, "searches": ["70s soul"] + ["q"] * 9,
+                             "songs": [{"title": "Let's Stay Together", "artist": "Al Green"}, {"title": "no artist"},
+                                       "junk"] + [{"title": f"s{i}", "artist": "a"} for i in range(20)],
+                             "years": [1979, 1970], "energy": [0.2, 7, "x"], "avoid": ["disco", "x", 5]}, "70s late night")
+    assert len(p["title"]) <= 60 and len(p["searches"]) == 5 and len(p["songs"]) == 15
+    assert p["songs"][0] == {"title": "Let's Stay Together", "artist": "Al Green"}
+    assert p["years"] == [1970, 1979] and p["energy"] == [0.5, 0.6, 0.5] and p["avoid"] == ["disco"]
+    assert dj_set.checked_plan("nonsense", "rainy Sunday jazz")["searches"] == ["rainy Sunday jazz"]
+    assert dj_set.checked_plan({"years": [1500, 2000], "energy": [0.0, 0.5, 2]}, "x")["years"] is None
+
+
+def test_without_the_model_she_searches_his_words(monkeypatch):
+    import requests
+    monkeypatch.setattr(requests, "post", lambda *a, **k: (_ for _ in ()).throw(requests.ConnectionError("off")))
+    p = dj_set.make_plan("70s late night")
+    assert p["searches"] == ["70s late night"] and p["songs"] == [] and p["title"] == "70s late night"
+
+
+def test_a_described_set_follows_its_plan():
+    plan = dj_set.checked_plan({"title": "70s Late Night", "searches": ["70s soul"], "years": [1970, 1979],
+                                "energy": [0.3, 0.5, 0.35], "avoid": ["disco"]}, "70s late night")
+    s = dj_set.Set("70s late night", plan=plan)
+    assert s.described and s.title == "70s Late Night" and s.arc == [(0, 0.3), (6, 0.5), (12, 0.35)]
+    s.add([{"videoId": "a", "title": "Disco Inferno", "artist": "The Trammps"},           # avoided
+           {"videoId": "b", "title": "Hello", "artist": "Adele", "year": "2015"},         # outside the years
+           {"videoId": "c", "title": "Let's Stay Together", "artist": "Al Green", "year": "1972"},
+           {"videoId": "d", "title": "Unknown year", "artist": "X"}], fit=dj_set.FIT_NAMED)
+    assert sorted(s.pool) == ["c", "d"]
+    assert not dj_set.Set("party").described and dj_set.Set("party").plan is None
+
+
+def test_the_plans_songs_outrank_radios():
+    s = _set(_p("radio", 124, "8A", artist="R"), _p("planned", 124, "8A", artist="P"))
+    s.pool["planned"]["fit"] = dj_set.FIT_NAMED
+    assert s.pick(_p("now", 124, "8A"))[0] == "planned"
+
+
+def test_a_heard_song_outside_the_years_isnt_played():
+    plan = dj_set.checked_plan({"years": [1970, 1979]}, "70s late night")
+    s = dj_set.Set("70s late night", plan=plan, rng=random.Random(0))
+    for vid, year in (("new", 2015), ("old", 1974)):
+        s.pool[vid] = {"title": vid, "artist": vid, "art": "", "lean": False, "fit": 0.0}
+        s.heard[vid] = {**_p(vid, 120, "8A", artist=vid), "year": year}
+    assert s.pick(None)[0] == "old"
+
+
+@pytest.mark.parametrize("hits, real", [
+    ([{"title": "Let's Stay Together", "artists": [{"name": "Al Green"}], "videoId": "x"}], True),
+    ([{"title": "Let's Stay Together (Remastered)", "artists": [{"name": "Al Green"}], "videoId": "x"}], True),
+    ([{"title": "Let's Stay Together", "artists": [{"name": "Tina Turner"}], "videoId": "x"}], False),  # a cover
+    ([{"title": "Midnight Velvet Dreams", "artists": [{"name": "Al Green"}], "videoId": "x"}], False),   # invented
+    ([], False),
+])
+def test_a_named_song_counts_only_if_it_is_real(hits, real):
+    import asyncio
+
+    class YT:
+        def search(self, q, filter=None, limit=None):
+            return hits
+    got = asyncio.run(dj_set._find_named(YT(), {"title": "Let's Stay Together", "artist": "Al Green"}))
+    assert (got is not None) is real

@@ -39,6 +39,7 @@ LOW_N = 240           # 5 ms boxes, twice: the lows that swap are under ~150 Hz
 DUCK_GAIN = 0.3       # under her voice, where the app's own volume can't duck (music.duck)
 DUCK_S = 0.15         # down (and back up) this fast
 BLOCK_S = 0.02
+RETRY_CUE_S = 5.0     # nothing cued and nothing loading: look again this often
 PICK_FROM = 3         # songs she has heard before she picks the next (each ~1-2.5 s to hear)
 TALK_EVERY = 3        # she says something over every third transition (and over his requests, and the first song)
 VOICE_DUCK = 0.35     # the music under her voice
@@ -318,6 +319,8 @@ class Live:
         self.hearing: asyncio.Task | None = None
         self.skip_pending = False  # skip asked for before the next song was loaded
         self.talks = 0  # songs cued in this set: she talks over every TALK_EVERY-th
+        self.starting: dict | None = None  # {"vibe", "title"} while a set is being prepared
+        self.preparing: asyncio.Task | None = None
         self.error = ""
 
     @property
@@ -328,7 +331,9 @@ class Live:
         import music
         e = self.engine if self.on else Engine()  # a set that's over shows nothing playing
         u = e.mixing()
-        return {"on": self.on, "playing": _deck_state(e.a), "next": _deck_state(e.b),
+        return {"on": self.on, "starting": self.starting is not None,
+                "title": (self.set.title if self.set and self.on else "") or (self.starting or {}).get("title", ""),
+                "playing": _deck_state(e.a), "next": _deck_state(e.b),
                 "mixing": {"mode": e.plan.mode, "progress": round(u, 3), "beats": e.plan.beats} if u is not None else None,
                 "why": (e.a.why if e.a else "") or "", "vibe": self.set.vibe if self.set else "",
                 "queue": [{**_about(v, self.set), "requested": True} for v in (self.set.requests if self.set else [])]
@@ -340,13 +345,43 @@ class Live:
         """The songs he named, in his order."""
         await self._begin(None, list(video_ids))
 
-    async def start(self, vibe: str) -> None:
-        """Her set for a vibe: she picks every song."""
+    async def start(self, vibe: str, wait: bool = True) -> None:
+        """Her set for a vibe or his description: she picks every song. The music playing (if any) goes on until the
+        new set is ready. wait=False (her voice tool) returns at once: the plan waits for her reply to finish."""
         import dj_set
-        s = dj_set.Set(vibe)
-        await s.seed()
-        await s.hear_ahead(1)
-        await self._begin(s, [])
+        if self.preparing and not self.preparing.done():
+            self.preparing.cancel()
+        self.starting = {"vibe": dj_set.vibe_of(vibe), "title": ""}
+        self.preparing = asyncio.create_task(self._prepare(vibe, quiet_first=not wait))
+        if wait:
+            await self.preparing
+        else:
+            self.preparing.add_done_callback(_log_failure("preparing a set"))
+
+    async def _prepare(self, vibe: str, quiet_first: bool) -> None:
+        import dj_set
+        started = time.monotonic()
+        try:
+            said = dj_set.vibe_of(vibe)
+            plan = None
+            if said not in dj_set.VIBES:
+                if quiet_first:
+                    await _quiet_turn()  # her reply first: the model is hers until she's done
+                plan = await asyncio.to_thread(dj_set.make_plan, said)
+                self.starting["title"] = plan["title"]
+            s = dj_set.Set(said, plan=plan)
+            await s.seed()
+            await s.hear_ahead(1)
+            if not s.heard:
+                raise RuntimeError(f"Nothing I found fits \u201c{said}\u201d. Try describing it another way.")
+            await self._begin(s, [])
+            dj.logger.info("dj: set %r (%d songs to pick from) playing %.1f s after he asked", s.title, len(s.pool),
+                           time.monotonic() - started)
+        except Exception as exc:
+            self.error = str(exc)[:200]
+            raise
+        finally:
+            self.starting = None
 
     async def _begin(self, picker, ids: list[str]) -> None:
         import music
@@ -478,6 +513,7 @@ class Live:
                     if self.set:
                         self.set.skipped(pick[0])
         self.loading = asyncio.create_task(load())
+        self.loading.add_done_callback(_log_failure("cueing the next song"))
 
     async def _talk_for(self, d: Deck, first: bool = False) -> np.ndarray | None:
         """Her line over this song's way in: the first song, his requests, and every TALK_EVERY-th song."""
@@ -498,11 +534,15 @@ class Live:
             self.set.playing(a.vid, a.p)
 
             async def more() -> None:
-                if len([v for v in self.set.pool if v not in self.set.played]) < 15:
+                left = len([v for v in self.set.pool if v not in self.set.played])
+                if left < 15 and self.set.described:  # the plan's searches again before radio (radio drifts)
+                    left += await self.set.more_of_the_plan()
+                if left < 15:
                     await self.set.radio(a.vid)
                 await self.set.hear_ahead()
             if not (self.hearing and not self.hearing.done()):
                 self.hearing = asyncio.create_task(more())
+                self.hearing.add_done_callback(_log_failure("hearing ahead"))
         self._load_next()
 
     def _commands(self) -> None:
@@ -520,6 +560,7 @@ class Live:
         import music
         out = _Output()
         start, written, seen = time.monotonic(), 0, 0
+        why, retry_at = "stopped", time.monotonic() + RETRY_CUE_S
         try:
             while not music.DJ.get("stop"):
                 self.engine.ducked = bool(music.DJ.get("duck"))
@@ -533,10 +574,40 @@ class Live:
                     if self.engine.a is not None:
                         self._started(self.engine.a)
                 if self.engine.a is None and not (self.loading and not self.loading.done()):
+                    why = "the last song ended with nothing cued"
                     break  # the set is over
+                if (self.engine.b is None and not (self.loading and not self.loading.done())
+                        and time.monotonic() >= retry_at):
+                    retry_at = time.monotonic() + RETRY_CUE_S
+                    self._load_next()  # a load that gave up: try again (the 02:54 set ended with nothing cued)
                 await asyncio.sleep(BLOCK_S)
+        except asyncio.CancelledError:
+            why = "replaced or stopped"
+            raise
+        except Exception as exc:
+            why = f"an error: {type(exc).__name__}: {exc}"
+            self.error = why[:200]
+            dj.logger.exception("dj: the set broke")
         finally:
             music.DJ.update(on=False, stop=False)
+            dj.logger.info("dj: set over (%s)", why)
+
+
+def _log_failure(what: str):
+    """A done-callback that logs a background task's error (they used to vanish: the 02:54 set, 2026-12-26)."""
+    def done(task: asyncio.Task) -> None:
+        if not task.cancelled() and (exc := task.exception()) is not None:
+            dj.logger.error("dj: %s failed: %s: %s", what, type(exc).__name__, exc, exc_info=exc)
+    return done
+
+
+async def _quiet_turn(longest_s: float = 20.0) -> None:
+    """Until no voice session is mid-turn (music._talking): her reply has the model to itself."""
+    import music
+    end = time.monotonic() + longest_s
+    await asyncio.sleep(0.5)
+    while music._talking and time.monotonic() < end:
+        await asyncio.sleep(0.25)
 
 
 _OPENERS = {"party": "Alright, let's get this going.", "warm up": "Let's warm up.", "chill": "Okay. Something easy.",

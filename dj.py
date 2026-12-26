@@ -50,6 +50,7 @@ class Track:
     codec: str
     data: bytes  # the compressed audio as YouTube serves it (opus in webm, usually)
     art: str = ""  # its cover
+    year: int | None = None  # its release year, when YouTube says (a described set's era)
 
     async def pcm(self, start_s: float = 0.0) -> AsyncIterator[np.ndarray]:
         """The song from `start_s` as float32 blocks of FRAME_S, shape (n, CHANNELS). Closing the generator stops ffmpeg."""
@@ -162,10 +163,21 @@ async def _download_once(video_id: str) -> Track:
                 break  # the whole file (no ranges), or its last part
     artists = info.get("artists") or [info.get("artist") or info.get("uploader") or ""]
     track = Track(video_id, info.get("track") or info.get("title") or video_id, ", ".join(a for a in artists if a),
-                  float(info.get("duration") or 0), info.get("acodec") or "", bytes(buf), info.get("thumbnail") or "")
+                  float(info.get("duration") or 0), info.get("acodec") or "", bytes(buf), info.get("thumbnail") or "",
+                  _year_of(info))
     logger.info("dj: %s (%s) found in %d ms, fetched %.1f MB in %d ms", video_id, track.title,
                 (found - started) * 1000, len(buf) / 2**20, (time.monotonic() - found) * 1000)
     return track
+
+
+def _year_of(info: dict) -> int | None:
+    for v in (info.get("release_year"), (info.get("release_date") or "")[:4]):
+        try:
+            if 1900 <= int(v) <= 2100:
+                return int(v)
+        except (TypeError, ValueError):
+            pass
+    return None
 
 
 async def _probe(query: str) -> None:
@@ -213,7 +225,9 @@ TOOL_SCHEMAS = [{"type": "function", "function": {
                    "'surprise me', or a style to lean toward. stop: end the set. status: what's playing and why.",
     "parameters": {"type": "object", "properties": {
         "action": {"type": "string", "enum": ["start", "request", "skip", "steer", "stop", "status"]},
-        "vibe": {"type": "string", "description": "start: party, warm up, chill, focus, late night, or his words"},
+        "vibe": {"type": "string", "description": "start: his whole description in his own words ('70s late night', "
+                                                  "'early 2000s rock', 'rainy Sunday jazz', 'my likes'), never "
+                                                  "shortened to the nearest preset; 'party' if he named nothing"},
         "song": {"type": "string", "description": "request: the song (and artist)"},
         "say": {"type": "string", "description": "steer: what he said"}},
         "required": ["action"]}}}] if DJ_MODE else []
@@ -245,8 +259,10 @@ def dj_tool(args: dict):
     try:
         if action == "start":
             music._follow_origin()  # the device he asked from, like music_play: from his phone away from home, his phone
-            on_loop(live.start(str(args.get("vibe") or "party")))
-            return ToolResult(ok=True, tool_name="dj", data={"started": True, **now()})
+            vibe = " ".join(str(args.get("vibe") or "party").split())[:120]
+            on_loop(live.start(vibe, wait=False), 5.0)  # prepared in the background, after her reply
+            return ToolResult(ok=True, tool_name="dj", data={"starting": vibe, "ready_in": "about 15 seconds",
+                                                             "plays_on": now()["plays_on"]})
         if not live.on:
             return ToolResult(ok=False, tool_name="dj", error="no_set: no DJ set is playing (start one)")
         if action == "request":
