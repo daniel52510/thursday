@@ -39,6 +39,7 @@ check(ev(#"{"type":"alarm","cue":"announce"}"#) == .announce(alarm: false), "she
 check(ev(#"{"type":"something_new"}"#) == .other("something_new"), "an unknown event is kept, not fatal")
 check(ev("not json") == nil, "garbage is ignored")
 check(ServerAudio.classify(Data("MUS0".utf8) + Data([1, 2])) == .music(Data([1, 2])), "music frames")
+check(ServerAudio.classify(Data("MUA0".utf8) + Data([1, 2])) == .aac(Data([1, 2])), "compressed music frames")
 check(ServerAudio.classify(Data("RIFF".utf8)) == .voice(Data("RIFF".utf8)), "a WAV is her voice")
 
 // ---- her voice: WAV pieces ----
@@ -193,6 +194,91 @@ check(wave.feed(0.8) == [0, 10, 5, 0, 10], "five levels, oldest first: a quiet r
 check((0..<5).map { _ in wave.feed(0.2) }.last! == [0, 0, 0, 0, 0], "silence brings them back to dots")
 _ = wave.feed(1); wave.reset()
 check((0..<5).map { _ in wave.feed(0) }.last! == [0, 0, 0, 0, 0] && wave.peak == 0, "his voice never shows in her bars")
+
+// ---- how much data the music uses ----
+let onWifi = MusicData(link: .wifi, metered: false, saver: false), onCell = MusicData(link: .cellular, metered: true, saver: false)
+let asked = { (d: MusicData) in d.query.map { "\($0.name)=\($0.value ?? "")" }.joined(separator: "&") }
+check(asked(onWifi) == "app=1", "Wi-Fi: the bitrate is left to the server")
+check(asked(onCell) == "app=1&kbps=96", "cellular asks for 96")
+check(MusicData(link: .cellular, metered: false, saver: false).kbps == 96, "cellular counts even when iOS doesn't call it expensive")
+check(MusicData(link: .wifi, metered: true, saver: false).kbps == 96, "a hotspot or Low Data Mode on Wi-Fi asks for 96")
+check(MusicData(link: .other, metered: true, saver: false).kbps == 96, "cellular under a VPN asks for 96")
+check(MusicData(link: .wifi, metered: false, saver: true).kbps == 96, "Data saver asks for 96 on Wi-Fi")
+check(onCell.reopens(from: onWifi) && onWifi.reopens(from: onCell), "leaving Wi-Fi and coming back open the stream again")
+check(!onWifi.reopens(from: onWifi), "the same network again changes nothing")
+var wifiSaver = onWifi; wifiSaver.saver = true
+check(wifiSaver.reopens(from: onWifi), "turning Data saver on opens it again")
+var cellSaver = onCell; cellSaver.saver = true
+check(!cellSaver.reopens(from: onCell), "Data saver on cellular changes nothing: it's 96 already")
+check(cellSaver.reopens(from: wifiSaver), "with Data saver on, a new network still gets a new stream")
+
+check(onWifi.socketAsk() == #"{"type":"phone_music","on":true,"codec":"aac","kbps":64}"#, "with her voice on Wi-Fi: AAC at 64")
+check(onCell.socketAsk().contains(#""kbps":48"#) && wifiSaver.socketAsk().contains(#""kbps":48"#), "with her voice on cellular or with Data saver: AAC at 48")
+check(onCell.socketAsk(raw: true) == #"{"type":"phone_music","on":true}"#, "the raw sound when AAC can't be played")
+
+// ---- compressed music with her voice ----
+/// A 440 Hz tone as the server sends it: AAC-LC, 24 kHz mono, each frame with its 7-byte ADTS header.
+func adtsTone(seconds: Double) -> [Data] {
+    let pcm = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 24_000, channels: 1, interleaved: true)!
+    let to = AVAudioFormat(settings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 24_000, AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 48_000])!
+    let encoder = AVAudioConverter(from: pcm, to: to)!, n = Int(seconds * 24_000)
+    let tone = AVAudioPCMBuffer(pcmFormat: pcm, frameCapacity: AVAudioFrameCount(n))!
+    tone.frameLength = AVAudioFrameCount(n)
+    for i in 0..<n { tone.int16ChannelData![0][i] = Int16(12_000 * sin(2 * .pi * 440 * Double(i) / 24_000)) }
+    nonisolated(unsafe) var fed = false
+    var frames: [Data] = []
+    while true {
+        let out = AVAudioCompressedBuffer(format: to, packetCapacity: 8, maximumPacketSize: encoder.maximumOutputPacketSize)
+        let status = encoder.convert(to: out, error: nil) { _, s in
+            if fed { s.pointee = .endOfStream; return nil }
+            fed = true; s.pointee = .haveData; return tone
+        }
+        for i in 0..<Int(out.packetCount) {
+            let d = out.packetDescriptions![i], size = Int(d.mDataByteSize), all = size + 7
+            // LC, 24 kHz (index 6), one channel, no CRC
+            let head: [UInt8] = [0xFF, 0xF1, 0x40 | 6 << 2, 0x40 | UInt8(all >> 11), UInt8(all >> 3 & 0xFF), UInt8(all & 7) << 5 | 0x1F, 0xFC]
+            frames.append(Data(head) + Data(bytes: out.data.advanced(by: Int(d.mStartOffset)), count: size))
+        }
+        if status != .haveData || out.packetCount == 0 { return frames }
+    }
+}
+/// How long the sound is, its pitch by zero crossings, and its loudness, leaving out both ends.
+func heard(_ pcm: Data) -> (seconds: Double, hz: Double, level: Double) {
+    let all = pcm.withUnsafeBytes { Array($0.bindMemory(to: Int16.self)) }, x = Array(all.dropFirst(6000).dropLast(3000))
+    guard x.count > 2 else { return (0, 0, 0) }
+    let up = zip(x, x.dropFirst()).filter { $0 < 0 && $1 >= 0 }.count
+    return (Double(all.count) / 24_000, Double(up) / (Double(x.count) / 24_000), (x.reduce(0.0) { $0 + Double($1) * Double($1) } / Double(x.count)).squareRoot())
+}
+func cutUp(_ whole: Data, _ size: Int) -> [Data] { stride(from: 0, to: whole.count, by: size).map { Data(whole[$0..<min(whole.count, $0 + size)]) } }
+let toneAAC = adtsTone(seconds: 6).reduce(Data(), +)
+for size in [97, 256, 1000, 4096] {
+    let decoder = AacMusic(), sound = heard(cutUp(toneAAC, size).reduce(into: Data()) { $0.append(decoder.feed($1)) })
+    check(abs(sound.seconds - 6) < 0.25 && abs(sound.hz - 440) < 3 && abs(sound.level - 8485) < 600, "AAC in pieces of \(size) bytes is the same tone (\(sound))")
+}
+let gapped = AacMusic(), holed = heard(cutUp(toneAAC, 250).enumerated().filter { ![40, 41, 77].contains($0.offset) }.reduce(into: Data()) { $0.append(gapped.feed($1.element)) })
+check(holed.seconds > 5.4 && abs(holed.hz - 440) < 6 && !gapped.failed, "dropped pieces cost a moment, not the music (\(holed))")
+let changed = AacMusic(), half = cutUp(toneAAC, 250).prefix(30).reduce(into: Data()) { $0.append(changed.feed($1)) }
+changed.reset()
+let again = heard(cutUp(toneAAC, 250).reduce(into: Data()) { $0.append(changed.feed($1)) })
+check(!half.isEmpty && abs(again.seconds - 6) < 0.25 && abs(again.hz - 440) < 3, "a new encoder starts cleanly after a reset")
+let noise = AacMusic()
+for _ in 0..<40 { _ = noise.feed(Data(repeating: 7, count: 200)) }
+check(noise.failed, "something that isn't AAC is noticed")
+
+// ---- a DJ set on the lock screen ----
+func djSet(_ json: String) -> DJSet? { (try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]).flatMap { DJSet($0) } }
+let playingSet = djSet(#"{"on":true,"playing":{"title":"Paper Lanterns","artist":"Mira Holt","art":"https://a/b.jpg","beat_period_s":0.5},"next":{"title":"Slow Motion Rain","artist":"The Night Ferries"},"mixing":null,"queue":[]}"#)!
+check(playingSet.song == "Paper Lanterns · Mira Holt" && playingSet.next == "Slow Motion Rain" && playingSet.art == "https://a/b.jpg" && !playingSet.mixing, "a set: the song and what's next")
+check(playingSet.lookAgain == 4, "looked at every 4 s")
+let mixingSet = djSet(#"{"on":true,"playing":{"title":"A","beat_period_s":0.5},"next":{"title":"B"},"mixing":{"mode":"mix","progress":0.75,"beats":16}}"#)!
+check(mixingSet.mixing && abs(mixingSet.lookAgain - 2.3) < 0.01, "a mix with 2 s to go is looked at just after it ends (\(mixingSet.lookAgain))")
+check(djSet(#"{"on":true,"playing":{"title":"A"},"mixing":{"mode":"cut"}}"#)!.lookAgain == 2, "a mix without numbers: 2 s")
+check(djSet(#"{"on":true,"playing":{"title":"A","beat_period_s":0.5},"mixing":{"progress":1,"beats":16}}"#)!.lookAgain == 0.5, "never faster than twice a second")
+check(djSet(#"{"on":true,"playing":{"title":"A"},"next":null,"queue":[{"title":"C","requested":true}]}"#)!.next == "C", "nothing cued yet: his request is what's next")
+let oldSet = djSet(#"{"on":true,"playing":"Mira Holt - Rain - Live","next":"Ode - Marble"}"#)!
+check(oldSet.title == "Rain - Live" && oldSet.artist == "Mira Holt" && oldSet.next == "Marble", "songs as text, from an older server")
+check(djSet(#"{"on":true,"playing":null}"#)!.song.isEmpty && djSet(#"{"on":false,"playing":{"title":"A"}}"#)!.title.isEmpty, "getting ready, and over: no song")
+check(djSet(#"{"detail":"Not Found"}"#) == nil, "not the DJ's answer")
 
 print(failures == 0 ? "ALL \(passes) CHECKS PASSED" : "\(failures) FAILED, \(passes) passed")
 exit(failures == 0 ? 0 : 1)

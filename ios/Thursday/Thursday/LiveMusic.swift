@@ -26,6 +26,9 @@ final class LiveMusic: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     /// Safe from any thread.
     var state: State { queue.sync { renderer.status == .failed ? .failed : now == .playing && ahead < 0 ? .waiting : now } }
     var buffered: Double { queue.sync { max(0, ahead) } }
+    /// How far behind the newest sound it plays, evened out. Taken as each piece arrives: between two, the newest has aged.
+    var lag: Double { queue.sync { smooth ?? max(0, ahead) } }
+    private var smooth: Double?
 
     init(_ request: URLRequest, volume: Float) {
         super.init()
@@ -84,6 +87,7 @@ final class LiveMusic: NSObject, URLSessionDataDelegate, @unchecked Sendable {
 
     private func refill() {
         running = false
+        smooth = nil
         filled = 0
         clock.setRate(0, time: next)
         renderer.flush()
@@ -112,6 +116,7 @@ final class LiveMusic: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         guard !stopped, let parser else { return }
         data.withUnsafeBytes { raw in _ = AudioFileStreamParseBytes(parser, UInt32(raw.count), raw.baseAddress, []) }
+        if running, clock.rate > 0 { smooth = smooth.map { $0 + (ahead - $0) / 8 } ?? ahead }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {

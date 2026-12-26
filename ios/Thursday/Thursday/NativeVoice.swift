@@ -89,6 +89,8 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
         audio.onFirstPlayed = { [weak self] in self?.sendRaw(#"{"type":"playback_started"}"#) }
         audio.onDrained = { [weak self] in self?.sendRaw(#"{"type":"playback_ended","underruns":0,"dry_ms":0}"#) }
         volume.onChange = { [weak self] in self?.tellPagePhone() }
+        phone.onSettled = { [weak self] in self?.routePhoneMusic() }
+        phone.onData = { [weak self] in self?.tellPageData() }
         phone.onHush = { [weak self] on in self?.audio.musicHushed = on }
         phone.voiceAhead = { [weak self] in self?.audio.musicAhead ?? 0 }
         audio.onReleased = { [weak self] in
@@ -110,6 +112,9 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
         case "stop":
             audio.stopVoice()
             sendRaw(#"{"type":"interrupt"}"#)
+        case "music-toggle" where phone.mixed || setTask != nil: await endSet()  // a card drawn before the set began
+        case "music-next" where phone.mixed || setTask != nil: await skipInSet()
+        case "set-end": await endSet()
         case "music-toggle", "music-next":
             Task {
                 let playing = await getJSON("api/music/now")?["playing"] as? Bool ?? false
@@ -187,6 +192,8 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
         case "haptic-ready": haptics.ready(body["kind"] as? String ?? "")
         case "page-built": onPageBuilt(body["ok"] as? Bool ?? false)
         case "page-note": VoiceLog.write("page: \((body["text"] as? String ?? "").prefix(60))")
+        case "music-saver": phone.saver = body["on"] as? Bool ?? false; tellPageData()  // Settings, Music (MusicSettings)
+        case "music-data": tellPageData()
         case "phone-volume": if let level = body["level"] as? NSNumber { volume.set(level.intValue) }
         case "phone-music-pause": phone.hush(body["paused"] as? Bool ?? false)  // the page's own, silent at the tap
         default: break
@@ -300,6 +307,8 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
         defer { following = false }
         guard let now = await getJSON("api/music/now"), let output = now["output"] as? String, wantsPhone else { return }
         let playing = now["playing"] as? Bool == true
+        phone.mixed = now["dj"] as? Bool == true
+        if phone.mixed, poll != nil, !notHisSet { followSet() }  // its card is ready before he locks the phone
         if output == "phone" {
             offered = true
             if playing, phone.on { phone.macIsPlaying() }
@@ -317,7 +326,13 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
 
     private func tellPagePhone() {
         // The phone's volume and whether it plays here: the page's sliders show it (MusicPage).
-        web?.evaluateJavaScript("window.__thursdayPhone && window.__thursdayPhone({ level: \(volume.level.map(String.init) ?? "null"), listening: \(phone.on) })",
+        web?.evaluateJavaScript("window.__thursdayPhone && window.__thursdayPhone({ level: \(volume.level.map(String.init) ?? "null"), listening: \(phone.on) }); window.__phoneLate = \(phone.late.map { String(format: "%.2f", $0) } ?? "null")",
+                                completionHandler: nil)
+    }
+
+    private func tellPageData() {
+        let data = phone.data
+        web?.evaluateJavaScript("window.__thursdayData && window.__thursdayData({ saver: \(phone.saver), saving: \(data?.kbps != nil), link: '\(data?.link.rawValue ?? "")' })",
                                 completionHandler: nil)
     }
 
@@ -374,8 +389,18 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
     private func routePhoneMusic() {
         // The stream goes silent when that music really arrives (heardViaVoice), not before: a THURSDAY that doesn't know
         // the request yet would leave the phone silent.
-        sendRaw(phone.on && connected ? #"{"type":"phone_music","on":true}"# : #"{"type":"phone_music","on":false}"#)
+        guard connected else { return }
+        let ask = !phone.on ? #"{"type":"phone_music","on":false}"#
+            : (phone.data ?? MusicData(link: .other, metered: false, saver: phone.saver)).socketAsk(raw: aacFails)
+        guard ask != routed else { return }  // each one starts a new encoder on the Mac: a gap for nothing
+        routed = ask
+        aac.reset()
+        sendRaw(ask)
+        if phone.on { VoiceLog.write("music: with her voice, asking for \(aacFails ? "raw sound" : phone.data?.kbps == nil ? "64 kbps" : "48 kbps")") }
     }
+    private var routed = ""  // what this connection was last asked for
+    private let aac = AacMusic()
+    private var aacFails = false
 
     /// The widgets ask THURSDAY themselves with the same login (Shared/WidgetLink.swift).
     func shareWithWidgets() async {
@@ -419,7 +444,89 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
         }
     }
 
-    private func refreshStand() async {
+    // ---- a DJ set on the card (DJ mode, 2026-12-26) ----
+
+    private var setTask: Task<Void, Never>?
+    private var notHisSet = false  // the server keeps DJ mode for its owner: to anyone else it's just music
+    private var lastSet: DJSet?
+
+    /// While a set plays, the card follows it closer than ordinary music: a mix is over in seconds.
+    private func followSet(again: Bool = false) {
+        guard again || setTask == nil else { return }
+        setTask?.cancel()
+        if !again { VoiceLog.write("card: a DJ set is on") }
+        setTask = Task { [weak self] in
+            var missed = 0
+            while !Task.isCancelled, let wait = await self?.lookAtSet(&missed) { try? await Task.sleep(for: .seconds(wait)) }
+            if !Task.isCancelled { self?.setTask = nil }
+        }
+    }
+
+    /// Seconds until the next look, or nil when there's nothing left to follow.
+    private func lookAtSet(_ missed: inout Int) async -> Double? {
+        var req = URLRequest(url: server.appending(path: "api/dj"), timeoutInterval: 8)
+        await authorize(&req)
+        let answer = try? await URLSession.shared.data(for: req)
+        guard !Task.isCancelled else { return nil }  // he ended or skipped it since
+        guard poll != nil else {  // voice mode closed and nothing plays here: nobody keeps this current any more
+            live.stand(song: "", playing: false, art: "", dj: false, next: "", mixing: false)
+            return nil
+        }
+        let status = (answer?.1 as? HTTPURLResponse)?.statusCode ?? 0
+        if [401, 403, 404].contains(status) {
+            notHisSet = true
+            await refreshStand()
+            return nil
+        }
+        guard status == 200, let data = answer?.0, let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let set = DJSet(json) else {
+            missed += 1
+            return missed < 6 ? 5 : nil  // refreshStand picks it up again
+        }
+        missed = 0
+        lastSet = set
+        guard set.on else {
+            VoiceLog.write("card: the DJ set is over")
+            phone.mixed = false
+            live.stand(dj: false, next: "", mixing: false)
+            await refreshStand(noSet: true)
+            return nil
+        }
+        phone.mixed = true
+        phone.macIsPlaying()
+        if set.title.isEmpty { live.stand(song: "", playing: false, art: "") } else { showSong(set.song, playing: true, art: set.art) }
+        live.stand(dj: true, next: set.next, mixing: set.mixing)
+        return set.lookAgain
+    }
+
+    private func endSet() async {
+        setTask?.cancel(); setTask = nil
+        phone.setEnded()
+        phone.mixed = false
+        live.stand(song: "", playing: false, art: "", dj: false, next: "", mixing: false)
+        await post("api/dj/stop", [:])
+        try? await Task.sleep(for: .milliseconds(700))
+        await refreshStand()  // and if the Mac never got it, the set is back on the card
+    }
+
+    private func skipInSet() async {
+        guard lastSet?.mixing != true else { return }  // the server would skip the song that's coming in, too
+        await post("api/dj/skip", [:])
+        try? await Task.sleep(for: .milliseconds(400))
+        followSet(again: true)
+    }
+
+    private func showSong(_ song: String, playing: Bool, art address: String) {
+        let cover = art.ready(address)
+        live.stand(song: song, playing: playing, art: cover ?? "")
+        guard cover == nil, live.running else { return }
+        Task {  // the song shows at once, its cover when it's here
+            let file = await art.fetch(address)
+            if !file.isEmpty { live.stand(art: file) }
+        }
+    }
+
+    private func refreshStand(noSet: Bool = false) async {
         if let next = await getJSON("api/alarms/next"), let at = next["at"] as? String,
            let date = ISO8601DateFormatter.flexible.date(from: at), date.timeIntervalSinceNow < 12 * 3600 {
             live.stand(alarm: date.formatted(Clock.format))
@@ -434,26 +541,26 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
             tellPagePhone()
             routePhoneMusic()
         }
-        if let now, now["connected"] as? Bool == true, let title = now["title"] as? String,
-           now["playing"] as? Bool == true || phone.on {
-            let artist = now["artist"] as? String ?? ""
-            let address = now["art"] as? String ?? "", cover = art.ready(address)
-            live.stand(song: artist.isEmpty ? title : "\(title) · \(artist)", playing: now["playing"] as? Bool ?? false, art: cover ?? "")
-            if cover == nil, live.running {  // the song shows at once, its cover when it's here
-                Task {
-                    let file = await art.fetch(address)
-                    if !file.isEmpty { live.stand(art: file) }
-                }
-            }
+        if let now { phone.mixed = now["dj"] as? Bool == true }
+        if phone.mixed, !noSet, !notHisSet {
+            followSet()  // the song too: it changes while she mixes
         } else {
-            live.stand(song: "", playing: false, art: "")
+            setTask?.cancel(); setTask = nil
+            live.stand(dj: false, next: "", mixing: false)
+            if let now, now["connected"] as? Bool == true, let title = now["title"] as? String,
+               now["playing"] as? Bool == true || phone.on {
+                let artist = now["artist"] as? String ?? ""
+                showSong(artist.isEmpty ? title : "\(title) · \(artist)", playing: now["playing"] as? Bool ?? false, art: now["art"] as? String ?? "")
+            } else {
+                live.stand(song: "", playing: false, art: "")
+            }
         }
         if let timers = await getJSON("api/timers") { standChips(String(decoding: (try? JSONSerialization.data(withJSONObject: timers)) ?? Data(), as: UTF8.self)) }
         await WidgetLink.refresh()  // the widgets too, when what they show changed
         if phone.on || audio.musicFrames > 0 {  // how "This iPhone" is doing, readable from the Mac's log
             let report: [String: Any] = ["type": "diag", "step": "phone-music", "stream": phone.report, "restarts": phone.restarts,
                                          "via_voice": phone.viaVoice, "paused_here": phone.hushed, "frames": audio.musicFrames,
-                                         "dropped": audio.musicDropped, "gain": audio.musicGain]
+                                         "dropped": audio.musicDropped, "gain": audio.musicGain, "late": phone.late ?? -1]
             if let data = try? JSONSerialization.data(withJSONObject: report) { sendRaw(String(decoding: data, as: UTF8.self)) }
         }
         await syncBackups()
@@ -560,6 +667,7 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
         switch event {
         case .connected:
             connected = true
+            routed = ""
             serverState = "idle"
             emit(["kind": "open"])
             routePhoneMusic()
@@ -596,6 +704,16 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
         case .audio(.music(let pcm)):
             audio.playMusic(pcm)
             if phone.on { phone.heardViaVoice() }
+        case .audio(.aac(let piece)):
+            let pcm = aac.feed(piece)
+            if !pcm.isEmpty {
+                audio.playMusic(pcm)
+                if phone.on { phone.heardViaVoice() }
+            } else if aac.failed, !aacFails {
+                VoiceLog.write("music: AAC can't be read here, asking for the raw sound")
+                aacFails = true
+                routePhoneMusic()
+            }
         }
         updateGate()
     }

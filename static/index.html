@@ -213,7 +213,7 @@
   .mv-q span { display: block; font-size: 12.5px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .mv-q small { font-size: 12px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
   /* Picking music yourself (2026-12-23): search, quick picks, THURSDAY's picks, pins. */
-  .mv-browse { display: grid; gap: 10px; margin-top: 10px; min-width: 0; }
+  .mv-browse { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin-top: 10px; min-width: 0; }
   .mv-search { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px; border-radius: 999px; background: var(--mv-soft); }
   .mv-search svg { width: 17px; height: 17px; color: var(--text-faint); flex: none; }
   .mv-search input { flex: 1; min-width: 0; border: 0; background: none; font: 400 15px var(--sans); color: var(--text); outline: none; }
@@ -221,6 +221,121 @@
   .mv-chips::-webkit-scrollbar { display: none; }
   .mv-chips .mv-chip { flex: none; height: 32px; font-size: 13px; }
   .mv-chips .mv-chip.mood { background: none; box-shadow: inset 0 0 0 1px var(--mv-on); }
+  /* DJ mode (2026-12-26, DESIGN.md "DJ mode"): printed paper, hairlines, and one clay accent that lives only here. */
+  .dj-entry { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; min-height: 48px; padding: 8px 14px; border-radius: 14px; text-align: left;
+    box-shadow: inset 0 0 0 1px var(--mv-on); }
+  .dj-entry[hidden] { display: none; }
+  .dj-entry b { font: 500 14px var(--sans); }
+  .dj-entry span { flex: 1; min-width: 0; font-size: 13px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dj-entry svg { width: 16px; height: 16px; color: var(--text-faint); }
+  dialog.dj { --clay: #D97757; --on-clay: #1F1E1C; --bg: #F4F1EA; --surface: #F4F1EA; --deep: #EAE5DA; --rule: #E4DFD4; --rule-strong: #CFC8B9;
+    --text: #1F1E1C; --text-body: #1F1E1C; --text-muted: #6B6A65; --text-faint: #6B6A65; --mv-soft: color-mix(in srgb, var(--text) 6%, transparent);
+    --mv-on: color-mix(in srgb, var(--text) 14%, transparent); color-scheme: light; background: var(--bg); color: var(--text); }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) dialog.dj { --bg: #1B1A18; --surface: #1B1A18; --deep: #282623; --rule: #33312D; --rule-strong: #4B4842;
+      --text: #F4F1EA; --text-body: #F4F1EA; --text-muted: #ABA79D; --text-faint: #ABA79D; color-scheme: dark; }
+  }
+  :root[data-theme="dark"] dialog.dj { --bg: #1B1A18; --surface: #1B1A18; --deep: #282623; --rule: #33312D; --rule-strong: #4B4842;
+    --text: #F4F1EA; --text-body: #F4F1EA; --text-muted: #ABA79D; --text-faint: #ABA79D; color-scheme: dark; }
+  :root[data-night] dialog.dj { --clay: #C2694B; --bg: #0B0907; --surface: #0B0907; --deep: #1B1610; --rule: #241E17; --rule-strong: #352C22;
+    --text: #E6D3B5; --text-body: #E6D3B5; --text-muted: #9C8B71; --text-faint: #9C8B71; color-scheme: dark; }
+  @media (min-width: 801px) { dialog.alarms.dj { width: min(560px, calc(100vw - 32px)); padding: 22px 28px 0; } }
+  dialog.dj[open] { display: flex; flex-direction: column; }
+  dialog.dj .alarms-head h2 { margin: 0; font: 500 15px/1.3 var(--sans); color: var(--text-muted); }
+  dialog.dj #djClose { width: 44px; height: 44px; }
+  .dj-title { margin: 10px 0 6px; font: 400 32px/1.15 var(--serif); letter-spacing: -.01em; text-wrap: balance; overflow-wrap: anywhere; }
+  dialog.dj p { margin: 0; font-size: 15px; line-height: 1.5; color: var(--text-muted); }
+  .dj-label { margin: 26px 0 10px; font: 500 13px var(--sans); color: var(--text-muted); }
+  .dj-vibes { display: flex; flex-wrap: wrap; gap: 8px; }
+  .dj-vibes button { min-height: 44px; padding: 0 18px; border-radius: 999px; font-size: 14.5px; box-shadow: inset 0 0 0 1px var(--rule-strong); transition: background .15s; }
+  .dj-vibes button:hover { background: var(--mv-soft); }
+  dialog.dj .mv-search { height: 48px; }
+  dialog.dj .mv-search input { padding: 0; font-size: 16px; }
+  .dj-rows { border-top: 1px solid var(--rule); }
+  .dj-rows:empty { display: none; }
+  .dj-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) 24px; gap: 12px; align-items: center; width: 100%; padding: 9px 0; text-align: left;
+    border-bottom: 1px solid var(--rule); }
+  .dj-row img { width: 44px; height: 44px; border-radius: 6px; object-fit: cover; background: var(--deep); }
+  .dj-row b, .dj-row span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dj-row b { font: 500 15px/1.35 var(--sans); }
+  .dj-row span { font-size: 13px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+  .dj-row svg { width: 20px; height: 20px; color: var(--text-muted); }
+  dialog.dj { overflow-x: hidden; }  /* a deck sliding in passes the edge for a moment */
+  .dj-row em { font: 500 13px var(--sans); font-style: normal; color: var(--text); }
+  .dj-row.wide { grid-template-columns: 44px minmax(0, 1fr) auto; }
+  .dj-row.has-x { grid-template-columns: 44px minmax(0, 1fr) 44px; padding: 5px 0; transition: opacity .2s; }
+  .dj-row.going { opacity: .4; }
+  .dj-x { display: grid; place-items: center; width: 44px; height: 44px; margin-right: -12px; justify-self: end; border-radius: 999px; color: var(--text-muted); }
+  .dj-x:disabled { visibility: hidden; }
+  .dj-more { width: 100%; min-height: 44px; font-size: 14px; color: var(--text-muted); text-align: left; }
+  .dj-more[hidden], .dj-pair[hidden] { display: none; }
+  .dj-vibes button:disabled { color: var(--text-muted); cursor: default; }
+  .dj-say { display: flex; align-items: center; gap: 4px; margin-top: 10px; border-bottom: 1px solid var(--rule-strong); }
+  dialog.dj .dj-say input { flex: 1; min-width: 0; height: 48px; padding: 0; border: 0; border-radius: 0; background: none; font: 400 16px var(--sans); color: var(--text); outline: none; }
+  dialog.dj .dj-say input::placeholder { color: var(--text-muted); opacity: 1; }
+  .dj-say:focus-within { border-color: var(--text); }
+  .dj-say button { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 999px; }
+  .dj-say button:disabled { color: var(--text-muted); cursor: default; }
+  .dj-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .dj-pair .dj-go { box-shadow: inset 0 0 0 1px var(--rule-strong); }
+  #djSkip:disabled { color: var(--text-muted); cursor: default; }
+  .dj-line { padding: 12px 0 0; }
+  .dj-line:empty { display: none; }
+  /* Two decks (slice 2): what's on, left; what's coming, right. The crossfader runs under both covers. */
+  .dj-decks { display: grid; grid-template-columns: 1fr 1fr; column-gap: 16px; margin-top: 12px; }
+  .dj-decks[hidden] { display: none; }
+  .dj-deck { display: contents; }
+  .dj-side { display: flex; align-items: center; justify-content: space-between; height: 32px; margin-bottom: 2px; font: 500 13px var(--sans); color: var(--text-muted); }
+  .dj-side .dj-x { margin: -6px -12px -6px 0; }
+  .dj-deck > * { grid-column: 1; min-width: 0; } .dj-deck[data-deck="b"] > * { grid-column: 2; }
+  .dj-side { grid-row: 1; } .dj-cover { grid-row: 2; } .dj-words { grid-row: 4; }
+  .dj-fader { grid-column: 1 / -1; grid-row: 3; }
+  .dj-cover { position: relative; aspect-ratio: 1; border-radius: 10px; background: var(--deep); transition: opacity .25s ease-out; }
+  .dj-cover img { display: block; width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
+  .dj-cover img[hidden] { display: none; }
+  .dj-beat { position: absolute; inset: -4px; border: 2px solid var(--clay); border-radius: 14px; opacity: 0; pointer-events: none; }
+  .dj-song { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font: 400 20px/1.2 var(--serif); overflow-wrap: anywhere; }
+  .dj-by { display: block; margin-top: 3px; font-size: 13.5px; line-height: 1.4; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dj-facts { display: flex; align-items: center; gap: 8px; min-height: 24px; margin-top: 10px; font-size: 13px; color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .dj-key { padding: 1px 8px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--rule-strong); color: var(--text); }
+  .dj-energy { display: flex; align-items: center; gap: 8px; min-height: 20px; margin-top: 6px; font-size: 12px; color: var(--text-muted); }
+  .dj-energy i { flex: 1; height: 2px; background: linear-gradient(var(--text-muted), var(--text-muted)) no-repeat 0 / var(--e, 0%) 100%, var(--rule); transition: background-size .25s ease-out; }
+  .dj-energy svg { display: none; flex: 1; min-width: 0; width: 0; height: 18px; overflow: visible; }
+  .dj-energy path { fill: none; stroke: var(--text-muted); stroke-width: 1.5px; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+  .dj-energy.curve i { display: none; } .dj-energy.curve svg { display: block; }
+  .dj-facts :empty, .dj-energy[hidden] { display: none; }
+  .dj-fader { padding: 14px 0 16px; }
+  .dj-track { position: relative; overflow: hidden; height: 28px; background: linear-gradient(var(--rule-strong), var(--rule-strong)) no-repeat center / 100% 1px; }
+  .dj-slide { position: absolute; inset: 0 18px 0 0; transition: transform .25s ease-out; }  /* as wide as the knob's way, so 100% is the far end */
+  .dj-slide i { position: absolute; left: 0; top: 0; width: 18px; height: 28px; border-radius: 5px; background: var(--text-muted); transition: background .25s ease-out; }
+  .dj-fader.on .dj-slide i { background: var(--clay); }
+  .dj-low { height: 2px; margin-top: 10px; background: var(--rule); }
+  .dj-low i { display: block; width: 50%; height: 100%; background: var(--text); transition: transform .25s ease-out; }
+  .dj-legend { display: flex; justify-content: space-between; margin-top: 5px; font-size: 12px; line-height: 1.4; color: var(--text-muted); }
+  dialog.dj .dj-why { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--rule); font: italic 400 19px/1.4 var(--serif); color: var(--text); }
+  dialog.dj .dj-why:empty { display: none; }
+  @media (prefers-reduced-motion: reduce) { .dj-slide, .dj-slide i, .dj-low i, .dj-cover, .dj-energy i { transition: none !important; } }
+  dialog.dj .mv-seg { display: grid; grid-template-columns: repeat(3, 1fr); padding: 4px; border-radius: 14px; }
+  dialog.dj .mv-seg button { height: 44px; padding: 0 4px; border-radius: 10px; font-size: 14px; line-height: 1.15; }
+  dialog.dj .mv-seg button[aria-pressed="true"] { --pill: var(--mv-on); color: var(--text); }
+  dialog.dj .mv-seg button:disabled { cursor: default; }
+  dialog.dj .mv-seg small { display: block; font-size: 12px; }
+  .dj-foot { position: sticky; bottom: 0; margin: auto -28px 0; padding: 18px 28px 22px; background: var(--bg); }  /* to the sheet's edges */
+  .dj-note { padding-bottom: 10px; font-size: 14px; line-height: 1.4; color: var(--text-muted); }
+  .dj-note:empty { display: none; }
+  .dj-go { width: 100%; min-height: 52px; border-radius: 14px; font: 500 16px var(--sans); transition: opacity .15s, background .15s; }
+  .dj-go[hidden] { display: none; }
+  #djGo { background: var(--clay); color: var(--on-clay); }
+  #djGo:disabled { background: var(--mv-soft); color: var(--text-muted); cursor: default; }
+  @media (max-height: 560px) {  /* a phone sideways: the words beside small covers, so both songs show */
+    .dj-decks { grid-template-columns: 88px minmax(0, 1fr) 88px minmax(0, 1fr); margin-top: 0; }
+    .dj-side { display: none; }  /* (what's next can still be removed upright) */
+    .dj-deck > .dj-words { grid-column: 2; grid-row: 2; } .dj-deck[data-deck="b"] > .dj-cover { grid-column: 3; } .dj-deck[data-deck="b"] > .dj-words { grid-column: 4; }
+    .dj-song { font-size: 17px; -webkit-line-clamp: 1; }
+    .dj-facts { margin-top: 4px; } .dj-energy { margin-top: 0; }
+    .dj-fader { padding: 8px 0 0; } .dj-low { margin-top: 4px; }
+    .dj-foot { padding-top: 12px; padding-bottom: 14px; }
+  }
   .mv-lists { min-width: 0; }
   .mv-list { display: grid; gap: 2px; margin: 0 -8px; }
   .mv-list .mv-sub { padding: 10px 8px 2px; font: 600 12px var(--sans); color: var(--text-faint); text-transform: uppercase; letter-spacing: .04em; }
@@ -1288,6 +1403,8 @@
       border: 0; border-radius: 26px 26px 0 0; padding: 10px 18px calc(18px + env(safe-area-inset-bottom));
       box-shadow: 0 -10px 40px rgba(0,0,0,.3); overscroll-behavior: none;
     }
+    dialog.alarms.dj { min-height: calc(100dvh - env(safe-area-inset-top) - 10px); padding-bottom: 0; }
+    .dj-foot { margin: auto -18px 0; padding: 18px 18px calc(18px + env(safe-area-inset-bottom)); }
     dialog.settings { min-height: calc(100dvh - env(safe-area-inset-top) - 10px); }  /* one height: the list and its pages don't jump */
     dialog.settings::before { margin-bottom: 0; }
     .set-head { top: -10px; }  /* the sheet's own padding, so nothing shows above it */
@@ -1812,6 +1929,7 @@
       <input type="search" id="mvSearch" placeholder="Songs, artists, albums" autocomplete="off" enterkeyhint="search" aria-label="Search music">
     </form>
     <div class="mv-chips" id="mvChips" role="group" aria-label="Quick picks"></div>
+    <button type="button" class="dj-entry" id="djEntry" hidden><b>DJ</b><span id="djEntryText"></span><svg><use href="#i-chev"/></svg></button>
   </div>
   <div class="mv" id="mv">
     <img class="mv-art" id="mvArt" alt="" referrerpolicy="no-referrer">
@@ -1846,6 +1964,72 @@
       <div class="mv-qhead mv-rhead"><span id="mvRTitle"></span><small id="mvRNote"></small><button type="button" class="mv-done" id="mvDone">Done</button></div>
       <div id="mvResults" class="mv-list"></div>
     </div>
+  </div>
+</dialog>
+
+<dialog id="djDialog" class="alarms dj" aria-label="DJ">
+  <div class="alarms-head"><h2>DJ</h2><button class="icon-btn" id="djClose" aria-label="Close"><svg><use href="#i-x"/></svg></button></div>
+  <div id="djStart">
+    <h3 class="dj-title">Start a set</h3>
+    <p>Pick a few songs and THURSDAY mixes them, one into the next.</p>
+    <div id="djVibeBox" hidden>
+      <div class="dj-label">Let her pick</div>
+      <div class="dj-vibes" id="djVibes"></div>
+    </div>
+    <div class="dj-label" id="djPickLabel">Pick the songs</div>
+    <div id="djFind">
+      <form class="mv-search" id="djSearchForm" role="search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+        <input type="search" id="djSearch" placeholder="Song or artist" autocomplete="off" enterkeyhint="search" aria-label="Search songs for the set">
+      </form>
+      <p class="dj-line" id="djFoundNote" role="status"></p>
+      <div class="dj-rows" id="djFound" style="margin-top: 12px"></div>
+    </div>
+    <div id="djPicksBox" hidden>
+      <div class="dj-label">Your set</div>
+      <div class="dj-rows" id="djPicks"></div>
+    </div>
+  </div>
+  <div id="djOn" hidden>
+    <h3 class="dj-title" id="djTitle"></h3>
+    <div class="dj-decks" id="djDecks" hidden>
+      <section class="dj-deck" data-deck="a" aria-label="Playing now">
+        <div class="dj-side">Now</div>
+        <div class="dj-cover"><img alt="" referrerpolicy="no-referrer" hidden><i class="dj-beat" id="djBeat" aria-hidden="true"></i></div>
+        <div class="dj-words"><b class="dj-song"></b><span class="dj-by"></span><div class="dj-facts"><span class="dj-bpm"></span><span class="dj-key"></span></div><div class="dj-energy" hidden>Energy<i></i><svg viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden="true"><path/></svg></div></div>
+      </section>
+      <section class="dj-deck" data-deck="b" aria-label="Up next">
+        <div class="dj-side">Next<button type="button" class="dj-x" id="djNotNext" aria-label="Not this song" disabled><svg><use href="#i-x"/></svg></button></div>
+        <div class="dj-cover"><img alt="" referrerpolicy="no-referrer" hidden></div>
+        <div class="dj-words"><b class="dj-song"></b><span class="dj-by"></span><div class="dj-facts"><span class="dj-bpm"></span><span class="dj-key"></span></div><div class="dj-energy" hidden>Energy<i></i><svg viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden="true"><path/></svg></div></div>
+      </section>
+      <div class="dj-fader" id="djFader">
+        <div class="dj-track" aria-hidden="true"><div class="dj-slide" id="djSlide"><i></i></div></div>
+        <div class="dj-low" aria-hidden="true"><i id="djLow"></i></div>
+        <div class="dj-legend"><span aria-hidden="true">Bass</span><span id="djMix"></span></div>
+      </div>
+    </div>
+    <p class="dj-why" id="djWhy"></p>
+    <div id="djSteerBox" hidden>
+      <div class="dj-label">Steer her</div>
+      <div class="dj-vibes" id="djSteer"></div>
+      <form class="dj-say" id="djSayForm"><input type="text" id="djSay" maxlength="80" placeholder="Or in your own words" autocomplete="off" enterkeyhint="send" aria-label="Tell her how the set should go"><button type="submit" id="djSayGo" aria-label="Send" disabled><svg><use href="#i-up"/></svg></button></form>
+    </div>
+    <div id="djNextBox" hidden>
+      <div class="dj-label">Up next</div>
+      <div class="dj-rows" id="djQueue"></div>
+      <button type="button" class="dj-more" id="djMore" hidden></button>
+      <p class="dj-line" id="djQueueNote"></p>
+      <div class="dj-label">Add a song</div>
+      <div id="djAdd"></div>
+    </div>
+  </div>
+  <div class="dj-label">Where it plays</div>
+  <div class="mv-seg" id="djWhere" role="group" aria-label="Where it plays"><button type="button" data-out="phone">This iPhone</button><button type="button" data-out="satellite">Speaker</button><button type="button" data-out="mac">Mac Studio<small>Soon</small></button></div>
+  <div class="dj-foot">
+    <div class="dj-note" id="djNote" role="status"></div>
+    <button type="button" class="dj-go" id="djGo">Start set</button>
+    <div class="dj-pair" id="djPair" hidden><button type="button" class="dj-go" id="djSkip">Skip song</button><button type="button" class="dj-go" id="djEnd">End set</button></div>
   </div>
 </dialog>
 
@@ -2029,6 +2213,7 @@ async function loadMe() {
   store.set(OWNER_KEY, ME.id === "owner" ? "1" : null);
   $("bodyNav").hidden = ME.id !== "owner";             // his Apple Health data
   $("musicNav").hidden = ME.role !== "admin";          // the house's music
+  if (ME.id !== "owner") { $("djEntry").hidden = true; if ($("djDialog").open) $("djDialog").close(); }  // DJ mode: his alone
   $("emailNav").hidden = ME.id !== "owner";            // his Gmail: questions, conversations, sent
   $("announceNav").hidden = !ME.family_memory;          // admin and family
   $("agenticTop").hidden = ME.id !== "owner";           // missions run on the owner's GPU, with his calendar
@@ -2832,7 +3017,7 @@ const openMusic = () => {
   closeNav(); NP.queueKey = ""; $("musicDialog").showModal();
   drawNowPlaying();  // what we know, at once
   if (from) liftCover(from);
-  loadNowPlaying(); clearInterval(NP.fast); NP.fast = setInterval(loadNowPlaying, 2500); loadBrowse();
+  loadNowPlaying(); clearInterval(NP.fast); NP.fast = setInterval(loadNowPlaying, 2500); loadBrowse(); loadDj();
 };
 // ---- the small cover grows into the player's, and goes back when it closes ----
 // A copy flies above the page and the window (a popover, so nothing clips it); the real ones wait unseen. The window opens
@@ -2989,6 +3174,367 @@ for (const b of document.querySelectorAll("#musicDialog [data-where]")) b.onclic
   if (b.dataset.where === "phone") phoneListen(); else phoneStop();  // inside the tap: iOS lets audio start here
   if (NP.st) NP.st.output = b.dataset.where; drawNowPlaying(); npCommand({ action: "output", where: b.dataset.where });
 };
+// ---- DJ mode: THURSDAY mixes a set herself (dj_mix.py and dj_set.py on the server; 2026-12-26) ----
+// Daniel's alone: the entry shows only for the owner and only while GET /api/dj answers 200. No sharing or downloading, ever.
+// The server's answer is growing ("playing" was a string, becomes an object): everything here takes both, and shows less
+// when a field is missing.
+const DJ = { st: null, picks: [], found: [], timer: 0, turn: 0, asked: 0, busy: false, starting: 0, ended: 0, where: null, noVibes: false,
+  names: new Map(), asks: new Map(), going: new Set(), all: false, wants: [] };
+// names: songs this page has seen, by id (the server may not know a title yet). asks: his requests. wants: requests not in the
+// server's answer yet. going: songs being removed.
+const DJ_VIBES = [["Warm up", "warm up"], ["Party", "party"], ["Chill", "chill"], ["Focus", "focus"], ["Late night", "late night"], ["Your likes", "my likes"]];
+const DJ_MAX = 25;
+const djText = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };
+function djSong(s) {
+  if (!s) return null;
+  if (typeof s === "object") {
+    const known = DJ.names.get(s.video_id);
+    return s.title ? s : known ? { ...s, title: known.title, artist: known.artist, art: s.art || known.art } : null;
+  }
+  const [first, ...rest] = String(s).split(" - "), title = rest.length ? rest.join(" - ") : first;
+  return { title, artist: rest.length ? first : "", art: DJ.picks.find((p) => p.title.toLowerCase() === title.toLowerCase())?.art };
+}
+const djIsOn = () => !!DJ.starting || (!!DJ.st?.on && !DJ.ended);
+const djCan = (where) => ["phone", "satellite", "mac"].includes(where) && (DJ.st?.outputs?.[where] ?? where !== "mac");
+const djWhere = () => DJ.where && performance.now() < DJ.where.until ? DJ.where.to : DJ.st?.output ?? NP.st?.output;
+
+async function loadDj() {
+  let d = null;
+  const n = ++DJ.asked, left = performance.now();
+  if (ME?.id === "owner") {
+    try {
+      const r = await api("/api/dj", { signal: AbortSignal.timeout(8000) });
+      if (r.status === 200) d = await r.json().catch(() => null);
+    } catch {  // no answer at all (the network): keep what's there
+      if (n === DJ.asked && DJ.st && $("djDialog").open) djText("djNote", "Can't reach THURSDAY");
+      return;
+    }
+  }
+  if (n !== DJ.asked) return;  // he did something since: this answer is from before it
+  if (DJ.st && $("djNote").textContent === "Can't reach THURSDAY") djText("djNote", "");
+  DJ.st = d && typeof d === "object" ? d : null;
+  DJ.at = (left + performance.now()) / 2;  // when the server said it, near enough: halfway there and back
+  $("djEntry").hidden = !DJ.st;
+  if (!DJ.st) { DJ.starting = DJ.ended = 0; if ($("djDialog").open) $("djDialog").close(); return; }
+  const now = performance.now();
+  if (DJ.ended && (!DJ.st.on || now - DJ.ended > 8000)) DJ.ended = 0;
+  if (DJ.starting) {
+    // An error in the first seconds can be the last set's.
+    if (DJ.st.on && djSong(DJ.st.playing)) DJ.starting = 0;
+    else if (!DJ.busy && !DJ.st.on && ((DJ.st.error && now - DJ.starting > 3000) || now - DJ.starting > 120000)) {
+      DJ.starting = 0;
+      djText("djNote", String(DJ.st.error || "The set didn't start. Try again."));
+    }
+  }
+  drawDj();
+}
+// Once a second while the page is on screen, never when it isn't, and never two at once.
+async function djLoop() {
+  clearTimeout(DJ.timer);
+  const turn = ++DJ.turn, seen = () => turn === DJ.turn && $("djDialog").open && !document.hidden;
+  if (!seen()) return;
+  await loadDj();
+  if (seen()) DJ.timer = setTimeout(djLoop, 1000);
+}
+
+function drawDj() {
+  const st = DJ.st;
+  if (!st) return;
+  const on = djIsOn(), playing = st.on ? djSong(st.playing) : null, next = st.on ? djSong(st.next) : null;
+  djText("djEntryText", !on ? "THURSDAY mixes a set for you" : playing ? `Playing ${playing.title}` : "Starting your set");
+  if (!$("djDialog").open) return;
+  if ($("djOn").hidden === on) {
+    $("djOn").hidden = !on; $("djStart").hidden = on; $("djPair").hidden = !on; $("djGo").hidden = on;
+    // One search, in the view that's showing: it seeds a set, or adds to the one that's on.
+    if (on) $("djAdd").append($("djFind")); else $("djPicksBox").before($("djFind"));
+    $("djSearch").value = ""; DJ.search = (DJ.search || 0) + 1; DJ.found = []; DJ.all = false; djText("djFoundNote", ""); drawDjSongs();
+    $("djDialog").scrollTop = 0;
+    glide(on ? $("djOn") : $("djStart"), [{ opacity: 0 }, {}], 250);
+  }
+  const vibes = "vibe" in st && !DJ.noVibes;  // the server that knows vibes also has /api/dj/start
+  $("djVibeBox").hidden = !vibes;
+  djText("djPickLabel", vibes ? "Or pick the songs" : "Pick the songs");
+  if (on) {
+    $("djTitle").hidden = !!playing; djText("djTitle", playing ? "" : "Getting the first song ready");
+    $("djDecks").hidden = !playing;
+    djText("djWhy", (playing && typeof st.why === "string" && st.why) || "");
+    if (playing) drawDecks(playing, next, st.mixing);
+    // The server keeps a song's error for the whole set: said once, when it's new.
+    if (st.on && st.error && st.error !== DJ.error) djSaid("A song wouldn't load. She's moving on.");
+    DJ.error = st.error;
+    drawDjNext(st, playing, next);
+  }
+  djPulse(on ? playing : null);
+  const where = djWhere();
+  for (const b of document.querySelectorAll("#djWhere button")) {
+    const can = djCan(b.dataset.out), pressed = String(can && b.dataset.out === where);
+    b.disabled = !can;
+    if (b.getAttribute("aria-pressed") !== pressed) b.setAttribute("aria-pressed", pressed);
+    const soon = b.querySelector("small"); if (soon) soon.hidden = can;
+  }
+  const n = DJ.picks.length;
+  $("djGo").disabled = !n;
+  djText("djGo", n > 1 ? `Start set with ${n} songs` : n ? "Start set with 1 song" : "Start set");
+}
+const djId = (s) => s ? s.video_id || s.title : "";
+const djNum = (n) => typeof n === "number" && isFinite(n) ? n : null;
+function drawDeck(name, s) {
+  const el = $("djDecks").querySelector(`[data-deck="${name}"]`), q = (c) => el.querySelector(c);
+  const text = (c, t) => { if (q(c).textContent !== t) q(c).textContent = t; };
+  text(".dj-song", s ? s.title : DJ.last ? "That's the last song" : "Getting the next song"); text(".dj-by", s?.artist || "");
+  const bpm = djNum(s?.bpm), energy = djNum(s?.energy);
+  text(".dj-bpm", bpm ? `${Math.round(bpm)} BPM` : "");
+  text(".dj-key", s?.camelot || s?.key || "");
+  q(".dj-key").setAttribute("aria-label", s?.key && s?.camelot ? `Key ${s.key}, ${s.camelot}` : "Key"); q(".dj-key").title = s?.key || "";
+  // The song's energy from start to end when the server sends it (energy_curve), else one level.
+  const curve = Array.isArray(s?.energy_curve) ? s.energy_curve.filter((n) => djNum(n) !== null) : [], line = curve.length > 1;
+  q(".dj-energy").hidden = energy === null && !line; q(".dj-energy").classList.toggle("curve", line);
+  if (line) {
+    const d = "M" + curve.map((n, i) => `${(i / (curve.length - 1) * 100).toFixed(1)} ${(19 - 18 * Math.min(1, Math.max(0, n))).toFixed(1)}`).join("L");
+    if (q(".dj-energy path").getAttribute("d") !== d) q(".dj-energy path").setAttribute("d", d);
+  }
+  if (energy !== null) q(".dj-energy i").style.setProperty("--e", `${Math.round(Math.min(1, Math.max(0, energy)) * 100)}%`);
+  const img = q("img"), art = s?.art || "";
+  if ((img.getAttribute("src") || "") !== art) { if (art) img.src = art; else img.removeAttribute("src"); }
+  img.hidden = !art;
+}
+function drawDecks(a, b, mixing) {
+  const was = DJ.decks, decks = $("djDecks"), parts = (d) => decks.querySelectorAll(`[data-deck="${d}"] :is(.dj-cover, .dj-words)`);
+  drawDeck("a", a); drawDeck("b", b);
+  DJ.decks = { a: djId(a), b: djId(b) };
+  if (was && was.a !== DJ.decks.a) {  // the song that was coming is the one that's on: it slides over, and a new one comes in
+    const over = was.b === DJ.decks.a ? "translateX(calc(100% + 16px))" : "translateX(24px)";
+    for (const el of parts("a")) glide(el, [{ transform: over }, { transform: "none" }], 250, { easing: "ease-out" });
+  }
+  if (was && was.b !== DJ.decks.b) for (const el of parts("b")) glide(el, [{ opacity: 0, transform: "translateX(24px)" }, {}], 250, { easing: "ease-out" });
+  // The crossfader. An answer a second: the knob keeps moving until the next one, at the speed of the mix.
+  const cut = mixing?.mode === "cut", told = djNum(mixing?.progress), p = mixing ? Math.min(1, Math.max(0, told ?? .5)) : 0;
+  const takes = djNum(mixing?.beats) && djNum(a.beat_period_s) ? mixing.beats * a.beat_period_s : 0;
+  const here = told !== null && takes > 0 ? p + (performance.now() - DJ.at) / 1000 / takes : p;  // now, not when it was said
+  const to = here !== p && !calm.matches ? Math.min(1, here + 1 / takes) : p;
+  const slide = $("djSlide");
+  $("djFader").classList.toggle("on", !!mixing);
+  slide.style.transition = mixing && to !== p ? "transform 1s linear" : "";
+  slide.style.transform = `translateX(${(to * 100).toFixed(1)}%)`;
+  // The bass changes hands halfway: at that moment, not at the next answer.
+  const low = $("djLow"), swap = p < .5 && here !== p && !calm.matches && here + 1.6 / takes >= .5;  // further ahead than one answer: a late one mustn't miss it
+  low.style.transitionDelay = swap ? `${Math.max(0, (.5 - here) * takes).toFixed(2)}s` : "";
+  low.style.transform = `translateX(${p >= .5 || swap ? 100 : 0}%)`;
+  djText("djMix", !mixing ? "" : cut ? "Cutting over" : "Mixing");
+  const cover = (d) => decks.querySelector(`[data-deck="${d}"] .dj-cover`);
+  cover("a").style.opacity = 1 - .4 * p; cover("b").style.opacity = .6 + .4 * p;
+}
+// The beat: a clay line round the cover that fades between beats. One animation, kept in step with the server's clock.
+// Past ~130 BPM it takes every other beat: calm, never a flicker.
+// Seconds "This iPhone" plays behind the Mac: the app says (PhoneMusic.late), headphones included; about .6 until it does.
+const djLate = () => djWhere() === "phone" ? djNum(window.__phoneLate) ?? .6 : 0;
+function djPulse(song) {
+  const every = djNum(song?.beat_period_s), next = djNum(song?.next_beat_in_s);
+  if (!every || every < .2 || every > 3 || next === null || calm.matches || !$("djDialog").open) { DJ.pulse?.cancel(); DJ.pulse = null; return; }
+  const period = every * (every < .46 ? 2 : 1) * 1000;
+  const due = document.timeline.currentTime + (DJ.at - performance.now()) + (next + djLate()) * 1000;
+  const kept = DJ.pulse && Math.abs(DJ.period / period - 1) < .002;
+  if (!kept) {
+    DJ.pulse?.cancel(); DJ.period = period;
+    DJ.pulse = $("djBeat").animate([{ opacity: .7 }, { opacity: .1 }], { duration: period, iterations: Infinity, easing: "ease-out" });
+    DJ.pulse.startTime = due - period * Math.ceil(5000 / period);
+    return;
+  }
+  // Small differences are the network's: only a real one moves it, and by half, so it never jumps about.
+  const beat = every * 1000, off = ((due - DJ.pulse.startTime) % beat + beat) % beat, by = off > beat / 2 ? off - beat : off;
+  if (Math.abs(by) > 40) DJ.pulse.startTime += by / 2;
+}
+// ---- up next, requests, skip and steering (slice 3) ----
+let djQuiet = 0;
+function djSaid(text) { clearTimeout(djQuiet); djText("djNote", text); if (text) djQuiet = setTimeout(() => { if ($("djNote").textContent === text) djText("djNote", ""); }, 6000); }
+// Everything he does to a set answers with the set as it is then: shown at once.
+async function djDo(key, url, body, wrong) {
+  if (DJ.doing?.has(key)) return null;
+  (DJ.doing ||= new Set()).add(key); drawDj();
+  const left = performance.now(), r = await djPost(url, body);
+  DJ.doing.delete(key);
+  if (r.ok && r.data && "on" in r.data) { DJ.asked++; DJ.st = r.data; DJ.at = (left + performance.now()) / 2; }
+  if (!r.ok) djSaid(r.status === 409 && r.why === "No set playing" ? "The set is over" : wrong);
+  drawDj();
+  return r.ok ? r.data || {} : null;
+}
+function drawDjNext(st, playing, next) {
+  const can = "vibe" in st && !!playing, hers = !!st.vibe, now = performance.now();  // a server from before this has no "vibe"
+  const here = (Array.isArray(st.queue) ? st.queue : []).filter((q) => q && typeof q === "object" && q.video_id);
+  const shown = new Set([st.playing?.video_id, st.next?.video_id, ...here.map((q) => q.video_id)]);
+  // A request being fetched is in neither the queue nor on a deck for a while: it stays in the list until it arrives.
+  DJ.wants = DJ.wants.filter((w) => !((w.id === st.playing?.video_id && w.over !== w.id) || w.id === st.next?.video_id) && now - w.at < 60000);
+  DJ.waiting = new Set([...here.map((q) => q.video_id), st.next?.video_id, ...DJ.wants.map((w) => w.id)]);
+  if (DJ.found.length && DJ.marks !== djMarks()) drawDjSongs();  // once played (or refused), he can ask for it again
+  const rows = [...DJ.wants.filter((w) => !shown.has(w.id)).map((w) => ({ video_id: w.id, wait: true })), ...here];
+  if (next || here.length || rows.length || hers) DJ.alone = 0; else DJ.alone ||= now;
+  DJ.last = !hers && !!DJ.alone && now - DJ.alone > 15000;  // sooner, the last one may still be loading
+  $("djSteerBox").hidden = !can || !hers;  // his own list plays in his order: there's nothing for her to steer
+  $("djNextBox").hidden = !can;
+  const doing = (k) => !!DJ.doing?.has(k);
+  $("djSkip").disabled = !can || !!st.mixing || doing("skip") || DJ.last || (DJ.skipped && DJ.skipped === djId(playing));
+  $("djNotNext").disabled = !can || !!st.mixing || !st.next?.video_id || DJ.going.has(st.next.video_id);
+  for (const b of $("djSteer").children) b.disabled = doing("steer");
+  $("djSayGo").disabled = doing("steer") || !$("djSay").value.trim();
+  if (!can) return;
+  const key = JSON.stringify([rows.map((q) => [q.video_id, q.title, q.requested, q.wait]), [...DJ.going], DJ.all]);
+  if (key !== DJ.rows) {  // only when it changed: a row drawn again under his finger would lose the tap
+    DJ.rows = key;
+    const few = DJ.all || rows.length <= 6 ? rows : rows.slice(0, 5);
+    $("djQueue").replaceChildren(...few.map(djQueueRow));
+    $("djMore").hidden = few.length === rows.length;
+    djText("djMore", `Show all ${rows.length}`);
+  }
+  djText("djQueueNote", hers ? (rows.length ? "She picks the rest as she goes." : "She picks each song as she goes. Yours come first.") : rows.length ? "" : "Nothing else is waiting.");
+}
+const djMarks = () => DJ.found.map((it) => +!!DJ.waiting?.has(it.id)).join("");
+function djQueueRow(q) {
+  const id = q.video_id, known = DJ.names.get(id) || {}, title = q.title || known.title || "Your song", artist = q.artist || known.artist || "", art = q.art || known.art;
+  const row = document.createElement("div"); row.className = "dj-row has-x"; row.classList.toggle("going", DJ.going.has(id));
+  row.innerHTML = `<img alt="" referrerpolicy="no-referrer"><div><b></b><span></span></div><button type="button" class="dj-x"><svg><use href="#i-x"/></svg></button>`;
+  if (art) row.querySelector("img").src = art;
+  row.querySelector("b").textContent = title;
+  row.querySelector("span").textContent = [q.wait ? "Getting it ready" : (q.requested || DJ.asks.has(id)) && "Your request", artist].filter(Boolean).join(" · ");
+  const x = row.querySelector("button"); x.disabled = !!q.wait || DJ.going.has(id);
+  x.setAttribute("aria-label", `Remove ${title}`); x.onclick = () => djRemove(id, title);
+  return row;
+}
+async function djRemove(id, title) {
+  DJ.going.add(id); drawDj();
+  const r = await djDo(`remove ${id}`, "/api/dj/remove", { video_id: id }, "It isn't in Up next any more");
+  DJ.going.delete(id); DJ.asks.delete(id); DJ.wants = DJ.wants.filter((w) => w.id !== id);
+  if (r) djSaid(`Removed ${title}`);
+  drawDj();
+}
+async function djRequest(it) {
+  if (DJ.wants.some((w) => w.id === it.id)) return;
+  DJ.asks.set(it.id, it); DJ.wants.push({ id: it.id, at: performance.now(), over: DJ.st?.playing?.video_id }); drawDj();
+  const r = await djDo(`ask ${it.id}`, "/api/dj/request", { song: it.id }, "She couldn't get that song. Try another.");
+  if (!r) { DJ.asks.delete(it.id); DJ.wants = DJ.wants.filter((w) => w.id !== it.id); drawDj(); return; }
+  djSaid(DJ.st?.mixing ? `${it.title} comes after this mix` : `${it.title} plays next`);
+}
+async function djSteer(say) {
+  const r = await djDo("steer", "/api/dj/steer", { say }, "She didn't get that. Try again.");
+  if (!r) return false;
+  djSaid({ up: "Taking it up from the next song", down: "Bringing it down from the next song", surprise: "Something different next",
+           "not her set": "This set plays your songs in your order" }[r.understood] || `Looking for songs like “${say}”`);
+  return true;
+}
+for (const say of ["More energy", "Bring it down", "Surprise me"]) {
+  const b = document.createElement("button"); b.type = "button"; b.textContent = say; b.onclick = () => djSteer(say.toLowerCase());
+  $("djSteer").append(b);
+}
+$("djSay").oninput = () => { $("djSayGo").disabled = !!DJ.doing?.has("steer") || !$("djSay").value.trim(); };
+$("djSayForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const say = $("djSay").value.trim();
+  if (!say) return;
+  $("djSay").blur();
+  if (await djSteer(say) && $("djSay").value.trim() === say) { $("djSay").value = ""; $("djSayGo").disabled = true; }
+};
+$("djSkip").onclick = async () => {
+  const from = djId(djSong(DJ.st?.playing)), ready = !!DJ.st?.next;
+  if (!await djDo("skip", "/api/dj/skip", {}, "That didn't work. Try again.")) return;
+  DJ.skipped = from; djSaid(ready ? "Mixing into the next song" : "Skipping once the next song is ready"); drawDj();
+};
+$("djNotNext").onclick = () => { const n = djSong(DJ.st?.next); if (n?.video_id) djRemove(n.video_id, n.title); };
+$("djMore").onclick = () => { DJ.all = true; drawDj(); };
+function djRow(it, icon, label, fn) {
+  const row = document.createElement("button"); row.type = "button"; row.className = "dj-row";
+  row.innerHTML = `<img alt="" referrerpolicy="no-referrer"><div><b></b><span></span></div><svg><use href="#${icon}"/></svg>`;
+  if (it.art) row.querySelector("img").src = it.art;
+  row.querySelector("b").textContent = it.title; row.querySelector("span").textContent = it.subtitle || "";
+  row.setAttribute("aria-label", `${label}: ${it.title}${it.subtitle ? `, ${it.subtitle}` : ""}`);
+  row.onclick = fn;
+  return row;
+}
+function drawDjSongs() {
+  const picked = (it) => DJ.picks.some((p) => p.id === it.id);
+  for (const it of [...DJ.found, ...DJ.picks]) DJ.names.set(it.id, { title: it.title, artist: (it.subtitle || "").replace(/ · [\d:]+$/, ""), art: it.art });
+  if (djIsOn()) {  // adding to the set that's on
+    DJ.marks = djMarks();
+    $("djFound").replaceChildren(...DJ.found.map((it) => {
+      const asked = !!DJ.waiting?.has(it.id), row = djRow(it, "i-check", asked ? "Added" : "Play next", () => djRequest(it));
+      row.disabled = asked;
+      if (!asked) { row.classList.add("wide"); row.querySelector("svg").outerHTML = "<em>Play next</em>"; }
+      return row;
+    }));
+    return;
+  }
+  const flip = (it) => {
+    if (picked(it)) DJ.picks = DJ.picks.filter((p) => p.id !== it.id);
+    else if (DJ.picks.length < DJ_MAX) DJ.picks.push(it);
+    else { djText("djNote", `A set starts with up to ${DJ_MAX} songs`); return; }
+    djText("djNote", ""); drawDjSongs(); drawDj();
+  };
+  $("djFound").replaceChildren(...DJ.found.map((it) => djRow(it, picked(it) ? "i-check" : "i-plus", picked(it) ? "Remove" : "Add", () => flip(it))));
+  $("djPicks").replaceChildren(...DJ.picks.map((it) => djRow(it, "i-x", "Remove", () => flip(it))));
+  $("djPicksBox").hidden = !DJ.picks.length;
+}
+$("djSearchForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const q = $("djSearch").value.trim(), n = DJ.search = (DJ.search || 0) + 1;
+  DJ.found = []; drawDjSongs();
+  if (!q) { djText("djFoundNote", ""); return; }
+  $("djSearch").blur(); djText("djFoundNote", "Searching…");
+  const d = await mbGet(`/api/music/search?q=${encodeURIComponent(q)}`);
+  if (n !== DJ.search) return;
+  DJ.found = (d?.songs || []).slice(0, 8);
+  djText("djFoundNote", !d ? "Search didn't work. Try again." : DJ.found.length ? "" : "No songs found");
+  drawDjSongs();
+};
+$("djSearch").addEventListener("search", () => { if (!$("djSearch").value) { DJ.search = (DJ.search || 0) + 1; DJ.found = []; djText("djFoundNote", ""); drawDjSongs(); } });
+
+async function djPost(url, body) {
+  try {
+    const r = await api(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}), signal: AbortSignal.timeout(60000) });
+    const d = await r.json().catch(() => null);
+    return { ok: r.ok, status: r.status, data: d, why: typeof d?.detail === "string" ? d.detail : "" };
+  } catch (e) { return { ok: false, status: 0, why: "", late: e?.name === "TimeoutError" }; }
+}
+async function djBegin(url, body) {
+  if (DJ.busy) return;
+  const where = djWhere();
+  if (!djCan(where)) { djText("djNote", "Choose where it plays first"); return; }
+  if (where === "phone" && !PH.want) phoneListen();  // inside the tap: iOS lets audio start here
+  DJ.busy = true; DJ.ended = 0; DJ.starting = performance.now(); DJ.asked++;
+  DJ.decks = null; DJ.asks.clear(); DJ.wants = []; DJ.going.clear(); DJ.skipped = DJ.rows = ""; DJ.waiting = null; DJ.alone = 0;
+  djText("djNote", ""); drawDj();
+  const r = await djPost(url, body);
+  DJ.busy = false;
+  if (r.late) return;  // still fetching and hearing the first song: the looks each second say when it plays, or that it didn't
+  if (!r.ok) {
+    DJ.starting = 0; DJ.asked++;
+    if (url.endsWith("/start") && [404, 405].includes(r.status)) DJ.noVibes = true;
+    djText("djNote", DJ.noVibes && url.endsWith("/start") ? "She can't pick a set yet. Pick the songs yourself." : r.why || "The set didn't start. Try again.");
+    drawDj();
+  }
+}
+for (const [label, vibe] of DJ_VIBES) {
+  const b = document.createElement("button"); b.type = "button"; b.textContent = label;
+  b.onclick = () => djBegin("/api/dj/start", { vibe });
+  $("djVibes").append(b);
+}
+$("djGo").onclick = () => { if (DJ.picks.length) djBegin("/api/dj/play", { songs: DJ.picks.map((p) => p.id) }); };
+$("djEnd").onclick = async () => {
+  if (DJ.ending) return;
+  DJ.ending = true; $("djEnd").disabled = true;
+  const r = await djPost("/api/dj/stop");
+  DJ.ending = false; $("djEnd").disabled = false; DJ.asked++;
+  if (r.ok) { DJ.starting = 0; DJ.ended = performance.now(); }
+  djText("djNote", r.ok ? "" : r.why || "That didn't work. Tap End set again.");
+  drawDj();
+};
+// The same switch as the music sheet's, tapped for him: its phone player and the app's own handling come with it.
+for (const b of document.querySelectorAll("#djWhere button")) b.onclick = () => {
+  DJ.where = { to: b.dataset.out, until: performance.now() + 6000 };
+  document.querySelector(`#musicDialog [data-where="${b.dataset.out}"]`).click();
+  djText("djNote", ""); drawDj();
+};
+$("djEntry").onclick = () => { $("djDialog").showModal(); djText("djNote", ""); DJ.error = DJ.st?.error; drawDjSongs(); drawDj(); djLoop(); };
+$("djClose").onclick = () => $("djDialog").close();
+$("djDialog").addEventListener("close", () => { if ($("djDialog").open) return;  /* opened again already: this event comes late */ clearTimeout(DJ.timer); DJ.turn++; DJ.pulse?.cancel(); DJ.pulse = DJ.decks = null; });
+document.addEventListener("visibilitychange", djLoop);
 // ---- "This iPhone": the Mac's music as a live MP3 stream in a plain <audio> (music.phone_stream) ----
 // Not voice mode's Web Audio: iOS held that whenever the mic was refused, so nothing played. A media element needs no
 // mic, keeps playing with the screen locked and gets the lock-screen controls; pausing there pauses the Mac's player

@@ -85,12 +85,17 @@ public enum VoiceState: String, Equatable, Sendable {
     case wake, paused, offline
 }
 
-/// A binary message from the server: one WAV piece of her voice, or the Mac's music ("MUS0" + 24 kHz PCM).
+/// A binary message from the server: one WAV piece of her voice, or the Mac's music: "MUS0" + 24 kHz PCM, or
+/// "MUA0" + AAC when the app asked for it (AacMusic).
 public enum ServerAudio: Equatable, Sendable {
     case voice(Data)
     case music(Data)
+    case aac(Data)
 
     public static func classify(_ data: Data) -> ServerAudio {
-        data.count >= 4 && data.prefix(4).elementsEqual("MUS0".utf8) ? .music(data.dropFirst(4)) : .voice(data)
+        guard data.count >= 4 else { return .voice(data) }
+        if data.prefix(4).elementsEqual("MUS0".utf8) { return .music(data.dropFirst(4)) }
+        if data.prefix(4).elementsEqual("MUA0".utf8) { return .aac(data.dropFirst(4)) }
+        return .voice(data)
     }
 }

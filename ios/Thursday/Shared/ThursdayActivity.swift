@@ -20,6 +20,9 @@ struct ThursdayActivity: ActivityAttributes {
         var song: String = ""           // "Says · Nils Frahm" while there's music
         var playing: Bool = false       // the music is playing (not paused)
         var art: String = ""            // its cover, a file in the app group (WidgetLink.artFile)
+        var dj: Bool = false            // that music is a set THURSDAY mixes (DJ mode): it can be ended, not paused
+        var next: String = ""           // the song she mixes in next
+        var mixing: Bool = false        // she's mixing into it now
         var thought: Bool = false       // she has something for him (the dot)
         var levels: [Int] = []          // the bars, 0 to 10, from his voice or hers (CardWave); empty: at rest
         var turn: Int = 0               // moves on with each thing she does: the tiny ring's colours go one step round
@@ -75,6 +78,15 @@ struct MusicToggleIntent: LiveActivityIntent {
     static var title: LocalizedStringResource = "Play or pause"
     func perform() async throws -> some IntentResult {
         await VoiceIntents.handler?("music-toggle")
+        return .result()
+    }
+}
+
+/// Ends THURSDAY's DJ set. Its own button: to the Mac "pause" means this too, and a pause that can't resume would mislead.
+struct EndSetIntent: LiveActivityIntent {
+    static var title: LocalizedStringResource = "End set"
+    func perform() async throws -> some IntentResult {
+        await VoiceIntents.handler?("set-end")
         return .result()
     }
 }
