@@ -67,6 +67,7 @@ import presence
 import reminders
 import timers
 import cook
+import dj
 import trainer
 import notes
 import telephony
@@ -736,7 +737,7 @@ TOOLS = [
     },
 ]
 TOOLS += (missions.VOICE_TOOL_SCHEMAS + notes.TOOL_SCHEMAS + approvals.TOOL_SCHEMAS + lights.TOOL_SCHEMAS
-          + improvements.TOOL_SCHEMAS + music.TOOL_SCHEMAS + telephony.TOOL_SCHEMAS + health.TOOL_SCHEMAS + reminders.TOOL_SCHEMAS + timers.TOOL_SCHEMAS + cook.TOOL_SCHEMAS + gmail_tool.TOOL_SCHEMAS + email_threads.TOOL_SCHEMAS + asks.TOOL_SCHEMAS + night.TOOL_SCHEMAS + lifts.TOOL_SCHEMAS + food.TOOL_SCHEMAS + mealplan.TOOL_SCHEMAS + coach.TOOL_SCHEMAS + trainer.TOOL_SCHEMAS + [mind.VOICE_SCHEMA, DIAGNOSTICS_SCHEMA])
+          + improvements.TOOL_SCHEMAS + music.TOOL_SCHEMAS + telephony.TOOL_SCHEMAS + health.TOOL_SCHEMAS + reminders.TOOL_SCHEMAS + timers.TOOL_SCHEMAS + cook.TOOL_SCHEMAS + gmail_tool.TOOL_SCHEMAS + email_threads.TOOL_SCHEMAS + asks.TOOL_SCHEMAS + night.TOOL_SCHEMAS + lifts.TOOL_SCHEMAS + food.TOOL_SCHEMAS + mealplan.TOOL_SCHEMAS + coach.TOOL_SCHEMAS + trainer.TOOL_SCHEMAS + dj.TOOL_SCHEMAS + [mind.VOICE_SCHEMA, DIAGNOSTICS_SCHEMA])
 
 _NEARBY = re.compile(r"\b(here|near\s+me|nearby|around\s+me|local(ly)?|in\s+my\s+(area|city|town))\b", re.I)
 # A question or an ask, after any "Hey Thursday," up front. Speech transcripts often
@@ -1022,7 +1023,8 @@ _MUSIC_ASK = re.compile(
     r"(?:(?:can|could|would|will)\s+you\s+|you\s+(?:gotta|got\s+to|have\s+to|should|need\s+to)\s+|let'?s\s+|"
     r"go\s+ahead\s+and\s+|i\s+(?:want|wanna)\s+(?:you\s+to\s+)?)?"
     r"(?:play|put\s+on|throw\s+on|blast|queue\s+up|restart|replay|skip|pause|resume|unpause)\b|"
-    r"\brun\s+it\s+back\b|\bone\s+more\s+time\b|\b(?:play|put)\s+(?:it|that|this|[\w']+(?:\s+[\w']+){0,5})\s+(?:on\s+)?again\b", re.I)
+    r"\brun\s+it\s+back\b|\bone\s+more\s+time\b|\b(?:play|put)\s+(?:it|that|this|[\w']+(?:\s+[\w']+){0,5})\s+(?:on\s+)?again\b|"
+    r"\b(?:dj|deejay)\b", re.I)  # "be my DJ", "DJ mode": the dj tool when DJ_MODE is on
 # A go-ahead with "come on" in front, which plain_yes doesn't take ("Come on, do it.").
 _GO_AHEAD = re.compile(r"^\W*(?:(?:come\s+on|c'?mon|yo|ok(?:ay)?|alright|please|man|dude|bro)\W+)*"
                        r"(?:do\s+it|go\s+ahead|go\s+for\s+it|hit\s+it|let'?s\s+go|send\s+it|yes|yeah|yep|please)\b", re.I)
@@ -1768,7 +1770,7 @@ _REMEMBERED_TOOLS = {"list_add", "list_show", "list_remove", "note_save", "note_
                      "alarm_cancel", "alarm_snooze", "calendar_create", "calendar_delete", "calendar_confirm",
                      "mission_start", "mission_abort", "watch_start", "watch_stop", "approval_list", "approval_decide",
                      "routine_start", "routine_stop", "send_to_phone", "improve_start", "call_place", "call_confirm",
-                     "light_set", "email_send", "email_confirm", "email_thread_stop", "email_thread_steer", "ask_answer", "night_mode", "lift_log", "lift_undo", "food_log", "food_undo", "weight_log", "meal_ate", "cook_step", "cook_stop", "cook_servings", "cook_adjust", "recipes_saved"}
+                     "light_set", "email_send", "email_confirm", "email_thread_stop", "email_thread_steer", "ask_answer", "night_mode", "lift_log", "lift_undo", "food_log", "food_undo", "weight_log", "meal_ate", "cook_step", "cook_stop", "cook_servings", "cook_adjust", "recipes_saved", "dj"}
 
 
 def _with_tool_calls(turns: list[dict]) -> list[dict]:
@@ -2611,7 +2613,8 @@ async def _stream_prompt(
         hold_first = True
         nudge = ("He's asking for music, the casual way a friend would. Call the tool now: music_play for a song, artist, "
                  "playlist or mood (for 'again', 'run it back' or 'restart', the song that's on or that you just played), "
-                 "music_control to pause, resume or skip. Then confirm in a few words from its result.")
+                 "music_control to pause, resume or skip" + ("; dj to be his DJ (a mixed set for a vibe, or a song, "
+                 "skip or steer during one)" if dj.DJ_MODE else "") + ". Then confirm in a few words from its result.")
     elif (not hold_first and not executed and mode in ("voice", "chat")
           and (plain_yes(user_prompt) or _GO_AHEAD.search(user_prompt)) and (claim := _last_claim(db, cid))):
         # "Do it, do it, go ahead." after "Restarting Midnight Confession now." that no tool did (2026-11-10).

@@ -1,0 +1,49 @@
+"""DJ mode by voice: her dj tool (dj.dj_tool), and his usual music words during a set (music_play, music_control)."""
+import pytest
+
+import dj
+import dj_mix
+import music
+from calendar_tool import TURN
+
+
+@pytest.fixture
+def owner(monkeypatch):
+    monkeypatch.setattr(dj, "DJ_MODE", True)
+    TURN.set({"user": "owner", "conversation": "c"})
+    music.DJ.update(on=False, stop=False, skip=False, requests=[], steer=[])
+    yield
+    music.DJ.update(on=False, stop=False, skip=False, requests=[], steer=[])
+
+
+def test_only_daniel(monkeypatch, owner):
+    TURN.set({"user": "guest", "conversation": "c"})
+    assert dj.dj_tool({"action": "start"}).error == "dj_mode_is_daniels_only"
+    TURN.set({"user": "owner", "conversation": "c"})
+    monkeypatch.setattr(dj, "DJ_MODE", False)
+    assert not dj.dj_tool({"action": "status"}).ok
+
+
+def test_nothing_to_steer_without_a_set(owner):
+    r = dj.dj_tool({"action": "skip"})
+    assert not r.ok and r.error.startswith("no_set")
+
+
+def test_skip_steer_and_stop_reach_the_set(monkeypatch, owner):
+    monkeypatch.setattr(dj_mix.Live, "on", property(lambda self: True))
+    assert dj.dj_tool({"action": "skip"}).ok and music.DJ["skip"]
+    assert dj.dj_tool({"action": "steer", "say": "more energy"}).ok and music.DJ["steer"] == ["more energy"]
+    assert dj.dj_tool({"action": "stop"}).ok and music.DJ["stop"]
+
+
+def test_his_usual_words_during_a_set(owner):
+    music.DJ["on"] = True
+    r = music.music_play({"query": "Levitating Dua Lipa"})
+    assert r.ok and r.data["dj_request"] and music.DJ["requests"] == ["Levitating Dua Lipa"]
+    assert music.music_control({"action": "next"}).ok and music.DJ["skip"]
+    assert music.music_control({"action": "pause"}).data["dj_set"] == "ended" and music.DJ["stop"]
+
+
+def test_the_tool_is_offered_only_when_dj_mode_is_on():
+    assert all(t["function"]["name"] == "dj" for t in dj.TOOL_SCHEMAS)
+    assert bool(dj.TOOL_SCHEMAS) == dj.DJ_MODE

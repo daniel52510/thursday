@@ -33,7 +33,7 @@ MAX_BYTES = 40 * 1024 * 1024  # a song's compressed audio; a 10-minute one at 16
 KEEP = 4                    # songs held in memory: the two decks, the next one, one back
 FETCH_TIMEOUT_S = 30.0
 RANGE_BYTES = 10 * 1024 * 1024  # per request: a song is usually one
-TRIES = 3
+TRIES = 5  # three in a row were refused once (Mr. Brightside, 2026-12-26)
 
 
 def allowed(user: dict | None) -> bool:
@@ -49,6 +49,7 @@ class Track:
     duration_s: float
     codec: str
     data: bytes  # the compressed audio as YouTube serves it (opus in webm, usually)
+    art: str = ""  # its cover
 
     async def pcm(self, start_s: float = 0.0) -> AsyncIterator[np.ndarray]:
         """The song from `start_s` as float32 blocks of FRAME_S, shape (n, CHANNELS). Closing the generator stops ffmpeg."""
@@ -78,6 +79,17 @@ class Track:
             if proc.returncode is None:
                 proc.kill()
             await proc.wait()
+
+    async def pcm16(self) -> np.ndarray:
+        """The whole song as int16, shape (n, CHANNELS): what a deck plays from (~40 MB for 3.5 minutes)."""
+        proc = await asyncio.create_subprocess_exec(
+            "ffmpeg", "-nostdin", "-loglevel", "error", "-i", "pipe:0", "-f", "s16le", "-ac", str(CHANNELS),
+            "-ar", str(RATE), "pipe:1", stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE)
+        out, err = await proc.communicate(self.data)
+        if proc.returncode:
+            raise RuntimeError(f"{self.video_id}: ffmpeg couldn't decode it ({err.decode(errors='replace')[:120]})")
+        return np.frombuffer(out[:len(out) // (2 * CHANNELS) * 2 * CHANNELS], dtype="<i2").reshape(-1, CHANNELS)
 
     async def decode(self, start_s: float = 0.0) -> np.ndarray:
         """The whole song (from `start_s`) at once: ~0.5 s for 3 minutes."""
@@ -122,7 +134,8 @@ async def _download(video_id: str) -> Track:
             return await _download_once(video_id)
         except httpx.HTTPStatusError as e:
             if e.response.status_code != 403 or attempt == TRIES:
-                raise
+                # Its address names his home IP: logs and errors get the status only.
+                raise RuntimeError(f"YouTube refused {video_id} ({e.response.status_code}) {attempt} times") from None
             logger.info("dj: %s refused (403), new address (try %d)", video_id, attempt + 1)
     raise AssertionError("unreachable")
 
@@ -149,7 +162,7 @@ async def _download_once(video_id: str) -> Track:
                 break  # the whole file (no ranges), or its last part
     artists = info.get("artists") or [info.get("artist") or info.get("uploader") or ""]
     track = Track(video_id, info.get("track") or info.get("title") or video_id, ", ".join(a for a in artists if a),
-                  float(info.get("duration") or 0), info.get("acodec") or "", bytes(buf))
+                  float(info.get("duration") or 0), info.get("acodec") or "", bytes(buf), info.get("thumbnail") or "")
     logger.info("dj: %s (%s) found in %d ms, fetched %.1f MB in %d ms", video_id, track.title,
                 (found - started) * 1000, len(buf) / 2**20, (time.monotonic() - found) * 1000)
     return track
@@ -180,3 +193,77 @@ if __name__ == "__main__":
         asyncio.run(_probe(" ".join(sys.argv[2:])))
     else:
         print(__doc__)
+
+
+# --- her tool (slice 4): "be my DJ", "play X next", "skip", "more energy" -----------------------------------------
+_loop: asyncio.AbstractEventLoop | None = None
+
+
+def bind(loop: asyncio.AbstractEventLoop) -> None:
+    """The server's loop: a set runs there, and her tool (in a thread) starts it there."""
+    global _loop
+    _loop = loop
+
+
+TOOL_SCHEMAS = [{"type": "function", "function": {
+    "name": "dj",
+    "description": "DJ mode: you mix his music like a club DJ, beat-matched, picking each next song yourself. "
+                   "start: a set for a vibe ('be my DJ', 'DJ a party', 'DJ something chill'). request: a song he wants "
+                   "next during a set. skip: on to the next song now. steer: 'more energy', 'bring it down', "
+                   "'surprise me', or a style to lean toward. stop: end the set. status: what's playing and why.",
+    "parameters": {"type": "object", "properties": {
+        "action": {"type": "string", "enum": ["start", "request", "skip", "steer", "stop", "status"]},
+        "vibe": {"type": "string", "description": "start: party, warm up, chill, focus, late night, or his words"},
+        "song": {"type": "string", "description": "request: the song (and artist)"},
+        "say": {"type": "string", "description": "steer: what he said"}},
+        "required": ["action"]}}}] if DJ_MODE else []
+
+
+def dj_tool(args: dict):
+    """The dj tool, from her tool's thread: the set itself runs on the server's loop (dj_mix.LIVE)."""
+    import dj_mix
+    import music
+    from reminders import _owner_turn
+    from tools import ToolResult
+    _, refused = _owner_turn("dj")
+    if refused or not DJ_MODE:
+        return ToolResult(ok=False, tool_name="dj", error="dj_mode_is_daniels_only")
+    action = str(args.get("action") or "status")
+    live = dj_mix.LIVE
+
+    def on_loop(coro, wait: float = 60.0):
+        if _loop is None:
+            raise RuntimeError("the server isn't ready")
+        return asyncio.run_coroutine_threadsafe(coro, _loop).result(wait)
+
+    def now() -> dict:
+        s = live.state()
+        p, n = s["playing"] or {}, s["next"] or {}
+        return {"playing": f"{p.get('artist', '')} - {p.get('title', '')}".strip(" -"), "why": s["why"],
+                "next": f"{n.get('artist', '')} - {n.get('title', '')}".strip(" -"), "vibe": s["vibe"],
+                "plays_on": {"satellite": "the speaker", "phone": "his iPhone", "mac": "the Mac"}[s["output"]]}
+    try:
+        if action == "start":
+            on_loop(live.start(str(args.get("vibe") or "party")))
+            return ToolResult(ok=True, tool_name="dj", data={"started": True, **now()})
+        if not live.on:
+            return ToolResult(ok=False, tool_name="dj", error="no_set: no DJ set is playing (start one)")
+        if action == "request":
+            song = " ".join(str(args.get("song") or "").split())
+            if not song:
+                return ToolResult(ok=False, tool_name="dj", error="which song?")
+            on_loop(live.request(song), 20.0)
+            return ToolResult(ok=True, tool_name="dj", data={"requested": song, "comes": "next, mixed in", **now()})
+        if action == "skip":
+            music.DJ["skip"] = True
+            return ToolResult(ok=True, tool_name="dj", data={"skipping": True, "comes_in": "on the next bar"})
+        if action == "steer":
+            said = " ".join(str(args.get("say") or "").split())
+            music.DJ["steer"].append(said)
+            return ToolResult(ok=True, tool_name="dj", data={"steering": said, "from": "the next song"})
+        if action == "stop":
+            music.DJ["stop"] = True
+            return ToolResult(ok=True, tool_name="dj", data={"stopped": True})
+        return ToolResult(ok=True, tool_name="dj", data=now())
+    except (RuntimeError, ValueError, TimeoutError) as exc:
+        return ToolResult(ok=False, tool_name="dj", error=str(exc)[:200])

@@ -51,6 +51,9 @@ OUTPUT = {"where": os.getenv("MUSIC_OUTPUT", "satellite")}  # "satellite", "mac"
 
 logger = logging.getLogger("thursday.voice")
 _taps: set = set()  # connected music taps (normally one)
+# DJ mode (dj_mix, Daniel only) playing its own mix: the tap is ignored meanwhile. "duck" is set while she talks on an
+# output that can't duck itself; "stop" ends the set (from a tool's thread: music_control pause).
+DJ: dict = {"on": False, "duck": False, "stop": False, "skip": False, "requests": [], "steer": []}
 # Is music playing, as far as our own commands know: no network, so a request can ask it on the spot
 # (agent_stream: a plain "volume to 50%" is music only while music plays). The cached state agrees when fresh.
 _playing = {"on": False}
@@ -264,6 +267,7 @@ TAP_RATE = 24000  # the satellites' player rate: what they (and a phone on the s
 TAP_FORMAT = {"rate": TAP_RATE, "channels": 1}
 PHONE_TICK_S = 0.02
 _phone_listeners: list[bytearray] = []  # one buffer per phone (bytearrays aren't hashable: a list)
+_mac_listeners: list[bytearray] = []    # DJ mode on the Mac Studio's speakers (mac/dj_player, /api/dj/mac-feed)
 
 
 def _phone_buffer_bytes() -> int:
@@ -636,6 +640,9 @@ def _follow_origin() -> str:
 
 def music_play(args: Dict[str, Any]) -> ToolResult:
     """Plays what he asked for, on the device he asked from."""
+    if DJ["on"] and str(args.get("kind") or "song") == "song" and str(args.get("query") or "").strip():
+        DJ["requests"].append(" ".join(str(args["query"]).split()))  # during a DJ set: his request, mixed in next
+        return ToolResult(ok=True, tool_name="music_play", data={"dj_request": args["query"], "comes": "next, mixed in"})
     result = _music_play(args)
     if result.ok:
         result.data["plays_on"] = {"satellite": "the speaker", "phone": "his iPhone", "mac": "the Mac"}[_follow_origin()]
@@ -678,6 +685,12 @@ def music_control(args: Dict[str, Any]) -> ToolResult:
     action = str(args.get("action") or "")
     commands = {"pause": "pause", "resume": "play", "next": "next", "previous": "previous", "volume_up": "volumeUp",
                 "volume_down": "volumeDown", "like": "toggleLike", "mute": "mute", "unmute": "unmute"}
+    if DJ["on"] and action in ("pause", "mute"):  # DJ mode's set (dj_mix) is the music now: it ends
+        DJ["stop"] = True
+        return ToolResult(ok=True, tool_name="music_control", data={"done": action, "dj_set": "ended"})
+    if DJ["on"] and action == "next":
+        DJ["skip"] = True
+        return ToolResult(ok=True, tool_name="music_control", data={"done": "next", "dj_set": "mixing into the next song"})
     try:
         restore = _duck["restore"]
         if action in ("set_volume", "volume_up", "volume_down") and restore is not None:
@@ -769,6 +782,37 @@ class _ToSatellite:
         return np.clip(np.round(out), -32768, 32767).astype("<i2").tobytes()
 
 
+def relay(frame: bytes, to_satellite: "_ToSatellite", heard: dict) -> None:
+    """Music (s16le in TAP_FORMAT: the tap's, or DJ mode's mix) to where it plays: the phone, or the satellites
+    while it isn't silent. `heard["loud_at"]` is when it last wasn't."""
+    from voice_ws import SATELLITES, SESSIONS  # on first use: voice_ws imports this module
+    if OUTPUT["where"] == "mac":
+        if DJ["on"]:  # the app plays the Mac's own music; DJ mode's mix goes to the Mac's player
+            for q in list(_mac_listeners):
+                q.extend(frame)
+                del q[:max(0, len(q) - _phone_buffer_bytes())]
+        return
+    if OUTPUT["where"] == "phone":
+        for q in list(_phone_listeners):
+            q.extend(frame)  # phone_stream paces it and fills silence between songs itself
+            del q[:max(0, len(q) - _phone_buffer_bytes())]
+        if apps := [s for s in SESSIONS if s.phone_music]:  # the app in voice mode: live, with her voice
+            if small := to_satellite(frame):
+                for s in apps:
+                    s.send_music(small)
+        return
+    frame = to_satellite(frame)
+    if not frame:
+        return
+    x = np.frombuffer(frame[: len(frame) // 2 * 2], dtype="<i2").astype(np.float32)
+    if len(x) and float(np.sqrt(np.mean(x * x))) > SILENT_RMS:
+        heard["loud_at"] = time.monotonic()
+    if time.monotonic() - heard["loud_at"] > TAP_SILENCE_S:
+        return  # paused or between songs: send nothing, the satellite's music fades out
+    for sat in list(SATELLITES) + [s for s in SESSIONS if s._stand and s not in SATELLITES]:
+        sat.send_music(frame)  # a phone in stand mode plays it too, ducked under her voice
+
+
 async def serve_tap(ws) -> None:
     """/ws/music-tap: the Mac's tap streams the app's sound; satellites get it while it isn't silent."""
     global _loop
@@ -780,8 +824,7 @@ async def serve_tap(ws) -> None:
     _taps.add(ws)
     logger.info("music tap connected")
     await ws.send_json({"mute": OUTPUT["where"] != "mac"})
-    from voice_ws import SATELLITES, SESSIONS  # on first use: voice_ws imports this module
-    loud_at = 0.0
+    heard = {"loud_at": 0.0}
     TAP_FORMAT.update(rate=TAP_RATE, channels=1)  # until it says otherwise: the old tap
     to_satellite = _ToSatellite(TAP_RATE, 1)
     try:
@@ -801,27 +844,8 @@ async def serve_tap(ws) -> None:
                     logger.warning("music tap: unreadable format message")
                 continue
             frame = msg.get("bytes")
-            if not frame or OUTPUT["where"] == "mac":
-                continue
-            if OUTPUT["where"] == "phone":
-                for q in list(_phone_listeners):
-                    q.extend(frame)  # phone_stream paces it and fills silence between songs itself
-                    del q[:max(0, len(q) - _phone_buffer_bytes())]
-                if apps := [s for s in SESSIONS if s.phone_music]:  # the app in voice mode: live, with her voice
-                    if small := to_satellite(frame):
-                        for s in apps:
-                            s.send_music(small)
-                continue
-            frame = to_satellite(frame)
-            if not frame:
-                continue
-            x = np.frombuffer(frame[: len(frame) // 2 * 2], dtype="<i2").astype(np.float32)
-            if len(x) and float(np.sqrt(np.mean(x * x))) > SILENT_RMS:
-                loud_at = time.monotonic()
-            if time.monotonic() - loud_at > TAP_SILENCE_S:
-                continue  # paused or between songs: send nothing, the satellite's music fades out
-            for sat in list(SATELLITES) + [s for s in SESSIONS if s._stand and s not in SATELLITES]:
-                sat.send_music(frame)  # a phone in stand mode plays it too, ducked under her voice
+            if frame and not DJ["on"]:  # DJ mode sends its own mix (dj_mix)
+                relay(frame, to_satellite, heard)
     finally:
         _taps.discard(ws)
         logger.info("music tap disconnected")
@@ -897,6 +921,9 @@ def duck() -> None:
         return
     if OUTPUT["where"] == "phone" and time.monotonic() - _listeners["web"] > LISTENER_S:
         return  # only the app listens (or nobody): lowering the Mac's volume would only reach it seconds late
+    if DJ["on"]:
+        DJ["duck"] = True  # the mix ducks itself (the app's volume isn't in it)
+        return
     try:
         now = _now(state())
         if now["playing"] and (now["volume"] or 0) > DUCK_VOLUME and _duck["restore"] is None:
@@ -908,6 +935,7 @@ def duck() -> None:
 
 def unduck() -> None:
     """The turn is over: the volume he had, unless he changed it meanwhile."""
+    DJ["duck"] = False
     level, _duck["restore"] = _duck["restore"], None
     if level is not None:
         try:

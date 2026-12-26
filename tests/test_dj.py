@@ -102,7 +102,8 @@ def test_a_refused_address_is_asked_for_again(monkeypatch):
     monkeypatch.setattr(dj.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(
         lambda req: httpx.Response(403) if next(refusals) else httpx.Response(206, content=body))))
     assert asyncio.run(dj.fetch("abcdefghijk")).data == body  # the third address worked
-    refusals = iter([True] * 3)
+    refusals = iter([True] * dj.TRIES)
     monkeypatch.setattr(dj, "_held", type(dj._held)())
-    with pytest.raises(httpx.HTTPStatusError):
+    with pytest.raises(RuntimeError, match="refused abcdefghijk") as err:
         asyncio.run(dj.fetch("abcdefghijk"))
+    assert "media.example" not in str(err.value)  # never the address: it names his home IP

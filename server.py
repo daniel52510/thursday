@@ -83,7 +83,8 @@ async def lifespan(app: FastAPI):
     on_heat = asyncio.create_task(diagnostics.watch_heat())  # a push to his phone if the Mac slows down for heat
     on_reminders = asyncio.create_task(reminders.run())  # due reminders: push, and out loud at home
     on_timers = asyncio.create_task(timers.run())  # her timers: the stand draws them, they ring when done
-    cook.bind(asyncio.get_running_loop())  # cook mode's steps reach his pages from her tools' threads
+    cook.bind(asyncio.get_running_loop())
+    __import__("dj").bind(asyncio.get_running_loop())  # DJ mode's sets run here; her dj tool starts them from a thread  # cook mode's steps reach his pages from her tools' threads
     on_proactive = asyncio.create_task(proactive.run())  # he speaks first: calendar, workouts, health, evening
     on_email = asyncio.create_task(email_threads.run())  # email conversations: replies toward his goal
     on_asks = asyncio.create_task(asks.run())  # he asks first: emails that want an answer, promises not kept
@@ -561,6 +562,118 @@ def cook_move(body: CookStepIn, user: dict = Depends(owner_only)):
     if not cook.move(body.move, body.step):
         raise HTTPException(404, "Not cooking")
     return cook.state()
+
+
+class DjPlayIn(BaseModel):
+    songs: list[str] = Field(min_length=1, max_length=50)  # YouTube Music ids, or names to search for
+
+
+def _dj_owner(user: dict = Depends(owner_only)) -> dict:
+    """DJ mode: his alone, and only while DJ_MODE is on (it breaks YouTube's terms)."""
+    import dj
+    if not dj.allowed(user):
+        raise HTTPException(404, "Not found")
+    return user
+
+
+@app.post("/api/dj/play")
+async def dj_play(body: DjPlayIn, user: dict = Depends(_dj_owner)):
+    """A set of songs, mixed (dj_mix): slice 3's way to try the mixer before she picks the songs."""
+    import dj_mix
+    try:
+        ids = [await dj_mix.find(" ".join(q.split())[:200]) for q in body.songs]
+        await dj_mix.LIVE.play(ids)
+    except (RuntimeError, ValueError) as exc:
+        raise HTTPException(409, str(exc)[:200])
+    return dj_mix.LIVE.state()
+
+
+class DjStartIn(BaseModel):
+    vibe: str = Field(default="party", max_length=80)
+
+
+class DjSayIn(BaseModel):
+    song: str = Field(default="", max_length=200)
+    say: str = Field(default="", max_length=200)
+
+
+@app.post("/api/dj/start")
+async def dj_start(body: DjStartIn, user: dict = Depends(_dj_owner)):
+    """Her set for a vibe: she picks every song (dj_set)."""
+    import dj_mix
+    try:
+        await dj_mix.LIVE.start(body.vibe)
+    except (RuntimeError, ValueError) as exc:
+        raise HTTPException(409, str(exc)[:200])
+    return dj_mix.LIVE.state()
+
+
+@app.post("/api/dj/request")
+async def dj_request(body: DjSayIn, user: dict = Depends(_dj_owner)):
+    import dj_mix
+    if not dj_mix.LIVE.on or not body.song.strip():
+        raise HTTPException(409, "No set playing" if not dj_mix.LIVE.on else "Which song?")
+    try:
+        await dj_mix.LIVE.request(" ".join(body.song.split()))
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)[:200])
+    return dj_mix.LIVE.state()
+
+
+@app.post("/api/dj/skip")
+async def dj_skip(user: dict = Depends(_dj_owner)):
+    import dj_mix
+    if not dj_mix.LIVE.on:
+        raise HTTPException(409, "No set playing")
+    dj_mix.LIVE.skip()
+    return dj_mix.LIVE.state()
+
+
+@app.post("/api/dj/steer")
+async def dj_steer(body: DjSayIn, user: dict = Depends(_dj_owner)):
+    import dj_mix
+    if not dj_mix.LIVE.on or not body.say.strip():
+        raise HTTPException(409, "No set playing" if not dj_mix.LIVE.on else "Say how")
+    return {**dj_mix.LIVE.state(), "understood": dj_mix.LIVE.steer(body.say)}
+
+
+@app.get("/api/dj/mac-feed")
+async def dj_mac_feed(request: Request):
+    """DJ mode's mix as raw s16le (music.TAP_FORMAT) for the Mac's own player (mac/dj_player), which holds the music
+    tap's token. Silent (nothing sent) unless a set plays with the output on the Mac."""
+    import hmac
+    import dj
+    import music
+    if not dj.DJ_MODE or not music.TAP_TOKEN or not hmac.compare_digest(
+            request.headers.get("x-music-tap-token", ""), music.TAP_TOKEN):
+        raise HTTPException(404, "Not found")
+
+    async def feed():
+        buf = bytearray()
+        music._mac_listeners.append(buf)
+        try:
+            while not await request.is_disconnected():
+                if buf:
+                    chunk = bytes(buf)
+                    del buf[:]
+                    yield chunk
+                await asyncio.sleep(0.02)
+        finally:
+            music._mac_listeners[:] = [b for b in music._mac_listeners if b is not buf]
+    return StreamingResponse(feed(), media_type="audio/L16")
+
+
+@app.post("/api/dj/stop")
+async def dj_stop(user: dict = Depends(_dj_owner)):
+    import dj_mix
+    await dj_mix.LIVE.stop()
+    return dj_mix.LIVE.state()
+
+
+@app.get("/api/dj")
+def dj_state(user: dict = Depends(_dj_owner)):
+    import dj_mix
+    return dj_mix.LIVE.state()
 
 
 @app.post("/api/cook/timer")
