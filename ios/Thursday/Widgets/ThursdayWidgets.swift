@@ -48,7 +48,7 @@ struct VoiceLiveActivity: Widget {
                             }
                         }
                         if context.state.line.isEmpty && !context.state.song.isEmpty {
-                            MusicRow(song: context.state.song, playing: context.state.playing, art: context.state.art)
+                            MusicRow(context.state)
                         }
                     }
                     .padding(.horizontal, 4)
@@ -76,19 +76,27 @@ enum Palette {
     static let orange = Color(red: 0xF0 / 255, green: 0x7A / 255, blue: 0x2B / 255)
 }
 
-/// The music on THURSDAY's card: the song, play/pause and next (the Mac's player, through the app).
+/// The music on THURSDAY's card: the song, play/pause and next (the Mac's player, through the app). During a DJ set the
+/// second line is what's next, and the set can be ended instead of paused. Two lines either way: iOS cuts a card at 160 points.
 struct MusicRow: View {
-    let song: String
-    let playing: Bool
-    var art = ""
+    let content: ThursdayActivity.ContentState
+    init(_ content: ThursdayActivity.ContentState) { self.content = content }
     @Environment(\.isLuminanceReduced) private var dimmed
 
     private var cover: UIImage? {
-        art.isEmpty ? nil : WidgetLink.artFile(art).flatMap { UIImage(contentsOfFile: $0.path) }
+        content.art.isEmpty ? nil : WidgetLink.artFile(content.art).flatMap { UIImage(contentsOfFile: $0.path) }
+    }
+
+    /// "Next: Slow Motion Rain", or nothing when it isn't a set or she hasn't chosen yet.
+    private var upNext: String {
+        guard content.dj else { return "" }
+        let next = Look.title(content.next)
+        if content.mixing { return next.isEmpty ? "Mixing…" : "Mixing into \(next)" }
+        return next.isEmpty ? "" : "Next: \(next)"
     }
 
     var body: some View {
-        let song = Look.song(song)
+        let song = Look.song(content.song), ink = dimmed ? Palette.muted : Palette.ink
         HStack(spacing: 11) {
             Group {
                 if let cover {
@@ -103,14 +111,28 @@ struct MusicRow: View {
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
-                Text(song.title).font(.system(size: 14, weight: .semibold)).foregroundStyle(dimmed ? Palette.muted : Palette.ink)
-                if !song.artist.isEmpty { Text(song.artist).font(.system(size: 12.5)).foregroundStyle(Palette.muted) }
+                if upNext.isEmpty || song.artist.isEmpty {
+                    Text(song.title).font(.system(size: 14, weight: .semibold)).foregroundStyle(ink)
+                } else {
+                    Text("\(Text(song.title).font(.system(size: 14, weight: .semibold)).foregroundStyle(ink))\(Text(" · " + song.artist).font(.system(size: 12.5)).foregroundStyle(Palette.muted))")
+                }
+                if !upNext.isEmpty {
+                    Text(upNext).font(.system(size: 12.5)).foregroundStyle(content.mixing ? ink : Palette.muted)
+                } else if !song.artist.isEmpty {
+                    Text(song.artist).font(.system(size: 12.5)).foregroundStyle(Palette.muted)
+                }
             }
             .lineLimit(1)
             .contentTransition(.opacity)
             Spacer(minLength: 4)
-            RoundButton(intent: MusicToggleIntent(), icon: playing ? "pause.fill" : "play.fill", label: playing ? "Pause" : "Play", main: false)
-            RoundButton(intent: MusicNextIntent(), icon: "forward.fill", label: "Next song", main: false)
+            if content.dj {
+                RoundButton(intent: EndSetIntent(), icon: "stop.fill", label: "End set", main: false)
+                RoundButton(intent: MusicNextIntent(), icon: "forward.fill", label: "Skip song", main: false)
+                    .disabled(content.mixing).opacity(content.mixing ? 0.4 : 1)
+            } else {
+                RoundButton(intent: MusicToggleIntent(), icon: content.playing ? "pause.fill" : "play.fill", label: content.playing ? "Pause" : "Play", main: false)
+                RoundButton(intent: MusicNextIntent(), icon: "forward.fill", label: "Next song", main: false)
+            }
         }
     }
 }
@@ -133,7 +155,7 @@ private extension ThursdayActivity.ContentState {
     func now(stale: Bool) -> Self {
         guard stale else { return self }
         var old = self
-        old.state = "paused"; old.line = ""; old.song = ""
+        old.state = "paused"; old.line = ""; old.song = ""; old.dj = false
         return old
     }
 }
@@ -151,7 +173,7 @@ struct LockView: View {
     /// timers (iOS counts them down itself), her thought, the next alarm, today's next event.
     private var standClock: some View {
         HorizonCard(moons: moons, hasMusic: !content.song.isEmpty, full: full, dimmed: dimmed) {
-            MusicRow(song: content.song, playing: content.playing, art: content.art)
+            MusicRow(content)
         }
     }
 
@@ -197,7 +219,7 @@ struct LockView: View {
             .frame(minHeight: 44)
             if music {
                 Hairline()
-                MusicRow(song: content.song, playing: content.playing, art: content.art)
+                MusicRow(content)
             }
         }
         .padding(.horizontal, 18)

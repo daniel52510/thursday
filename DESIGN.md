@@ -301,6 +301,17 @@ then it fades.
 **Settings** (2026-12-26): one list on `--bg`, rows grouped on `--surface` (radius 16, 46px tall), each showing what it's set to and opening its
 own page with a back button and a serif title. A choice between two is two rows with a check, not a switch. Sans everywhere; mono only for a token.
 
+**DJ mode** (2026-12-26): its own small palette, set on `dialog.dj` and used nowhere else. Paper `#F4F1EA`, ink `#1F1E1C`, muted `#6B6A65`,
+hairlines `#E4DFD4`; dark `#1B1A18` with ivory. One accent, clay `#D97757`, for the main button, the crossfader and the beat only, with ink on it, never
+white (5.3:1). Song titles and her lines in Newsreader, controls in Inter, tabular numbers. Hairlines, no cards or shadows; fades of 250 ms. Two decks:
+Now on the left, Next on the right, the crossfader under both covers. The knob is grey while one song plays and clay during a mix, and moves with the
+mix itself; the bass line below it changes sides at the middle. The beat is a 2px clay line round the playing cover that fades between beats, every other
+beat above 130 BPM; none with reduced motion. Her reason in italic Newsreader 19. Slow to change, never a flash. Under the decks: Steer her (three
+pills and a line for his own words; only in a set she picks), Up next with his requests marked and an X on each row, and Add a song. Skip song and End
+set stay at the bottom, both outlined. What he does shows at once, and a short line says what came of it. On the lock screen card the music row keeps its
+two lines: song and artist, then "Next: …" or "Mixing into …". Its pause becomes End set (a stop square), since a set can't be paused; no clay there. For the
+owner only, and hidden unless `GET /api/dj` answers 200. Never add sharing or downloading.
+
 ### Chat mode
 Sidebar 280px (`--surface`): new conversation, Today / Missions / This week, user chip
 with role. Thread max-width 760px. User messages: `--surface` bubble, radius 14/14/4/14.

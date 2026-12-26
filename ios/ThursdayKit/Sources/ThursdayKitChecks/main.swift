@@ -265,5 +265,20 @@ let noise = AacMusic()
 for _ in 0..<40 { _ = noise.feed(Data(repeating: 7, count: 200)) }
 check(noise.failed, "something that isn't AAC is noticed")
 
+// ---- a DJ set on the lock screen ----
+func djSet(_ json: String) -> DJSet? { (try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]).flatMap { DJSet($0) } }
+let playingSet = djSet(#"{"on":true,"playing":{"title":"Paper Lanterns","artist":"Mira Holt","art":"https://a/b.jpg","beat_period_s":0.5},"next":{"title":"Slow Motion Rain","artist":"The Night Ferries"},"mixing":null,"queue":[]}"#)!
+check(playingSet.song == "Paper Lanterns · Mira Holt" && playingSet.next == "Slow Motion Rain" && playingSet.art == "https://a/b.jpg" && !playingSet.mixing, "a set: the song and what's next")
+check(playingSet.lookAgain == 4, "looked at every 4 s")
+let mixingSet = djSet(#"{"on":true,"playing":{"title":"A","beat_period_s":0.5},"next":{"title":"B"},"mixing":{"mode":"mix","progress":0.75,"beats":16}}"#)!
+check(mixingSet.mixing && abs(mixingSet.lookAgain - 2.3) < 0.01, "a mix with 2 s to go is looked at just after it ends (\(mixingSet.lookAgain))")
+check(djSet(#"{"on":true,"playing":{"title":"A"},"mixing":{"mode":"cut"}}"#)!.lookAgain == 2, "a mix without numbers: 2 s")
+check(djSet(#"{"on":true,"playing":{"title":"A","beat_period_s":0.5},"mixing":{"progress":1,"beats":16}}"#)!.lookAgain == 0.5, "never faster than twice a second")
+check(djSet(#"{"on":true,"playing":{"title":"A"},"next":null,"queue":[{"title":"C","requested":true}]}"#)!.next == "C", "nothing cued yet: his request is what's next")
+let oldSet = djSet(#"{"on":true,"playing":"Mira Holt - Rain - Live","next":"Ode - Marble"}"#)!
+check(oldSet.title == "Rain - Live" && oldSet.artist == "Mira Holt" && oldSet.next == "Marble", "songs as text, from an older server")
+check(djSet(#"{"on":true,"playing":null}"#)!.song.isEmpty && djSet(#"{"on":false,"playing":{"title":"A"}}"#)!.title.isEmpty, "getting ready, and over: no song")
+check(djSet(#"{"detail":"Not Found"}"#) == nil, "not the DJ's answer")
+
 print(failures == 0 ? "ALL \(passes) CHECKS PASSED" : "\(failures) FAILED, \(passes) passed")
 exit(failures == 0 ? 0 : 1)

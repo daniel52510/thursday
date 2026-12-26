@@ -39,6 +39,8 @@ final class PhoneMusic {
     private(set) var on = false
     /// Paused by him: silent at once, while the Mac's own pause is on its way here.
     private var hushedAt: Date?
+    /// What's playing is a DJ set: a skip is a mix to hear, not something to hide, and a pause ends it.
+    var mixed = false
     /// Skipping or moving in the song: silent from the tap until the new place gets here.
     private var skipping: Task<Void, Never>?
 
@@ -114,6 +116,7 @@ final class PhoneMusic {
     }
 
     func hush(_ quiet: Bool) {
+        if quiet, mixed { return setEnded() }  // (staying silent would mute the start of his next set)
         hushedAt = quiet ? Date() : nil
         setVolume()
     }
@@ -125,8 +128,22 @@ final class PhoneMusic {
 
     /// He tapped next, previous or a place in the song: the old one stops now, not when the stream gets there.
     func skip() {
-        guard on else { return }
+        guard on, !mixed else { return }
         comeBack(after: 5)  // whatever happens to the command
+    }
+
+    /// He ended the set: silent now, and only for as long as its last seconds are still on their way.
+    func setEnded() {
+        guard on else { return }
+        comeBack(after: 4)
+    }
+
+    /// How long after the Mac this iPhone is heard, about: what's waiting here, the encoder, and the headphones' own delay.
+    /// The DJ page's beat goes by it. nil while nothing plays here.
+    var late: Double? {
+        guard on, state == "playing" || viaVoice else { return nil }
+        let waiting = viaVoice ? voiceAhead() + 0.2 : live.map { $0.lag + 0.05 } ?? 3
+        return min(6, waiting + AVAudioSession.sharedInstance().outputLatency)
     }
 
     /// The Mac took it: what's still on its way is the old place, then it's heard again.

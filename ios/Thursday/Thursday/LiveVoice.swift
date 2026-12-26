@@ -88,7 +88,7 @@ final class LiveVoice {
 
     /// The stand's chips: alarm, timers, music, her thought.
     func stand(alarm: String? = nil, event: String? = nil, eventTime: String? = nil, timers: [ThursdayActivity.Countdown]? = nil, song: String? = nil, playing: Bool? = nil,
-               art: String? = nil, thought: Bool? = nil) {
+               art: String? = nil, thought: Bool? = nil, dj: Bool? = nil, next upcoming: String? = nil, mixing: Bool? = nil) {
         var next = content
         if let playing { next.playing = playing }
         if let alarm { next.alarm = alarm }
@@ -98,6 +98,9 @@ final class LiveVoice {
         if let song { next.song = String(song.prefix(120)) }
         if let art { next.art = art }
         if let thought { next.thought = thought }
+        if let dj { next.dj = dj }
+        if let upcoming { next.next = String(upcoming.prefix(80)) }
+        if let mixing { next.mixing = mixing }
         guard next != content else { return }
         content = next
         guard let activity else { return }
