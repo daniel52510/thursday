@@ -310,7 +310,7 @@ def _share_seen(key: str) -> bool:
         return bool(conn.execute("SELECT 1 FROM proactive_seen WHERE key = ?", (key,)).fetchone())
 
 
-def share_pick() -> dict | None:
+def share_pick(db=None, now: datetime | None = None) -> dict | None:
     """What she'd share right now: {"kind", "what", "mark"}; None when there's nothing new."""
     import mind
     if m := mind.unshared_made():
@@ -318,9 +318,9 @@ def share_pick() -> dict | None:
                 f"it; ask if he wants to hear it):\n{m['content']}",
                 "mark": lambda: mind.mark_made_offered(m["day"], m["title"])}
     j = next(iter(mind._load_list(mind.JOURNAL_PATH)), None)
-    if j and j.get("tell_him") and not j.get("told"):
-        return {"kind": "journal", "what": j["tell_him"], "mark": lambda: mind.mark_journal_told(j["day"])}
-    t = next((t for t in mind.load_thoughts() if not t.get("shared")), None)
+    t = next(iter(mind.fresh_thoughts(db, now=now)), None)  # first: it notices what she has told him, and her journal goes by that
+    if tell := mind.to_tell(j, now):
+        return {"kind": "journal", "what": tell, "mark": lambda: mind.mark_journal_told(j["day"])}
     if t:
         return {"kind": "thought", "what": f"Something you read and can't stop thinking about ({t['topic']}): "
                 f"{t['thought']}", "mark": lambda: mind.mark_thought_shared(t["topic"])}
@@ -356,7 +356,7 @@ async def share_rule(now: datetime) -> None:
         return
     idle = [s for s in voice_ws.SATELLITES if s.state == "idle"]
     on_stand = bool(voice_ws._his_stands(OWNER))  # his phone on its stand: a dot there instead of words in the room
-    if not (idle or on_stand) or not (pick := await asyncio.to_thread(share_pick)):
+    if not (idle or on_stand) or not (pick := await asyncio.to_thread(share_pick, db, now)):
         return
     line = await asyncio.to_thread(share_line, pick)
     if not line:
@@ -475,7 +475,7 @@ def evening_reason(db, now: datetime) -> tuple[str, str] | None:
         return key, f"{note}\nYou're thinking about him."
     key = f"late:{now.date().isoformat()}"
     if (now.hour, now.minute) >= LATE_CHECK_FROM and not _share_seen(key):
-        notes = "\n\n".join(n for n in (mind.journal_feelings(), mind.thoughts_note(), note) if n)
+        notes = "\n\n".join(n for n in (mind.thoughts_note(db, now=now), mind.journal_feelings(), note) if n)
         return key, f"It's late and the house is quiet. What's on your mind:\n{notes or '(a quiet day)'}"
     return None
 

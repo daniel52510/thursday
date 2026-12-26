@@ -53,12 +53,37 @@ final class LiveVoice {
         if let stand { next.stand = stand }
         if state == "listening" && line == nil { next.line = "" }
         if let state, ["wake", "waiting", "paused", "offline"].contains(state) { next.line = "" }
+        if next.state != content.state { next.levels = [] }
         guard next != content else { return }
         next.turn = (next.turn + 1) % 5
         content = next
         guard let activity else { return }
         let until = stale
         Task { await activity.update(.init(state: next, staleDate: until)) }
+    }
+
+    var state: String { content.state }
+    private var waving = false
+    private(set) var waves = 0, slowestWave = 0.0  // for the log: whether iOS keeps up
+
+    /// The bars, about twice a second while someone talks. One at a time: if iOS is slow, the next is skipped, so her state
+    /// and the Stop button never queue behind them.
+    func wave(_ levels: [Int]) {
+        guard let activity, !waving, levels != content.levels else { return }
+        content.levels = levels
+        waving = true
+        let now = content, until = stale, began = Date()
+        Task {
+            await activity.update(.init(state: now, staleDate: until))
+            waving = false
+            waves += 1
+            slowestWave = max(slowestWave, -began.timeIntervalSinceNow)
+        }
+    }
+
+    func wavesDone() -> (count: Int, slowest: Double) {
+        defer { waves = 0; slowestWave = 0 }
+        return (waves, slowestWave)
     }
 
     /// The stand's chips: alarm, timers, music, her thought.

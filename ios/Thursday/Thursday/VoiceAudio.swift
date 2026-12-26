@@ -37,6 +37,8 @@ final class VoiceAudio: @unchecked Sendable {
     /// He paused or skipped: silent at the tap, before the Mac's sound catches up (PhoneMusic.onVolume).
     var musicHushed = false { didSet { setMusicVolume() } }
     private var pending = 0, ended = false, started = false, generation = 0
+    /// Her pieces that came while the engine was being swapped: played, in order, once the new one is up.
+    private var heldVoice: [AVAudioPCMBuffer] = []
     private var ping: AVAudioPlayer?, thinking: AVAudioPlayer?
     private var alarms: [String: AVAudioPCMBuffer] = [:]
 
@@ -48,6 +50,11 @@ final class VoiceAudio: @unchecked Sendable {
     /// phone locked iOS may not let a stopped one start again. While it waits, other apps keep their sound, and
     /// Bluetooth headphones keep their good quality (their own mic would turn it into a phone call's).
     private(set) var waiting = false
+    /// The plain mic, no echo cancellation. With it on, iOS treats the phone as on a call for as long as it runs: with
+    /// THURSDAY only waiting, the volume buttons no longer moved other apps' sound (2026-12-26). So it's on only from
+    /// just before she speaks (aboutToSpeak) until the conversation is over (rest).
+    private var plain = false
+    private var wantsEcho: Bool { !plain && !Self.onBluetooth }
     var running: Bool { graph?.engine.isRunning == true }
 
     /// Throws when iOS doesn't give us the audio, and CancellationError when a stop (or a newer start) came meanwhile.
@@ -60,16 +67,18 @@ final class VoiceAudio: @unchecked Sendable {
             stop(restore: false)
         }
         waiting = wait || woken
-        let mine = turn.add(), shared = waiting
+        plain = wait
+        let mine = turn.add(), shared = waiting, echo = wantsEcho
         wanted = true
         interrupted = AudioHold.shared.held
         do {
-            let fresh = try await onQueue { try self.build(mine, shared: shared) }
+            let fresh = try await onQueue { try self.build(mine, shared: shared, echo: echo) }
             guard turn.value == mine else {
                 Self.queue.async { fresh.tearDown() }
                 throw CancellationError()
             }
             adopt(fresh)
+            if plain != wait { restart("echo cancellation \(wantsEcho ? "on" : "off"): it changed while starting") }
         } catch {
             if turn.value == mine {
                 wanted = false
@@ -88,7 +97,7 @@ final class VoiceAudio: @unchecked Sendable {
     /// (2026-12-24: 18 plain retries in a row all stayed silent): 1 as is; 2 after letting go of iOS's audio
     /// altogether; 3 also without echo cancellation (she may hear herself on the speaker, but voice works). Bluetooth
     /// headphones start without it: with it, iOS kept stopping the engine there (his log), and they don't echo. On the queue.
-    private func build(_ mine: Int, shared: Bool) throws -> VoiceGraph {
+    private func build(_ mine: Int, shared: Bool, echo: Bool) throws -> VoiceGraph {
         var failure: Error = CancellationError(), released = false
         defer { if released { DispatchQueue.main.async { self.onReleased?() } } }
         VoiceLog.write("audio: before: \(Self.sessionReport)")
@@ -108,7 +117,7 @@ final class VoiceAudio: @unchecked Sendable {
                 try? session.setAllowHapticsAndSystemSoundsDuringRecording(true)  // iOS mutes haptics while the mic is on
                 try session.setActive(true)
             }
-            let graph = VoiceGraph(attempt: attempt, echoCancel: attempt < 3 && !Self.onBluetooth, onMic: { [weak self] in self?.mic($0) },
+            let graph = VoiceGraph(attempt: attempt, echoCancel: echo && attempt < 3 && !Self.onBluetooth, onMic: { [weak self] in self?.mic($0) },
                                    onOut: { [weak self] in self?.outLevel = Self.level($0) })
             do {
                 try ready.get()
@@ -130,24 +139,38 @@ final class VoiceAudio: @unchecked Sendable {
         shared ? [.defaultToSpeaker, .allowBluetoothA2DP, .mixWithOthers] : [.defaultToSpeaker, .allowBluetoothHFP, .allowBluetoothA2DP]
     }
 
-    /// The conversation is over and it goes back to waiting: nothing of it left to play, the engine as it is.
+    /// She'll speak soon (he has finished his question): echo cancellation on, so he can talk over her. The swap takes about
+    /// 0.7 s on his iPhone, while she thinks; words of hers that come sooner wait for it.
+    @MainActor
+    func aboutToSpeak() { setPlain(false) }
+
+    @MainActor
+    private func setPlain(_ on: Bool) {
+        guard plain != on else { return }
+        plain = on
+        guard wanted, let graph, graph.echoCancel != wantsEcho else { return }
+        restart("echo cancellation \(wantsEcho ? "on: she's about to speak" : "off: only waiting")")
+    }
+
+    /// The conversation is over and it goes back to waiting: nothing of it left to play, and the plain mic again.
     @MainActor
     func rest() {
         stopVoice()
         musicHeld = []; musicEnds = 0
         musicGain = 1; voiceGain = 1
         thinking?.stop()
-        guard let graph else { return }
+        let share = !waiting
+        waiting = true
+        guard let graph else { return setPlain(true) }  // in the middle of a swap: another follows it
         graph.voice.volume = 1
         graph.music.stop()
         setMusicVolume()
-        let share = !waiting
-        waiting = true
         Self.queue.async {
             _ = graph.play(graph.music)
             // A route this changes stops the engine, and the observer starts it again.
             if share { try? AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: .default, options: Self.options(shared: true)) }
         }
+        setPlain(true)
     }
 
     /// It should be running and isn't, and nobody says why: once more.
@@ -184,27 +207,29 @@ final class VoiceAudio: @unchecked Sendable {
 
     /// The same engine again; if it doesn't come back, a new one; if that doesn't either, onFailed.
     @MainActor
-    private func restart() {
+    private func restart(_ why: String = "stopped by iOS (route change or call), starting it again") {
         guard wanted, !interrupted else { return }  // during a call: when it ends
-        VoiceLog.write("audio: stopped by iOS (route change or call), starting it again")
+        VoiceLog.write("audio: \(why)")
         guard !restarting else { again = true; return }
         restarting = true
-        let mine = turn.value
+        let mine = turn.value, was = plain
         Task { @MainActor in
             await self.bringBack(mine)
             self.restarting = false
             let more = self.again
             self.again = false
-            if more, self.graph?.engine.isRunning != true { self.restart() }
+            // Stopped again meanwhile, or the conversation ended (or began) in the middle of the swap.
+            if more && self.graph?.engine.isRunning != true || self.plain != was { self.restart() }
+            if !self.restarting { self.playHeld() }
         }
     }
 
     @MainActor
     private func bringBack(_ mine: Int) async {
-        let old = graph
+        let old = graph, echo = wantsEcho
         if let old, (try? await onQueue({ () throws -> Void in
-            // Headphones in or out: echo cancellation has to follow, on a new engine.
-            if old.echoCancel == Self.onBluetooth { throw VoiceGraph.Failure.silent }
+            // Headphones in or out, or she's about to speak: echo cancellation has to follow, on a new engine.
+            if old.echoCancel != echo { throw VoiceGraph.Failure.silent }
             try old.resume()
         })) != nil { return }
         guard turn.value == mine, !interrupted else { return }
@@ -213,7 +238,7 @@ final class VoiceAudio: @unchecked Sendable {
         do {
             let fresh = try await onQueue {
                 old?.tearDown()
-                return try self.build(mine, shared: shared)
+                return try self.build(mine, shared: shared, echo: echo)
             }
             guard turn.value == mine else {
                 Self.queue.async { fresh.tearDown() }
@@ -288,13 +313,15 @@ final class VoiceAudio: @unchecked Sendable {
     /// One WAV piece of her reply, queued after what's playing; its length (for the page's captions).
     @MainActor
     func playVoice(_ piece: WAVPiece) -> Double {
-        guard graph != nil, let buffer = convert(piece) else { return 0 }
+        guard graph != nil || restarting, let buffer = convert(piece) else { return 0 }
         schedule(buffer)
         return Double(buffer.frameLength) / Self.rate
     }
 
     @MainActor
     private func schedule(_ buffer: AVAudioPCMBuffer) {
+        aboutToSpeak()  // an alarm, a reminder: nobody was thinking first
+        guard !restarting else { heldVoice.append(buffer); return }
         guard let graph else { return }
         let gen = generation
         pending += 1
@@ -311,6 +338,16 @@ final class VoiceAudio: @unchecked Sendable {
         }
     }
 
+    /// The swap is done. If it gave no engine, they're dropped, and the reply still ends for the server.
+    @MainActor
+    private func playHeld() {
+        let buffers = heldVoice
+        guard !buffers.isEmpty else { return }
+        heldVoice = []
+        buffers.forEach(schedule)
+        checkDrained()
+    }
+
     /// The server's audio_end: once everything queued has played, the reply is over.
     @MainActor
     func markEnd() {
@@ -320,7 +357,7 @@ final class VoiceAudio: @unchecked Sendable {
 
     @MainActor
     private func checkDrained() {
-        guard ended, pending == 0 else { return }
+        guard ended, pending == 0, heldVoice.isEmpty else { return }
         ended = false
         started = false
         onDrained?()
@@ -330,6 +367,7 @@ final class VoiceAudio: @unchecked Sendable {
     @MainActor
     func stopVoice() {
         generation += 1
+        heldVoice = []
         if let graph {
             graph.voice.stop()
             Self.queue.async { [weak self] in  // ready for her next words
@@ -408,7 +446,7 @@ final class VoiceAudio: @unchecked Sendable {
     @MainActor
     func playAlarm(_ wav: Data, name: String, gain: Double) -> Double {
         if alarms[name] == nil, let piece = WAVPiece(wav), let buffer = convert(piece) { alarms[name] = buffer }
-        guard graph != nil, let buffer = alarms[name], gain > 0 else { return 0 }
+        guard graph != nil || restarting, let buffer = alarms[name], gain > 0 else { return 0 }
         let copy = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: buffer.frameLength)!
         copy.frameLength = buffer.frameLength
         for i in 0..<Int(buffer.frameLength) { copy.floatChannelData![0][i] = buffer.floatChannelData![0][i] * Float(gain) }
