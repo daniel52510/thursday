@@ -14,7 +14,8 @@ final class VoiceGraph: @unchecked Sendable {
     private let onMic: (AVAudioPCMBuffer) -> Void
     private let onOut: (AVAudioPCMBuffer) -> Void
     private let rendered = Counter(), heard = Counter()
-    /// Which try this is (1 to 3), and whether iOS's echo cancellation is on: off only when nothing else worked.
+    /// Which try this is (1 to 3), and whether iOS's echo cancellation is on: off while it only waits, on Bluetooth,
+    /// or when nothing else worked.
     let attempt: Int, echoCancel: Bool
 
     init(attempt: Int, echoCancel: Bool, onMic: @escaping (AVAudioPCMBuffer) -> Void, onOut: @escaping (AVAudioPCMBuffer) -> Void) {
@@ -62,6 +63,7 @@ final class VoiceGraph: @unchecked Sendable {
         engine.inputNode.removeTap(onBus: 0)
         engine.mainMixerNode.removeTap(onBus: 0)
         engine.stop()
+        if echoCancel { try? engine.inputNode.setVoiceProcessingEnabled(false) }  // iOS's call volume goes with it, now
     }
 
     /// For the log: whether the engine says it runs, and what has really moved in and out.

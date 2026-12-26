@@ -502,6 +502,7 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
             case "playback_started", "playback_ended": return  // this side plays her voice, so it says these
             case "stand":
                 stand = obj["on"] as? Bool ?? false
+                if stand { audio.aboutToSpeak() }  // a stand hears him over the Mac's music, which plays here
                 live.update(state: serverState == "idle" ? restingState : nil, stand: stand)
                 updateGate()
                 Task { await syncBackups() }
@@ -582,6 +583,7 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
         case .state(let next):
             let previous = serverState
             serverState = next.rawValue
+            if next == .thinking || next == .speaking { audio.aboutToSpeak() }
             live.update(state: next == .idle ? restingState : next.rawValue)
             audio.duckMusic([.listening, .thinking, .speaking].contains(next) ? 0.15 : 1)  // the music under her and him, as the page does (MUSIC_DUCK)
             // In the background nobody's there to say "listen again" after her reply: a follow-up window, as the
