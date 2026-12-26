@@ -177,3 +177,51 @@ def test_on_the_mac_the_mix_goes_to_the_mac_player_only_during_a_set(monkeypatch
     monkeypatch.setitem(music.DJ, "on", True)
     music.relay(b"\x01\x00" * 4, music._ToSatellite(R, 2), {"loud_at": 0.0})
     assert bytes(buf) == b"\x01\x00" * 4
+
+
+def _live_with(queue, requests=()):
+    import dj_set
+    live = mix.Live()
+    live.queue = list(queue)
+    live.set = dj_set.Set("party")
+    live.set.requests = list(requests)
+    return live
+
+
+def test_up_next_has_titles_and_a_song_can_come_out(monkeypatch):
+    monkeypatch.setattr(mix, "_meta", {"aaaaaaaaaaa": {"title": "Levitating", "artist": "Dua Lipa", "art": "x"}})
+    monkeypatch.setattr(mix.dj_ears, "saved", lambda vid: None)
+    live = _live_with(["aaaaaaaaaaa", "bbbbbbbbbbb"], requests=["ccccccccccc"])
+    q = live.state()["queue"]
+    assert [(x["video_id"], x["title"], x["requested"]) for x in q] == [
+        ("ccccccccccc", "", True), ("aaaaaaaaaaa", "Levitating", False), ("bbbbbbbbbbb", "", False)]
+    assert live.remove("aaaaaaaaaaa") and live.remove("ccccccccccc") and not live.remove("zzzzzzzzzzz")
+    assert live.queue == ["bbbbbbbbbbb"] and live.set.requests == [] and "aaaaaaaaaaa" in live.set.passed
+
+
+def test_the_cued_song_can_come_out_before_it_mixes_in(monkeypatch):
+    live = mix.Live()
+    a, b = _song(120.0, 40, 0), _song(121.0, 40, 1)
+    b.vid = "bbbbbbbbbbb"
+    live.engine.cue(a)
+    live.engine.cue(b)
+    monkeypatch.setattr(live, "_load_next", lambda: None)
+    assert live.remove("bbbbbbbbbbb") and live.engine.b is None
+
+
+def test_during_a_set_the_lock_screen_gets_the_djs_song(monkeypatch):
+    live = mix.Live()
+    a = _song(120.0, 40, 0)
+    a.p.update(title="Levitating", artist="Dua Lipa")
+    a.art = "cover"
+    live.engine.cue(a)
+    monkeypatch.setattr(mix.Live, "on", property(lambda self: True))
+    now = live.now_playing()
+    assert now["dj"] and now["playing"] and (now["title"], now["artist"], now["art"]) == ("Levitating", "Dua Lipa", "cover")
+    assert now["duration"] == pytest.approx(40, abs=0.1) and now["progress"] == 0.0
+
+
+def test_the_energy_line():
+    curve = mix.energy_curve([-40.0] * 10 + [-8.0] * 60 + [-20.0] * 10)
+    assert len(curve) == 40 and curve[0] == 0.0 and max(curve) == 1.0 and 0 < curve[-1] < 1
+    assert mix.energy_curve([]) == []

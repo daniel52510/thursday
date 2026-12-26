@@ -603,8 +603,8 @@ async def dj_start(body: DjStartIn, user: dict = Depends(_dj_owner)):
     import dj_mix
     try:
         await dj_mix.LIVE.start(body.vibe)
-    except (RuntimeError, ValueError) as exc:
-        raise HTTPException(409, str(exc)[:200])
+    except Exception as exc:  # the app, YouTube or a song: say what, never a bare 500
+        raise HTTPException(409, f"Couldn't start the set: {type(exc).__name__}: {exc}"[:200])
     return dj_mix.LIVE.state()
 
 
@@ -617,6 +617,20 @@ async def dj_request(body: DjSayIn, user: dict = Depends(_dj_owner)):
         await dj_mix.LIVE.request(" ".join(body.song.split()))
     except ValueError as exc:
         raise HTTPException(404, str(exc)[:200])
+    return dj_mix.LIVE.state()
+
+
+class DjRemoveIn(BaseModel):
+    video_id: str = Field(min_length=11, max_length=11, pattern=r"^[A-Za-z0-9_-]{11}$")
+
+
+@app.post("/api/dj/remove")
+async def dj_remove(body: DjRemoveIn, user: dict = Depends(_dj_owner)):
+    import dj_mix
+    if not dj_mix.LIVE.on:
+        raise HTTPException(409, "No set playing")
+    if not dj_mix.LIVE.remove(body.video_id):
+        raise HTTPException(404, "Not in Up next")
     return dj_mix.LIVE.state()
 
 
@@ -793,6 +807,9 @@ class MusicControlIn(BaseModel):
 @app.get("/api/music/now")
 async def music_now_api(user: dict = Depends(admin_only)):
     import music
+    if music.DJ["on"]:  # DJ mode is the music now (YouTube Music Desktop is paused)
+        import dj_mix
+        return dj_mix.LIVE.now_playing()
     try:
         return await asyncio.to_thread(music.now_playing)
     except Exception as exc:
@@ -866,11 +883,13 @@ async def music_stream_api(app: bool = False, kbps: int | None = Query(default=N
 
 
 @app.get("/api/music/hls/index.m3u8")
-async def music_hls_playlist(app: bool = False, user: dict = Depends(admin_only)):
-    """ "This iPhone" as HLS, how iOS plays live audio (music.hls_touch); the segments are next to it."""
+async def music_hls_playlist(app: bool = False, kbps: int | None = Query(default=None, ge=32, le=320),
+                             user: dict = Depends(admin_only)):
+    """ "This iPhone" as HLS, how iOS plays live audio (music.hls_touch); the segments are next to it. kbps as for
+    /api/music/stream (96 on cellular); one segmenter for all, so a new bitrate restarts it."""
     import music
     music.heard_by(app=app)  # the app ducks its own copy; Safari needs the Mac's volume lowered (music.duck)
-    if not await music.hls_touch():
+    if not await music.hls_touch(kbps):
         raise HTTPException(503, "The music stream didn't start")
     with open(os.path.join(music.HLS_DIR, "index.m3u8"), "rb") as f:
         body = f.read()

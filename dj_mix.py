@@ -277,15 +277,31 @@ async def deck(video_id: str) -> Deck:
     return Deck({**profile, "art": track.art}, await track.pcm16())
 
 
+_meta: dict[str, dict] = {}  # id -> {"title", "artist", "art"} of songs he named, for "Up next"
+
+
 async def find(query: str) -> str:
-    """A YouTube Music id for a song he names (an id passes straight through)."""
+    """A YouTube Music id for a song he names (an id passes straight through); its title and artist are kept."""
     if len(query) == 11 and " " not in query:
+        if query not in _meta and (known := dj_ears.saved(query)):
+            _meta[query] = {"title": known["title"], "artist": known["artist"], "art": known.get("art", "")}
         return query
     from ytmusicapi import YTMusic
     hits = await asyncio.to_thread(YTMusic().search, query, filter="songs", limit=1)
     if not hits:
         raise ValueError(f"no song found for {query!r}")
-    return hits[0]["videoId"]
+    h = hits[0]
+    _meta[h["videoId"]] = {"title": h.get("title") or "", "art": (h.get("thumbnails") or [{}])[-1].get("url", ""),
+                           "artist": ", ".join(a["name"] for a in h.get("artists") or [])}
+    return h["videoId"]
+
+
+def _about(vid: str, picker) -> dict:
+    """A queued song's title, artist and cover: from his search, her pool, or its profile."""
+    m = _meta.get(vid) or (picker.pool.get(vid) if picker else None) or {}
+    if not m.get("title") and (known := dj_ears.saved(vid)):
+        m = {"title": known["title"], "artist": known["artist"], "art": known.get("art", "")}
+    return {"video_id": vid, "title": m.get("title", ""), "artist": m.get("artist", ""), "art": m.get("art", "")}
 
 
 class Live:
@@ -315,10 +331,8 @@ class Live:
         return {"on": self.on, "playing": _deck_state(e.a), "next": _deck_state(e.b),
                 "mixing": {"mode": e.plan.mode, "progress": round(u, 3), "beats": e.plan.beats} if u is not None else None,
                 "why": (e.a.why if e.a else "") or "", "vibe": self.set.vibe if self.set else "",
-                "queue": [{"video_id": v, "title": (self.set.pool.get(v, {}) if self.set else {}).get("title", ""),
-                           "artist": (self.set.pool.get(v, {}) if self.set else {}).get("artist", ""), "requested": True}
-                          for v in (self.set.requests if self.set else [])]
-                         + [{"video_id": v, "title": "", "artist": "", "requested": False} for v in self.queue],
+                "queue": [{**_about(v, self.set), "requested": True} for v in (self.set.requests if self.set else [])]
+                         + [{**_about(v, self.set), "requested": False} for v in self.queue],
                 "output": music.OUTPUT["where"], "outputs": {"satellite": True, "phone": True, "mac": bool(music._mac_listeners)},
                 "error": self.error}
 
@@ -372,6 +386,34 @@ class Live:
         if self.engine.drop_next():
             self._load_next()
         return vid
+
+    def remove(self, video_id: str) -> bool:
+        """Out of "Up next": his queue, his requests, or the song cued to come in (unless it's already coming in)."""
+        gone = False
+        if video_id in self.queue:
+            self.queue.remove(video_id)
+            gone = True
+        if self.set is not None:
+            if video_id in self.set.requests:
+                self.set.requests.remove(video_id)
+                gone = True
+            self.set.passed.add(video_id)
+        b = self.engine.b
+        if b is not None and b.vid == video_id and self.engine.drop_next():
+            self._load_next()
+            gone = True
+        return gone
+
+    def now_playing(self) -> dict:
+        """/api/music/now's shape (music.now_playing) during a set: the lock screen and the mini player."""
+        s = self.state()
+        p, upcoming = s["playing"] or {}, ([s["next"]] if s["next"] else []) + s["queue"]
+        return {"playing": self.on and p != {}, "title": p.get("title"), "artist": p.get("artist"), "album": None,
+                "volume": None, "ad": False, "ducked": self.engine.ducked, "art": p.get("art"),
+                "progress": p.get("position_s"), "duration": p.get("duration_s"), "liked": False, "muted": False,
+                "repeat": 0, "output": s["output"], "connected": True, "fresh_s": 0.0, "dj": True,
+                "up_next": [{"index": i, "title": u.get("title"), "artist": u.get("artist"), "duration": None,
+                             "art": u.get("art")} for i, u in enumerate(upcoming)]}
 
     def skip(self) -> bool:
         a = self.engine.a
@@ -539,6 +581,16 @@ async def _voice(line: str) -> np.ndarray:
     return np.column_stack([y, y])
 
 
+def energy_curve(loudness: list[float], points: int = 40) -> list[float]:
+    """The song's loudness over time as `points` numbers 0-1 (its quietest 5% at 0, its loudest at 1)."""
+    x = np.asarray(loudness, dtype=np.float64)
+    if len(x) < 2:
+        return []
+    x = np.interp(np.linspace(0, len(x) - 1, points), np.arange(len(x)), x)
+    lo, hi = float(np.percentile(np.asarray(loudness), 5)), float(np.max(loudness))
+    return [round(float(v), 2) for v in np.clip((x - lo) / ((hi - lo) or 1), 0, 1)]
+
+
 def _deck_state(d: Deck | None) -> dict | None:
     """A deck as the app shows it (dj_mix.Live.state)."""
     if d is None:
@@ -550,6 +602,7 @@ def _deck_state(d: Deck | None) -> dict | None:
             "bpm": round(d.bpm * d.rate, 1), "key": d.p.get("key", ""), "camelot": d.p.get("camelot", ""),
             "energy": round(dj_set.energy(d.p), 2), "position_s": round(d.pos / RATE, 2),
             "duration_s": round(d.end / RATE, 2), "beat_period_s": round(d.period / RATE / (d.rate or 1), 4),
+            "energy_curve": energy_curve(d.p.get("loudness") or []),
             "next_beat_in_s": round(max(0.0, nxt - d.pos) / RATE / (d.rate or 1), 3)}
 
 

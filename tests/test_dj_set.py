@@ -97,3 +97,50 @@ def test_only_songs(item, song):
     s = dj_set.Set()
     s.add([{**item, "videoId": "v"}])
     assert ("v" in s.pool) is song
+
+
+@pytest.mark.parametrize("said", ["my likes", "My liked songs", "play my favorites", "likes"])
+def test_his_likes_are_a_vibe(said):
+    assert dj_set.vibe_of(said) == dj_set.LIKES
+
+
+def test_his_likes_come_from_the_signed_in_app(monkeypatch):
+    import music
+    calls = []
+    monkeypatch.setattr(dj_set, "_likes", {"at": 0.0, "tracks": []})
+    monkeypatch.setattr(music, "_cmd", lambda *a: calls.append(a[0] if len(a) == 1 else (a[0], a[1].get("playlistId"))))
+    monkeypatch.setattr(music, "STATE_EVERY_S", 0.0)
+    monkeypatch.setattr(music, "state", lambda fresh=False: {"player": {"queue": {"items": [
+        {"videoId": "aaaaaaaaaaa", "title": "One", "author": "X", "duration": "3:10"}, {"title": "no id"}]}}})
+    got = dj_set.likes()
+    assert [t["videoId"] for t in got] == ["aaaaaaaaaaa"] and got[0]["artist"] == "X"
+    assert calls == ["mute", ("changeVideo", "LM"), "play", "pause", "unmute"]  # loaded muted, then paused: DJ mode plays
+    calls.clear()
+    assert dj_set.likes() == got and calls == []  # kept for an hour
+
+
+def test_a_busy_app_is_asked_again(monkeypatch):
+    import httpx
+    import music
+    tries = []
+
+    def cmd(*a):
+        tries.append(a[0])
+        if len(tries) == 1:
+            raise httpx.HTTPStatusError("429", request=httpx.Request("POST", "http://x"), response=httpx.Response(429))
+    monkeypatch.setattr(dj_set, "_likes", {"at": 0.0, "tracks": []})
+    monkeypatch.setattr(dj_set.time if hasattr(dj_set, "time") else __import__("time"), "sleep", lambda s: None)
+    monkeypatch.setattr(music, "_cmd", cmd)
+    monkeypatch.setattr(music, "STATE_EVERY_S", 0.0)
+    monkeypatch.setattr(music, "state", lambda fresh=False: {"player": {"queue": {"items": [{"videoId": "aaaaaaaaaaa"}]}}})
+    assert dj_set.likes() and tries[:2] == ["mute", "mute"]
+
+
+def test_without_his_likes_she_uses_what_he_plays(monkeypatch):
+    import asyncio
+    import music
+    monkeypatch.setattr(dj_set, "likes", lambda: (_ for _ in ()).throw(RuntimeError("app off")))
+    monkeypatch.setattr(music, "history", lambda days=30: [{"id": "aaaaaaaaaaa", "title": "Butterflight", "artist": "Zacari"}])
+    s = dj_set.Set("my likes")
+    asyncio.run(s.seed())
+    assert list(s.pool) == ["aaaaaaaaaaa"]

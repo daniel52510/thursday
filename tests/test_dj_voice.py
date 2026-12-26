@@ -69,3 +69,30 @@ def test_a_set_plays_on_the_device_he_asked_from(monkeypatch, owner):
 @pytest.mark.parametrize("asked, gets", [(None, 160), (96, 96), (100, 96), (256, 192), (40, 64)])
 def test_the_phone_streams_at_the_bitrate_it_asks_for(asked, gets):
     assert music.phone_kbps(asked) == gets
+
+
+@pytest.mark.parametrize("asked, gets", [(None, 64), (48, 48), (50, 48), (500, 128), (1, 32)])
+def test_aac_for_the_app_snaps_to_a_bitrate(asked, gets):
+    assert music.AacStream(asked, lambda b: None).kbps == gets
+
+
+@pytest.mark.skipif(not __import__("shutil").which("ffmpeg"), reason="ffmpeg is in the core image, not the test runner")
+def test_aac_comes_out_as_adts_frames():
+    import asyncio
+    import numpy as np
+
+    async def go():
+        got = bytearray()
+        s = music.AacStream(48, got.extend)
+        tone = (np.sin(np.arange(music.TAP_RATE * 2) / music.TAP_RATE * 2 * np.pi * 440) * 8000).astype("<i2").tobytes()
+        s.feed(b"")  # starts ffmpeg
+        await asyncio.sleep(0.5)
+        for i in range(0, len(tone), 960):
+            s.feed(tone[i:i + 960])
+            await asyncio.sleep(0)
+        s.proc.stdin.close()
+        await asyncio.wait_for(s.task, 5)
+        s.close()
+        return bytes(got)
+    out = asyncio.run(go())
+    assert out[:2] == b"\xff\xf1" and len(out) < 2 * 48000 / 8 * 1.5  # ADTS sync, about 48 kbps for 2 s

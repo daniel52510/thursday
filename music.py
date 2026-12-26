@@ -371,18 +371,23 @@ async def phone_stream(app: bool = False, kbps: int | None = None):
 HLS_DIR = os.path.join(os.getenv("TMPDIR", "/tmp"), "thursday-hls")
 HLS_SEGMENT_S = 1
 HLS_IDLE_S = 20.0
-_hls: dict[str, Any] = {"proc": None, "tasks": [], "buf": None, "last": 0.0, "lock": None}
+_hls: dict[str, Any] = {"proc": None, "tasks": [], "buf": None, "last": 0.0, "lock": None, "kbps": 0}
 
 
-async def hls_touch() -> bool:
-    """Make sure the segmenter runs (a fetch keeps it alive); True once its playlist exists."""
+async def hls_touch(kbps: int | None = None) -> bool:
+    """Make sure the segmenter runs (a fetch keeps it alive) at the bitrate asked for (phone_kbps); True once its
+    playlist exists. One segmenter for every listener: a new bitrate restarts it (a second's gap)."""
     _hls["last"] = time.monotonic()
+    want = phone_kbps(kbps)
     if _hls["lock"] is None:
         _hls["lock"] = asyncio.Lock()
     async with _hls["lock"]:
         proc = _hls["proc"]
+        if proc is not None and proc.returncode is None and _hls["kbps"] != want:
+            _hls_stop()
+            proc = None
         if proc is None or proc.returncode is not None:
-            await _hls_start()
+            await _hls_start(want)
     playlist = os.path.join(HLS_DIR, "index.m3u8")
     for _ in range(80):  # the first segment takes HLS_SEGMENT_S plus ffmpeg's start
         if os.path.exists(playlist):
@@ -391,7 +396,7 @@ async def hls_touch() -> bool:
     return False
 
 
-async def _hls_start() -> None:
+async def _hls_start(kbps: int = PHONE_KBPS) -> None:
     import shutil
     shutil.rmtree(HLS_DIR, ignore_errors=True)
     os.makedirs(HLS_DIR, exist_ok=True)
@@ -399,7 +404,7 @@ async def _hls_start() -> None:
     proc = await asyncio.create_subprocess_exec(
         "ffmpeg", "-hide_banner", "-loglevel", "error", "-probesize", "32", "-analyzeduration", "0", "-fflags", "nobuffer",
         "-f", "s16le", "-ar", str(rate), "-ac", str(channels), "-i", "pipe:0",
-        "-c:a", "aac", "-b:a", f"{PHONE_KBPS}k", "-ar", "48000", "-ac", "2",
+        "-c:a", "aac", "-b:a", f"{kbps}k", "-ar", "48000", "-ac", "2",
         "-f", "hls", "-hls_time", str(HLS_SEGMENT_S), "-hls_list_size", "6",
         "-hls_flags", "delete_segments+independent_segments+omit_endlist",
         "-hls_segment_filename", os.path.join(HLS_DIR, "s%06d.ts"), os.path.join(HLS_DIR, "index.m3u8"),
@@ -423,8 +428,8 @@ async def _hls_start() -> None:
             await asyncio.sleep(2)
         _hls_stop()
 
-    _hls.update(proc=proc, buf=buf, tasks=[asyncio.create_task(feed()), asyncio.create_task(idle())])
-    logger.info("music: HLS for the phone started")
+    _hls.update(proc=proc, buf=buf, kbps=kbps, tasks=[asyncio.create_task(feed()), asyncio.create_task(idle())])
+    logger.info("music: HLS for the phone started (%d kbps)", kbps)
 
 
 def _hls_stop() -> None:
@@ -791,6 +796,54 @@ class _ToSatellite:
         self.pos = (idx[-1] + self.step - len(y)) if len(idx) else self.pos - len(y)
         out = np.interp(idx, np.arange(len(y)), y)
         return np.clip(np.round(out), -32768, 32767).astype("<i2").tobytes()
+
+
+# The app in voice mode gets the music on its socket (voice_ws.Session.send_music): raw 24 kHz mono PCM, 48 KB/s,
+# 173 MB an hour (2026-12-26). An app that asks for it ({"type": "phone_music", "on": true, "codec": "aac",
+# "kbps": 48}) gets AAC-LC in ADTS frames instead, "MUA0" + bytes in any chunking (ADTS frames find themselves):
+# 64 kbps is ~29 MB an hour, 48 is ~22. ffmpeg's AAC adds ~0.1 s, fine for music she ducks.
+AAC_KBPS = 64
+AAC_KBPS_ALLOWED = (32, 48, 64, 96, 128)
+
+
+class AacStream:
+    """24 kHz mono s16le in, AAC (ADTS) out to `out`, through one ffmpeg for one phone."""
+
+    def __init__(self, kbps: int | None, out):
+        self.kbps = min(AAC_KBPS_ALLOWED, key=lambda k: abs(k - (kbps or AAC_KBPS)))
+        self.out, self.proc, self.task, self.starting = out, None, None, None
+
+    async def _start(self) -> None:
+        self.proc = await asyncio.create_subprocess_exec(
+            "ffmpeg", "-hide_banner", "-loglevel", "error", "-probesize", "32", "-analyzeduration", "0",
+            "-fflags", "nobuffer", "-f", "s16le", "-ar", str(TAP_RATE), "-ac", "1", "-i", "pipe:0",
+            "-c:a", "aac", "-b:a", f"{self.kbps}k", "-f", "adts", "-flush_packets", "1", "pipe:1",
+            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
+        self.task = asyncio.create_task(self._read())
+
+    async def _read(self) -> None:
+        while self.proc and (data := await self.proc.stdout.read(4096)):
+            self.out(data)
+
+    def feed(self, pcm: bytes) -> None:
+        """A frame of the satellites' format; dropped while ffmpeg starts or falls behind (~4 s queued)."""
+        if self.proc is None:
+            if self.starting is None:
+                self.starting = asyncio.create_task(self._start())
+            return
+        if self.proc.returncode is None and self.proc.stdin.transport.get_write_buffer_size() < TAP_RATE * 2 * 4:
+            self.proc.stdin.write(pcm)
+
+    def close(self) -> None:
+        for t in (self.task, self.starting):
+            if t and not t.done():
+                t.cancel()
+        if self.proc and self.proc.returncode is None:
+            try:
+                self.proc.kill()
+            except ProcessLookupError:
+                pass
+        self.proc = None
 
 
 def relay(frame: bytes, to_satellite: "_ToSatellite", heard: dict) -> None:

@@ -1680,17 +1680,25 @@ class Session:
         self.heard_at = 0.0  # last time the user said something; alarms check on them instead of re-waking
         self._music_q: asyncio.Queue | None = None  # music frames for a satellite (send_music)
         self.phone_music = False  # the app plays "This iPhone" from this socket while voice mode is open
+        self._aac: music.AacStream | None = None  # ...as AAC when it asked ("codec": "aac"), not raw PCM
         self._laughed_back_at = 0.0  # LAUGH_BACK_GAP_S
         self._lift = _Lift()  # her voice on a satellite: louder, limited
 
     def send_music(self, frame: bytes) -> None:
-        """A music frame (music.serve_tap) for this satellite, "MUS0" + PCM. Queued and sent by one task
-        so a slow Wi-Fi link drops music frames instead of holding up the tap or a reply."""
+        """A music frame (music.serve_tap) for this satellite, "MUS0" + PCM (or "MUA0" + AAC for an app that
+        asked, music.AacStream). Queued and sent by one task so a slow Wi-Fi link drops music frames instead of
+        holding up the tap or a reply."""
+        if (aac := getattr(self, "_aac", None)) is not None:
+            aac.feed(frame)
+        else:
+            self._queue_music(b"MUS0" + frame)
+
+    def _queue_music(self, data: bytes) -> None:
         if self._music_q is None:
-            self._music_q = asyncio.Queue(maxsize=50)  # ~2 s
+            self._music_q = asyncio.Queue(maxsize=50)  # ~2 s of PCM frames
             self._music_sender = asyncio.create_task(self._send_music())
         try:
-            self._music_q.put_nowait(b"MUS0" + frame)
+            self._music_q.put_nowait(data)
         except asyncio.QueueFull:
             pass
         self._music_sent += 1
@@ -1807,6 +1815,11 @@ class Session:
             # The app with "This iPhone" on and voice mode open (2026-12-24): the music comes here, with her voice,
             # so the phone's echo cancellation keeps it out of the mic and voice mode ducks it at once.
             self.phone_music = bool(msg.get("on"))
+            if self._aac is not None:
+                self._aac.close()
+                self._aac = None
+            if self.phone_music and msg.get("codec") == "aac":  # ~29 MB an hour instead of 173 (music.AacStream)
+                self._aac = music.AacStream(msg.get("kbps"), lambda data: self._queue_music(b"MUA0" + data))
         elif kind == "thought":  # he tapped the dot: she says what was on her mind
             t = _pending_thought(self.user["id"])
             if t and await self.announce(audio=t["audio"], conversation_id=t["cid"], cue="announce"):
@@ -2898,6 +2911,8 @@ class Session:
             asyncio.create_task(asyncio.to_thread(_tell_phone_watching, False))
         SATELLITES.discard(self)
         SESSIONS.discard(self)
+        if self._aac is not None:
+            self._aac.close()
         if music.talking(self, False):  # it went mid-turn: the music comes back up
             self._music_task = asyncio.create_task(asyncio.to_thread(music.settle))
         if self._premade:

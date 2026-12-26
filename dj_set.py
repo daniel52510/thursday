@@ -15,6 +15,7 @@ import asyncio
 import random
 import re
 
+import httpx
 import numpy as np
 
 import dj
@@ -27,7 +28,11 @@ VIBES = {
     "chill": ([(0, 0.35), (6, 0.4)], "chill vibes"),
     "focus": ([(0, 0.4), (6, 0.45)], "focus electronic instrumental"),
     "late night": ([(0, 0.55), (4, 0.4), (8, 0.3)], "late night r&b"),
+    "my likes": ([(0, 0.55), (5, 0.7), (10, 0.6)], ""),  # his liked songs (likes()), not a search
 }
+LIKES = "my likes"
+LIKES_KEEP_S = 3600
+_likes: dict = {"at": 0.0, "tracks": []}
 DEFAULT_VIBE = "party"
 STEP = 0.15              # how far "more energy" / "bring it down" moves the arc
 AHEAD = 6                # candidates heard ahead of time
@@ -64,8 +69,42 @@ def is_song(t: dict) -> bool:
     return not (_A_MIX.search(title) and (secs is None or secs > 360))
 
 
+def likes() -> list[dict]:
+    """His liked songs (blocking, ~6 s, kept an hour). Signed out, YouTube Music can't list them, but the signed-in
+    app can: it loads his likes ("LM") muted, its queue is read, and it's paused again (DJ mode then plays)."""
+    import time
+    import music
+    if time.time() - _likes["at"] < LIKES_KEEP_S and _likes["tracks"]:
+        return _likes["tracks"]
+
+    def cmd(*a) -> None:  # the app answers 429 to commands sent back to back (2026-12-26)
+        for attempt in range(4):
+            try:
+                return music._cmd(*a)
+            except httpx.HTTPStatusError as e:
+                if e.response.status_code != 429 or attempt == 3:
+                    raise
+                time.sleep(1.0 + attempt)
+    cmd("mute")
+    try:
+        cmd("changeVideo", {"playlistId": "LM"})
+        cmd("play")
+        time.sleep(music.STATE_EVERY_S + 0.3)  # the app allows one /state every STATE_EVERY_S
+        items = (((music.state(fresh=True) or {}).get("player") or {}).get("queue") or {}).get("items") or []
+    finally:
+        cmd("pause")
+        cmd("unmute")
+    tracks = [{"videoId": it["videoId"], "title": it.get("title") or "", "artist": it.get("author") or "",
+               "duration": it.get("duration") or ""} for it in items if it.get("videoId")]
+    if tracks:
+        _likes.update(at=time.time(), tracks=tracks)
+    return tracks
+
+
 def vibe_of(text: str) -> str:
     t = " ".join((text or "").lower().split())
+    if re.search(r"\b(my\s+)?(likes|liked\s+songs|favou?rites)\b", t):
+        return LIKES
     return next((v for v in VIBES if v in t), t[:60] or DEFAULT_VIBE)
 
 
@@ -133,8 +172,19 @@ class Set:
         """The vibe's search, and the radio of his most-played songs."""
         import music
         from ytmusicapi import YTMusic
+        if self.vibe == LIKES:  # his likes, and nothing else until they run low
+            try:
+                mine = await asyncio.to_thread(likes)
+            except Exception as exc:  # the app busy or off: what he plays most and lately instead
+                dj.logger.info("dj: couldn't read his likes (%s), using his plays", exc)
+                mine = [{"videoId": r["id"], "title": r.get("title") or "", "artist": r.get("artist") or ""}
+                        for r in reversed(music.history(30))]
+            self.rng.shuffle(mine)
+            self.add(mine)
+            if mine:
+                return
         yt = YTMusic()
-        hits = await asyncio.to_thread(yt.search, self.query, filter="songs", limit=20)
+        hits = await asyncio.to_thread(yt.search, self.query or self.vibe, filter="songs", limit=20)
         self.add(hits)
         mine = [r["id"] for r in reversed(music.history(30))][:40]
         favourites = sorted(set(mine), key=mine.count, reverse=True)[:2]
