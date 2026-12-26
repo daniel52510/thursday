@@ -94,6 +94,7 @@ def test_next_while_cooking_never_asks_the_model(ollama, monkeypatch, tmp_path, 
     async def no_model(*a, **k):
         raise AssertionError("built a prompt")
     monkeypatch.setattr(agent_stream, "_turn_messages", no_model)
+    monkeypatch.setattr(agent_stream, "_is_tara", lambda user: True)  # Tara: her line is saved as said (Rocky's in his speech)
 
     async def go():
         return [ev async for ev in agent_stream.stream_prompt("Next.", mode=mode, user={

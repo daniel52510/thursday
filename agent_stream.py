@@ -1030,6 +1030,15 @@ _LIGHT_ASK = re.compile(r"\b(?:turn|switch|flip|put)\s+(?:the\s+|my\s+)?(?:\w+\s
                         r"\b(?:turn|switch|flip)\s+(?:on|off)\s+(?:the\s+|my\s+)?(?:\w+\s+)?lights?\b|"
                         r"\blights?\s+(?:on|off)\b|\b(?:dim|brighten)\s+(?:the\s+|my\s+)?lights?\b|"
                         r"\blights?\s+(?:to\s+)?\d+\s*(?:%|percent)", re.I)
+# "Can you help me make a prime rib?" (2026-12-25): she walked him through it from memory, no recipe_find, so cook mode
+# (real steps, timers, next/back) never opened. Cooking asks hold her first round like lights and music.
+_COOK_ASK = re.compile(
+    r"\b(?:help\s+me|teach\s+me\s+(?:how\s+)?to|let'?s|i\s+(?:want|wanna|need)\s+to|how\s+(?:do\s+i|do\s+you|to)|"
+    r"walk\s+me\s+through(?:\s+how\s+to)?)\s+(?:make|cook|bake|grill|roast|smoke|fry)(?:ing)?\s+"
+    r"(?!(?:a\s+)?(?:call|list|note|reminder|playlist|plans?|time|money|sure|it|that|this|me|you|him|her|them)\b)\w|"
+    r"\brecipes?\s+for\b|\b(?:find|get|pull\s+up|look\s+up|give)\s+(?:me\s+)?(?:a|the|some)\s+recipes?\b|"
+    r"\b(?:start|open)\s+(?:the\s+)?(?:recipe|cook(?:ing)?\s+mode)\b|\bcook\s+(?:that|the)\s+\w+(?:\s+\w+)?\s+again\b",
+    re.I)
 _PHONE_ASK = re.compile(r"\b(?:call|phone|ring|dial|text|message|play|put on|listen to|directions?|navigate|"
                         r"take me|timer)\b|\btell (?!me\b|us\b)\w+", re.I)
 _CALL_ASK = re.compile(r"\b(?:call|phone|dial|ring)\s+(?:me\b|my\b|\+?\d)|\bgive\s+\w+\s+a\s+(?:call|ring)\b", re.I)
@@ -2477,6 +2486,12 @@ async def _stream_prompt(
         hold_first = True
         nudge = ("He's asking you to change his lights. Call light_set now (you can control his LIFX lights) and "
                  "confirm in a few words from its result. Never say you can't reach the lights.")
+    elif (not hold_first and not executed and mode in ("voice", "chat") and user["id"] == OWNER and not cook.current()
+          and _COOK_ASK.search(user_prompt)):
+        hold_first = True
+        nudge = ("He wants to cook. Call recipe_find now with the dish (cook_start with saved true for one he cooked "
+                 "before, recipes_saved lists those), so cook mode opens with real steps and timers. Don't walk him "
+                 "through it from memory.")
     # "Call me and say this is a test" (2026-11-06): twice he asked first, then said "call prepared" and "dialing"
     # with no tool run. Hold the first round until call_place runs; its result is what he reads back.
     elif (not hold_first and not executed and mode in ("voice", "chat") and user["id"] == OWNER

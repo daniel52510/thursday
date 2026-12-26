@@ -697,7 +697,7 @@ ROCKY_FEED_BYTES = 3840  # Rocky reprocesses the piece every 80 ms of new audio
 # Inside the core container, use a path under /app/brain (the mounted volume), e.g. /app/brain/voice_debug.
 DEBUG_WAV_DIR = os.getenv("VOICE_DEBUG_WAV_DIR", "")
 _debug_n = 0
-_tts_caps = {"at": 0.0, "stream": False, "rate": 24000, "engine": ""}
+_tts_caps = {"at": 0.0, "stream": False, "rate": 24000, "engine": "", "voices": ()}
 
 # The voice goes cold when it sits idle (2026-12-24): after a quiet stretch her first piece took 2.57 s to its first
 # audio against 0.27 s warm, and it took two pieces to warm back up. So it's warmed ahead, only when it's gone cold:
@@ -1215,9 +1215,40 @@ def _speakable(text: str) -> str:
 TARA_TTS_VOICE = os.getenv("TARA_TTS_VOICE", "cara")
 
 
-def _tts_body(text: str, style: dict | None) -> dict:
+# Her trained styles (2026-12-25, training/tara_voice_styles_colab.ipynb; he picked them blind 3 of 3 each): at night
+# she really whispers (cara_whisper) instead of the hushed effect, and a piece where she laughs is said by cara_laugh,
+# the laugh in her own voice instead of a spliced clip. Used only when the voice server lists them; "" turns one off.
+TARA_WHISPER_VOICE = os.getenv("TARA_WHISPER_VOICE", "cara_whisper")
+TARA_LAUGH_VOICE = os.getenv("TARA_LAUGH_VOICE", "cara_laugh")
+
+
+def tara_voice(text: str, style: dict | None) -> str:
+    """Which of her voices says this piece ("" when it isn't hers)."""
+    if (style or {}).get("voice") != "tara":
+        return ""
+    if style.get("whisper") and TARA_WHISPER_VOICE in _tts_caps["voices"]:
+        return TARA_WHISPER_VOICE
+    if not style.get("whisper") and TARA_LAUGH_VOICE in _tts_caps["voices"] and _LAUGH_TAG.search(text):
+        return TARA_LAUGH_VOICE
+    return TARA_TTS_VOICE
+
+
+def _styled(text: str, style: dict | None) -> tuple[str, dict | None]:
+    """Her voice for this piece, and the style to process it with: a real whisper isn't hushed again (rocky_voice)."""
+    voice = tara_voice(text, style)
+    return voice, ({**style, "whispered": True} if voice and voice == TARA_WHISPER_VOICE else style)
+
+
+def _tts_body(text: str, style: dict | None, voice: str = "") -> dict:
     """The TTS request: her voice when she's picked (mind.voice_style), else the server's default (Rocky's leo)."""
-    return {"text": text, "voice": TARA_TTS_VOICE} if (style or {}).get("voice") == "tara" else {"text": text}
+    if (style or {}).get("voice") != "tara":
+        return {"text": text}
+    return {"text": text, "voice": voice or TARA_TTS_VOICE}
+
+
+def _laugh_said(text: str, voice: str) -> list[str] | None:
+    """cara_laugh laughs as she talks: the piece goes whole, its tags dropped (no clip spliced in). None otherwise."""
+    return [_LAUGH_TAG.sub(" ", text).strip()] if voice and voice == TARA_LAUGH_VOICE else None
 
 
 # Her laughs (2026-12-24): he picked the laughing "More Samantha" delivery by ear, then said he didn't hear any laughs.
@@ -1271,21 +1302,22 @@ async def _tts(http: httpx.AsyncClient, text: str, style: dict | None = None) ->
     if not text:
         return None
     _tts_busy()
-    parts = _no_opening_laugh(laugh_parts(text))  # pieces made ahead are a reply's opening
+    voice, style = _styled(text, style)
+    parts = _laugh_said(text, voice) or _no_opening_laugh(laugh_parts(text))  # pieces made ahead are a reply's opening
     if len(parts) > 1 or parts[0] in LAUGH_IN:  # a real laugh in it: her words around it, then one WAV
         rate, pcm = _tts_caps["rate"], b""
         for part in parts:
             if part in LAUGH_IN:
                 pcm += laugh_pcm(part, rate)
                 continue
-            r = await http.post(f"{TTS_BASE_URL}/speak/file", json=_tts_body(part, style), timeout=TTS_TIMEOUT)
+            r = await http.post(f"{TTS_BASE_URL}/speak/file", json=_tts_body(part, style, voice), timeout=TTS_TIMEOUT)
             r.raise_for_status()
             if r.status_code != 204:
                 with wave.open(io.BytesIO(r.content)) as w:
                     rate, pcm = w.getframerate(), pcm + w.readframes(w.getnframes())
         return await asyncio.to_thread(rocky_voice.process_wav, _pcm_to_wav(pcm, rate), text, style) if pcm else None
     # /speak/file returns the WAV itself: one round trip instead of two.
-    resp = await http.post(f"{TTS_BASE_URL}/speak/file", json=_tts_body(text, style), timeout=TTS_TIMEOUT)
+    resp = await http.post(f"{TTS_BASE_URL}/speak/file", json=_tts_body(parts[0], style, voice), timeout=TTS_TIMEOUT)
     resp.raise_for_status()
     if resp.status_code == 204:  # nothing speakable after cleanup
         return None
@@ -1406,7 +1438,7 @@ async def _tts_streams(http: httpx.AsyncClient) -> bool:
         try:
             info = (await http.get(f"{TTS_BASE_URL}/health", timeout=5)).json()
             _tts_caps.update(stream=bool(info.get("streaming")), rate=int(info.get("sample_rate") or 24000),
-                             engine=str(info.get("engine") or ""))
+                             engine=str(info.get("engine") or ""), voices=tuple(info.get("voices") or ()))
         except Exception:
             _tts_caps["stream"] = False
         _tts_caps["at"] = time.monotonic()
@@ -1501,11 +1533,12 @@ async def _tts_stream(http: httpx.AsyncClient, text: str, first_bytes: int = STR
     text = _speakable(text)
     _tts_busy()
     rate = _tts_caps["rate"]
+    voice, style = _styled(text, style)
     rocky = rocky_voice.Stream(rate, text, style, state=rocky_state)  # style: his voice volume / whisper (mind.voice_style)
     unstick = _Unstick(rate)
     started, first_byte, out_bytes = time.monotonic(), None, 0
     sent: list[bytes] = []  # Rocky's output, kept only for DEBUG_WAV_DIR
-    parts = laugh_parts(text)
+    parts = _laugh_said(text, voice) or laugh_parts(text)
     if rocky_state is not None and not rocky_state.get("said"):  # the reply's first piece
         parts = _no_opening_laugh(parts)
     if rocky_state is not None:
@@ -1518,7 +1551,7 @@ async def _tts_stream(http: httpx.AsyncClient, text: str, first_bytes: int = STR
             if part in LAUGH_IN:
                 yield laugh_pcm(part, rate)
                 continue
-            async with http.stream("POST", f"{TTS_BASE_URL}/speak/stream", json=_tts_body(part, style),
+            async with http.stream("POST", f"{TTS_BASE_URL}/speak/stream", json=_tts_body(part, style, voice),
                                    timeout=TTS_TIMEOUT) as resp:
                 if resp.status_code == 204:  # nothing speakable after cleanup
                     continue

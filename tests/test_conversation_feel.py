@@ -194,7 +194,7 @@ def test_casual_action_claims(reply, claim):
     assert bool(_CLAIMED.search(reply)) is claim
 
 
-from agent_stream import _GO_AHEAD, _MUSIC_ASK
+from agent_stream import _COOK_ASK, _GO_AHEAD, _MUSIC_ASK
 
 
 @pytest.mark.parametrize("said,ask", [
@@ -211,6 +211,24 @@ from agent_stream import _GO_AHEAD, _MUSIC_ASK
 ])
 def test_casual_music_asks(said, ask):
     assert bool(_MUSIC_ASK.search(said)) is ask
+
+
+@pytest.mark.parametrize("said,ask", [
+    ("Can you help me make a prime rib?", True),   # 2026-12-25: she talked him through it from memory
+    ("No, but just start the recipe.", True),
+    ("Let's cook some chili tonight.", True),
+    ("How do I bake sourdough?", True),
+    ("Find me a recipe for carbonara", True),
+    ("Cook that chili again", True),
+    ("I want to make pancakes", True),
+    ("Help me make a list for the trip.", False),
+    ("Can you help me make a call?", False),
+    ("Let's make it louder.", False),
+    ("I cooked dinner already.", False),
+    ("How do you make money on that?", False),
+])
+def test_cooking_asks(said, ask):
+    assert bool(_COOK_ASK.search(said)) is ask
 
 
 @pytest.mark.parametrize("said,go", [("Come on, do it.", True), ("Do it, do it, go ahead.", True), ("go for it", True),
