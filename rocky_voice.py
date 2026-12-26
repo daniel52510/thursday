@@ -363,7 +363,7 @@ def process(x: np.ndarray, sr: int, text: str = "", final: bool = True, style: d
         # Tara is herself: no shift, chords or chime. Her pace can follow his (voice_ws.Session._tempo, a few
         # percent): WSOLA keeps her pitch, and what's sent never changes. At night (whisper) she's hushed (_hush).
         tempo = float((style or {}).get("tempo") or 1.0)
-        if whisper and not style.get("whispered"):  # cara_whisper is a real whisper already: only its level (below)
+        if whisper and not style.get("whispered"):  # her night voice (cara_soft) is soft already: only its level (below)
             x = _hush(x, sr)
             tempo *= HUSH_TEMPO
         if abs(tempo - 1.0) > 0.01:

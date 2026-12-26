@@ -105,3 +105,69 @@ def test_next_while_cooking_never_asks_the_model(ollama, monkeypatch, tmp_path, 
     assert any(e.get("exact") for e in evs if e["type"] == "delta") and cook.state()["index"] == 1
     cid = next(e["id"] for e in evs if e["type"] == "conversation")
     assert agent_stream.recent_replies(cid, 1)[0].startswith("Add the eggs")
+
+
+# ---------- "Cook mode" (2026-12-25): no dish -> the found recipe or one question; his answer, or a yes, opens it ----------
+OWNER_USER = {"id": "owner", "display_name": "Daniel", "role": "admin", "username": "daniel"}
+
+
+@pytest.fixture
+def kitchen(monkeypatch, tmp_path):
+    import cook
+    import time
+    for name, value in {"_cook": {}, "_loop": None, "_loaded": False, "PATH": str(tmp_path / "cook.json"), "_found": {}}.items():
+        monkeypatch.setattr(cook, name, value)
+    monkeypatch.setattr(agent_stream, "_is_tara", lambda user: True)
+    started = []
+    recipe = {"title": "Prime Rib", "source": "Example", "url": "https://example.com/rib", "steps": [{"text": "Season."}, {"text": "Roast."}],
+              "ingredients": [], "total_minutes": 0, "servings": ""}
+
+    def web(what):
+        started.append(what)
+        return recipe
+    monkeypatch.setattr(cook, "_web_recipe", web)
+    return {"started": started, "found": lambda: cook._found.update(recipe=recipe, others=[], dish="prime rib", seen=set(),
+                                                                       at=time.monotonic())}
+
+
+def _turn(said, mode="voice", cid=None):
+    async def go():
+        return [ev async for ev in agent_stream.stream_prompt(said, mode=mode, user=OWNER_USER, conversation_id=cid)]
+    evs = asyncio.run(go())
+    return evs, next(e["id"] for e in evs if e["type"] == "conversation")
+
+
+@pytest.mark.parametrize("mode", ["voice", "chat"])
+def test_cook_mode_then_a_dish_opens_cook_mode(ollama, kitchen, mode):
+    import cook
+    evs, cid = _turn("Cook mode.", mode)
+    done = next(e for e in evs if e["type"] == "done")
+    assert done["reply"] == agent_stream.COOK_WHAT and done["timing"]["cook_ask"] and not cook.current()
+    evs, _ = _turn("Prime rib.", mode, cid)
+    assert any(e["type"] == "tool" and e["name"] == "cook_start" and e["args"] == {"recipe": "Prime rib"} for e in evs)
+    assert kitchen["started"] == ["Prime rib"] and cook.current()
+
+
+def test_cook_mode_right_after_a_found_recipe_opens_that_one(ollama, kitchen):
+    import cook
+    kitchen["found"]()
+    evs, _ = _turn("Cook mode")
+    assert any(e["type"] == "tool" and e["args"] == {"recipe": "found"} for e in evs) and cook.current()
+    assert not any(e["type"] == "done" and e["reply"] == agent_stream.COOK_WHAT for e in evs)
+
+
+def test_a_yes_to_the_found_recipe_opens_it_without_saved(ollama, kitchen, monkeypatch):
+    import cook
+    monkeypatch.setattr(agent_stream, "_offered_recipe", lambda db, cid: True)
+    kitchen["found"]()
+    evs, _ = _turn("Yes, let's do it.")
+    assert any(e["type"] == "tool" and e["name"] == "cook_start" and e["args"] == {"recipe": "found"} for e in evs)
+    assert cook.current()
+
+
+@pytest.mark.parametrize("said", ["Stop cook mode.", "What is cook mode?"])
+def test_stopping_or_asking_about_cook_mode_starts_nothing(ollama, kitchen, said):
+    import cook
+    evs, _ = _turn(said)
+    assert not any(e["type"] == "tool" and e["name"].startswith("cook") for e in evs) and not cook.current()
+    assert not agent_stream._COOK_ASK.search(said)

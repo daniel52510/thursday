@@ -1215,10 +1215,11 @@ def _speakable(text: str) -> str:
 TARA_TTS_VOICE = os.getenv("TARA_TTS_VOICE", "cara")
 
 
-# Her trained styles (2026-12-25, training/tara_voice_styles_colab.ipynb; he picked them blind 3 of 3 each): at night
-# she really whispers (cara_whisper) instead of the hushed effect, and a piece where she laughs is said by cara_laugh,
-# the laugh in her own voice instead of a spliced clip. Used only when the voice server lists them; "" turns one off.
-TARA_WHISPER_VOICE = os.getenv("TARA_WHISPER_VOICE", "cara_whisper")
+# Her trained styles (2026-12-25, training/tara_voice_styles_colab.ipynb): at night she speaks in her soft voice
+# (cara_soft; he chose it over the trained whisper, cara_whisper, the same night) instead of the hushed effect, and a
+# piece where she laughs is said by cara_laugh (picked blind 3 of 3), the laugh in her own voice instead of a spliced
+# clip. Used only when the voice server lists them; "" turns one off.
+TARA_NIGHT_VOICE = os.getenv("TARA_NIGHT_VOICE", "cara_soft")
 TARA_LAUGH_VOICE = os.getenv("TARA_LAUGH_VOICE", "cara_laugh")
 
 
@@ -1226,17 +1227,17 @@ def tara_voice(text: str, style: dict | None) -> str:
     """Which of her voices says this piece ("" when it isn't hers)."""
     if (style or {}).get("voice") != "tara":
         return ""
-    if style.get("whisper") and TARA_WHISPER_VOICE in _tts_caps["voices"]:
-        return TARA_WHISPER_VOICE
+    if style.get("whisper") and TARA_NIGHT_VOICE in _tts_caps["voices"]:
+        return TARA_NIGHT_VOICE
     if not style.get("whisper") and TARA_LAUGH_VOICE in _tts_caps["voices"] and _LAUGH_TAG.search(text):
         return TARA_LAUGH_VOICE
     return TARA_TTS_VOICE
 
 
 def _styled(text: str, style: dict | None) -> tuple[str, dict | None]:
-    """Her voice for this piece, and the style to process it with: a real whisper isn't hushed again (rocky_voice)."""
+    """Her voice for this piece, and the style to process it with: her night voice isn't hushed again (rocky_voice)."""
     voice = tara_voice(text, style)
-    return voice, ({**style, "whispered": True} if voice and voice == TARA_WHISPER_VOICE else style)
+    return voice, ({**style, "whispered": True} if voice and voice == TARA_NIGHT_VOICE else style)
 
 
 def _tts_body(text: str, style: dict | None, voice: str = "") -> dict:

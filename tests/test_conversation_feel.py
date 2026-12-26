@@ -226,9 +226,30 @@ def test_casual_music_asks(said, ask):
     ("Let's make it louder.", False),
     ("I cooked dinner already.", False),
     ("How do you make money on that?", False),
+    ("Cook mode.", True),                 # 2026-12-25, from the iPhone
+    ("Start cook mode", True),
+    ("Let's start cooking", True),
+    ("Start that recipe", True),
+    ("I'm making chili tonight", True),
+    ("Stop cook mode.", False),
+    ("What is cook mode?", False),
+    ("How does cook mode work?", False),
+    ("Exit cooking mode", False),
+    ("I'm making progress on it", False),
+    ("I'm making coffee", False),
 ])
 def test_cooking_asks(said, ask):
     assert bool(_COOK_ASK.search(said)) is ask
+
+
+@pytest.mark.parametrize("said,no_dish", [
+    ("Can you help me cook?", True), ("Help me cook.", True), ("Can you help me with cooking?", True),
+    ("Can you help me cook dinner?", True), ("Help me cook something", True), ("Cook mode.", True),
+    ("Can you help me cook a prime rib?", False), ("Can you help me cook chicken?", False), ("Stop cook mode", False),
+])
+def test_cooking_with_no_dish_named(said, no_dish):
+    import agent_stream
+    assert bool(agent_stream._COOK_MODE_ONLY.match(said)) is no_dish
 
 
 @pytest.mark.parametrize("said,go", [("Come on, do it.", True), ("Do it, do it, go ahead.", True), ("go for it", True),

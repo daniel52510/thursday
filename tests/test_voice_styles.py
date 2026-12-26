@@ -1,4 +1,4 @@
-"""Her trained styles (voice_ws.tara_voice): a real whisper at night, her own laugh where she writes one, only when the
+"""Her trained styles (voice_ws.tara_voice): her soft voice at night, her own laugh where she writes one, only when the
 voice server has them; otherwise the hushed night voice and the spliced laugh clips, as before."""
 import asyncio
 import io
@@ -19,10 +19,10 @@ def _served(monkeypatch, *voices):
 
 
 def test_each_piece_gets_the_voice_that_fits(monkeypatch):
-    _served(monkeypatch, "cara_whisper", "cara_laugh")
-    assert voice_ws.tara_voice("Goodnight.", NIGHT) == "cara_whisper"
+    _served(monkeypatch, "cara_soft", "cara_laugh")
+    assert voice_ws.tara_voice("Goodnight.", NIGHT) == "cara_soft"
     assert voice_ws.tara_voice("You did not. <laugh> Wow.", TARA) == "cara_laugh"
-    assert voice_ws.tara_voice("You did not. <laugh> Wow.", NIGHT) == "cara_whisper"  # at night the whisper wins
+    assert voice_ws.tara_voice("You did not. <laugh> Wow.", NIGHT) == "cara_soft"  # at night the soft voice wins
     assert voice_ws.tara_voice("Sure.", TARA) == "cara"
     assert voice_ws.tara_voice("Sure.", {"voice": "leo", "whisper": True}) == ""      # Rocky keeps his own
 
@@ -31,16 +31,16 @@ def test_without_them_on_the_server_she_sounds_as_before(monkeypatch):
     _served(monkeypatch)
     assert voice_ws.tara_voice("Goodnight.", NIGHT) == "cara"
     assert voice_ws.tara_voice("Ha. <laugh> No.", TARA) == "cara"
-    monkeypatch.setattr(voice_ws, "TARA_WHISPER_VOICE", "")  # turned off: back to the hush
-    _served(monkeypatch, "cara_whisper")
+    monkeypatch.setattr(voice_ws, "TARA_NIGHT_VOICE", "")  # turned off: back to the hush
+    _served(monkeypatch, "cara_soft")
     assert voice_ws.tara_voice("Goodnight.", NIGHT) == "cara"
 
 
-def test_a_real_whisper_isnt_hushed_again():
+def test_her_night_voice_isnt_hushed_again():
     x = (np.sin(np.arange(24000) / 24000 * 2 * np.pi * 200) * 0.3).astype(np.float32)
     hushed = rocky_voice.process(x, 24000, style=NIGHT)
     whispered = rocky_voice.process(x, 24000, style={**NIGHT, "whispered": True})
-    assert len(hushed) > len(whispered) == len(x)                        # no night tempo on the real whisper
+    assert len(hushed) > len(whispered) == len(x)                        # no night tempo on her night voice
     assert np.allclose(whispered, x * rocky_voice.HUSH_LEVEL, atol=1e-6)  # only quieter, the same at night as ever
 
 
@@ -72,7 +72,7 @@ def test_her_laugh_is_said_whole_by_the_laughing_voice(monkeypatch):
     assert wav and sent == [{"text": "Okay, no. You did not.", "voice": "cara_laugh"}]  # one request, no clip, no tag
 
 
-def test_at_night_she_whispers_with_the_whisper_voice(monkeypatch):
-    _served(monkeypatch, "cara_whisper")
+def test_at_night_she_speaks_in_her_soft_voice(monkeypatch):
+    _served(monkeypatch, "cara_soft")
     wav, sent = _speak(monkeypatch, "Goodnight, Daniel.", NIGHT)
-    assert wav and sent == [{"text": "Goodnight, Daniel.", "voice": "cara_whisper"}]
+    assert wav and sent == [{"text": "Goodnight, Daniel.", "voice": "cara_soft"}]

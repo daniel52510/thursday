@@ -1037,8 +1037,59 @@ _COOK_ASK = re.compile(
     r"walk\s+me\s+through(?:\s+how\s+to)?)\s+(?:make|cook|bake|grill|roast|smoke|fry)(?:ing)?\s+"
     r"(?!(?:a\s+)?(?:call|list|note|reminder|playlist|plans?|time|money|sure|it|that|this|me|you|him|her|them)\b)\w|"
     r"\brecipes?\s+for\b|\b(?:find|get|pull\s+up|look\s+up|give)\s+(?:me\s+)?(?:a|the|some)\s+recipes?\b|"
-    r"\b(?:start|open)\s+(?:the\s+)?(?:recipe|cook(?:ing)?\s+mode)\b|\bcook\s+(?:that|the)\s+\w+(?:\s+\w+)?\s+again\b",
+    r"\b(?:start|open)\s+(?:the\s+)?(?:recipe|cook(?:ing)?\s+mode)\b|\bcook\s+(?:that|the)\s+\w+(?:\s+\w+)?\s+again\b|"
+    # "Cook mode" said on its own (2026-12-25, from the iPhone), "let's cook", "I'm making chili"; never "stop cook mode"
+    r"^(?!.*\b(?:stop|exit|close|leave|quit|end|cancel|what(?:'s|\s+is)|how\s+does)\b).*\bcook(?:ing)?\s+mode\b|"
+    r"\b(?:let'?s|start|begin)\s+cook(?:ing)?\b|\bstart\s+(?:a|this|that)\s+recipe\b|"
+    r"\bi'?m\s+(?:making|cooking|baking|grilling|roasting)\s+(?!(?:a\s+)?(?:call|list|note|reminder|playlist|plans?|time|money|"
+    r"sure|it|that|this|progress|coffee)\b)\w",
     re.I)
+# "Cook mode" with no dish: the recipe she just found, or one question. His next answer is the dish.
+_COOK_MODE_ONLY = re.compile(
+    r"^\W*(?:(?:ok(?:ay)?|hey|thursday|um+|uh+|so|alright|yeah)\W+)*(?:(?:let'?s|can\s+we|can\s+you)\s+)?"
+    r"(?:(?:start|open|enter|begin|turn\s+on|switch\s+to|go\s+(?:in)?to|do)\s+)?(?:the\s+)?"
+    r"(?:cook(?:ing)?\s+mode(?:\s+(?:on|now|please))?|cook(?:ing)?|"
+    # "Can you help me cook?", "help me with cooking", "help me cook dinner": no dish named yet
+    r"help\s+me\s+(?:with\s+(?:the\s+)?)?(?:cook(?:ing)?|make|making|bake|baking)(?:\s+(?:dinner|lunch|breakfast|something|tonight|today|a\s+meal|food))?)"
+    r"(?:\W+(?:please|now|thursday|tonight))*\W*$", re.I)
+COOK_WHAT = "What are we cooking?"
+COOK_FOUND_S = 600  # "cook mode" opens the recipe she found this recently
+# A yes to the recipe she just offered: cook_start runs here, with recipe "found" (the model once added saved: true
+# and it failed twice, 2026-12-25).
+_COOK_YES = re.compile(r"^\W*(?:(?:ok(?:ay)?|yes|yeah|yep|sure|alright|perfect|great)\W+)*(?:let'?s\s+(?:do|cook|make|go|start)(?:\s+(?:it|that|this)(?:\s+one)?)?|"
+                       r"(?:start|cook|make|do|open)\s+(?:it|that|this)(?:\s+one)?|go\s+for\s+it|that\s+one|sounds\s+good)(?:\W+(?:now|please|thursday))*\W*$", re.I)
+_DISH_TRIM = re.compile(r"^\W*(?:(?:um+|uh+|so|ok(?:ay)?|well|hmm+|maybe|yeah|how\s+about|let'?s\s+(?:do|make|cook|go\s+with)|"
+                        r"i\s+(?:want|wanna|think)(?:\s+(?:to\s+)?(?:make|cook|do))?|we'?re\s+(?:making|cooking)|some|a|an)\W+)+", re.I)
+
+
+def _found_fresh() -> bool:
+    found = cook._found
+    return bool(found) and time.monotonic() - found.get("at", 0) < COOK_FOUND_S
+
+
+def _offered_recipe(db, cid: str | None) -> bool:
+    """Her last tool in this conversation was a recipe_find that found one (she's offering it)."""
+    if not cid:
+        return False
+    for m in reversed(db.recent_messages(6, conversation_id=cid)):
+        if m.get("role") == "assistant" and str(m.get("content") or "").startswith("TOOL_RESULT:"):
+            return str(m["content"]) == "TOOL_RESULT:recipe_find" and _found_fresh()
+    return False
+
+
+def _cook_intent(db, cid: str | None, said: str) -> tuple[str, dict] | None:
+    """("ask", {}) to ask what we're cooking, or ("cook_start", args) to open cook mode now. None: not this."""
+    if cook.current():
+        return None
+    last = (recent_replies(cid, 1) or [""])[-1].strip()
+    if last in (COOK_WHAT, eridian.translate(COOK_WHAT, False)) and not _CANCEL_PENDING.match(said):
+        dish = _DISH_TRIM.sub("", said).strip(" .!?,")
+        return ("cook_start", {"recipe": dish}) if dish else None
+    if _COOK_MODE_ONLY.match(said):
+        return ("cook_start", {"recipe": "found"}) if _found_fresh() else ("ask", {})
+    if (plain_yes(said) or _COOK_YES.match(said)) and _offered_recipe(db, cid):
+        return "cook_start", {"recipe": "found"}
+    return None
 _PHONE_ASK = re.compile(r"\b(?:call|phone|ring|dial|text|message|play|put on|listen to|directions?|navigate|"
                         r"take me|timer)\b|\btell (?!me\b|us\b)\w+", re.I)
 _CALL_ASK = re.compile(r"\b(?:call|phone|dial|ring)\s+(?:me\b|my\b|\+?\d)|\bgive\s+\w+\s+a\s+(?:call|ring)\b", re.I)
@@ -1907,8 +1958,14 @@ async def _run_tool(db, name: str, args: dict, conversation_id: str) -> ToolResu
         call = ToolCall(name=name, args=args or {})
     except ValueError:
         return ToolResult(ok=False, tool_name=name, error=f"Unknown tool {name!r}")
+    if name == "cook_start" and call.args.get("saved") and str(call.args.get("recipe") or "").lower() in ("found", "it", "that", "this"):
+        # The recipe she just found isn't a saved one: saved true sent it to his empty cookbook (2026-12-25).
+        call = ToolCall(name=name, args={k: v for k, v in call.args.items() if k != "saved"})
     # Tools use blocking requests; keep them off the event loop.
     result = await asyncio.to_thread(execute_tool, call)
+    if name.startswith(("cook_", "recipe")):
+        print(f"[agent] cook tool: {name} {json.dumps(call.args)[:200]} -> "
+              + ("ok" if result.ok else f"failed: {(result.error or '')[:200]}"), flush=True)
     db.log_message(
         role="assistant",
         content=f"TOOL_RESULT:{name}",
@@ -2261,6 +2318,16 @@ async def _stream_prompt(
         yield {"type": "delta", "text": reply, "exact": True}
         yield {"type": "done", "reply": reply, "timing": {**timing, "cook_quick": 1, "total_ms": _ms(started)}}
         return
+    cook_call = (_cook_intent(db, cid, user_prompt) if user["id"] == OWNER and mode in ("voice", "chat") and not attachments
+                 else None)
+    if cook_call and cook_call[0] == "ask":
+        # "Cook mode" and no dish, nothing found lately: one question, and his answer is the dish (_cook_intent).
+        db.log_message(role="user", content=user_prompt, conversation_id=cid)
+        db.log_message(role="assistant", content=COOK_WHAT if _is_tara(user) or mode == "chat" else eridian.translate(COOK_WHAT, False),
+                       conversation_id=cid)
+        yield {"type": "delta", "text": COOK_WHAT, "exact": True}
+        yield {"type": "done", "reply": COOK_WHAT, "timing": {**timing, "cook_ask": 1, "total_ms": _ms(started)}}
+        return
     messages, history = await _turn_messages(db, user, user_prompt, mode, cid, ctx, no_wake=no_wake, delivery=delivery,
                                              attachments=attachments, timing=timing, camera=camera)
     mine = [str(h.get("content") or "") for h in history if h.get("role") == "assistant"
@@ -2328,7 +2395,18 @@ async def _stream_prompt(
 
     # A yes to a prepared calendar change is acted on here, not left to the
     # model: it has skipped the call and claimed "done" anyway. It only reports.
-    if wake := _wake_intent(user["id"], user_prompt):
+    if cook_call:
+        # He asked for cook mode (a dish after "What are we cooking?", or a yes to the recipe she found): it opens now.
+        name, args = cook_call
+        yield {"type": "tool", "name": name, "args": args}
+        result = await run_and_record(name, args)
+        yield {"type": "tool_result", "name": name, "ok": result.ok}
+        executed.add(f"{name}:{json.dumps(args, sort_keys=True)}")
+        messages.append({"role": "system", "content": (
+            "cook_start already ran: cook mode is open on his screen. Follow its note in a few words; he already said he "
+            "wants to cook it, so don't ask again, and don't call cook_start again this turn." if result.ok else
+            f"cook_start failed ({result.error}). Say so in one line.")})
+    elif wake := _wake_intent(user["id"], user_prompt):
         name, args = wake
         yield {"type": "tool", "name": name, "args": args}
         result = await run_and_record(name, args)
@@ -2489,9 +2567,10 @@ async def _stream_prompt(
     elif (not hold_first and not executed and mode in ("voice", "chat") and user["id"] == OWNER and not cook.current()
           and _COOK_ASK.search(user_prompt)):
         hold_first = True
-        nudge = ("He wants to cook. Call recipe_find now with the dish (cook_start with saved true for one he cooked "
-                 "before, recipes_saved lists those), so cook mode opens with real steps and timers. Don't walk him "
-                 "through it from memory.")
+        nudge = ("He wants to cook. Call a cooking tool now; don't walk him through it from memory. recipe_find looks a "
+                 "dish up and tells him about it; cook mode opens only when cook_start runs: with recipe \"found\" for the "
+                 "one you found, the dish if he already said to cook it now, or saved true for one he cooked before "
+                 "(recipes_saved lists those).")
     # "Call me and say this is a test" (2026-11-06): twice he asked first, then said "call prepared" and "dialing"
     # with no tool run. Hold the first round until call_place runs; its result is what he reads back.
     elif (not hold_first and not executed and mode in ("voice", "chat") and user["id"] == OWNER
