@@ -107,6 +107,60 @@ def test_next_while_cooking_never_asks_the_model(ollama, monkeypatch, tmp_path, 
     assert agent_stream.recent_replies(cid, 1)[0].startswith("Add the eggs")
 
 
+def test_a_yes_to_her_timer_offer_starts_the_steps_timer(monkeypatch, tmp_path):
+    import cook
+    import timers
+    from calendar_tool import TURN
+    for name, value in {"_cook": {}, "_loop": None, "_loaded": False, "PATH": str(tmp_path / "cook.json")}.items():
+        monkeypatch.setattr(cook, name, value)
+    for name, value in {"_timers": [], "_loaded": True, "_loop": None, "PATH": str(tmp_path / "timers.json")}.items():
+        monkeypatch.setattr(timers, name, value)
+    TURN.set({"user": "owner", "timezone": "America/New_York"})
+    cook.cook_start({"title": "Eggs", "steps": ["Boil water.", {"text": "Add the eggs for 7 minutes.", "minutes": 7}, "Peel."]})
+
+    async def no_model(*a, **k):
+        raise AssertionError("built a prompt")
+    monkeypatch.setattr(agent_stream, "_turn_messages", no_model)
+    monkeypatch.setattr(agent_stream, "_is_tara", lambda user: True)
+
+    def say(text, cid=None):
+        async def go():
+            return [ev async for ev in agent_stream.stream_prompt(text, mode="voice", conversation_id=cid, user=OWNER_USER)]
+        evs = asyncio.run(go())
+        return next(e["id"] for e in evs if e["type"] == "conversation"), next(e for e in evs if e["type"] == "done")
+    cid, _ = say("Next.")
+    _, done = say("Yeah.", cid)
+    assert done["timing"]["cook_timer"] and done["reply"] == "7 minutes, starting now."
+    assert [(t["label"], t["total"]) for t in timers.active()] == [(cook.step_timer_name(), 420)]
+    assert cook.step_timer() and not agent_stream._TIMER_OFFER.search(cook.line("repeat", 1))  # no offer while it runs
+
+
+def test_on_the_ingredients_a_yes_isnt_a_timer(monkeypatch):
+    import cook
+    monkeypatch.setattr(cook, "current", lambda: {"prep": True, "index": 1, "steps": [{"minutes": 0}, {"minutes": 7}]})
+    monkeypatch.setattr(cook, "start_step_timer", lambda: (_ for _ in ()).throw(AssertionError("timer on the list")))
+    monkeypatch.setattr(cook, "wants", lambda *a: None)
+    monkeypatch.setattr(agent_stream, "recent_replies", lambda cid, n: ["Want me to start an egg timer for 7 minutes?"])
+
+    async def model(*a, **k):
+        raise RuntimeError("went to the model")
+    monkeypatch.setattr(agent_stream, "_turn_messages", model)
+
+    async def go():
+        return [ev async for ev in agent_stream.stream_prompt("Yes.", mode="voice", user=OWNER_USER)]
+    with pytest.raises(RuntimeError, match="went to the model"):
+        asyncio.run(go())
+
+
+def test_she_cant_say_she_adjusted_his_recipe_unless_cook_adjust_worked():
+    claim = "I adjusted step 3 to 27 minutes for your roast."
+    assert agent_stream._false_claim(claim, acted=True, unproven=True) == agent_stream.ADJUST_NUDGE
+    assert agent_stream._false_claim("Step 3 is now 27 minutes.", acted=False, unproven=True) == agent_stream.ADJUST_NUDGE
+    assert not agent_stream._false_claim(claim, acted=True, unproven=False)  # it worked
+    assert not agent_stream._false_claim("Sear it for 4 minutes a side.", acted=True, unproven=True)
+    assert "cook_adjust" in agent_stream._REMEMBERED_TOOLS
+
+
 # ---------- "Cook mode" (2026-12-25): no dish -> the found recipe or one question; his answer, or a yes, opens it ----------
 OWNER_USER = {"id": "owner", "display_name": "Daniel", "role": "admin", "username": "daniel"}
 
@@ -171,3 +225,40 @@ def test_stopping_or_asking_about_cook_mode_starts_nothing(ollama, kitchen, said
     evs, _ = _turn(said)
     assert not any(e["type"] == "tool" and e["name"].startswith("cook") for e in evs) and not cook.current()
     assert not agent_stream._COOK_ASK.search(said)
+
+
+# ---------- Her own version (2026-12-26): no page could be read, she offered to write it, he said yes ----------
+def _offered_own_version(cid, monkeypatch, found_too=False):
+    import cook
+    import time
+    db = agent_stream.initalize_db()
+    db.log_message(role="assistant", content="TOOL_RESULT:recipe_find", tool_name="recipe_find", tool_args={"recipe": "prime rib"},
+                   tool_result={"ok": False, "tool_name": "recipe_find", "data": {"can_offer_own_version": True}, "error": "none read"},
+                   conversation_id=cid)
+    db.log_message(role="assistant", content="None of the pages would load. Want me to write my own version?", conversation_id=cid)
+    monkeypatch.setattr(cook, "_unread", {"dish": "prime rib", "at": time.monotonic(), "turn": "earlier"})
+    if found_too:  # an older find still in memory must not be cooked instead
+        cook._found.update(recipe={"title": "Old Chili", "source": "Example"}, others=[], dish="chili", seen=set(), at=time.monotonic())
+
+
+@pytest.mark.parametrize("said", ["Yes.", "Yeah, write your own.", "Sure, make one up"])
+def test_a_yes_to_her_own_version_holds_her_until_she_writes_it(ollama, kitchen, monkeypatch, said):
+    _, cid = _turn("Hey.")
+    _offered_own_version(cid, monkeypatch, found_too=True)
+    assert agent_stream._cook_intent(agent_stream.initalize_db(), cid, said) == ("own", {})
+
+
+def test_her_own_version_offer_isnt_taken_for_a_found_recipe(ollama, kitchen, monkeypatch):
+    sent = []
+    real = ollama["t"]
+
+    def spy(request):
+        sent.append(request.content.decode())
+        return real.handle_request(request)
+    ollama["t"] = httpx.MockTransport(spy)
+    _, cid = _turn("Hey.")
+    _offered_own_version(cid, monkeypatch, found_too=True)
+    evs, _ = _turn("Yes.", cid=cid)
+    assert not any(e["type"] == "tool" and e["name"] == "cook_start" for e in evs)  # nothing found is cooked for her
+    assert kitchen["started"] == []
+    assert any("He said yes to your own version" in body and "`own` true" in body for body in sent)  # her round is held
