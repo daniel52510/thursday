@@ -61,7 +61,9 @@ extension WidgetSnapshot {
 struct TalkWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "ThursdayTalk", provider: SnapshotProvider()) { entry in
-            TalkView(snapshot: entry.snapshot).containerBackground(Palette.ground, for: .widget)
+            TalkView(snapshot: entry.snapshot).containerBackground(for: .widget) {
+                Horizon(moon: entry.snapshot.thought ? Palette.amber : Palette.ink)
+            }
         }
         .configurationDisplayName("Talk")
         .description("One tap to THURSDAY. In StandBy it opens stand mode.")
@@ -84,21 +86,41 @@ struct TalkView: View {
                     if snapshot.thought { Circle().frame(width: 7, height: 7).offset(x: 14, y: -14) }
                 }
             } else {
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack(alignment: .top) {
-                        Image("Planet").resizable().scaledToFit().frame(width: 62)
-                        Spacer(minLength: 0)
-                        if snapshot.thought { Circle().fill(Palette.amber).frame(width: 9, height: 9) }
-                    }
-                    Spacer(minLength: 6)
-                    Text("THURSDAY").font(.system(size: 11, weight: .semibold)).kerning(2.2).foregroundStyle(Palette.ink)
-                    Text(snapshot.thought ? "She has a thought" : home ? "Tap to talk" : "Tap for the stand")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(snapshot.thought ? Palette.amber : Palette.muted)
+                VStack(alignment: .leading, spacing: 10) {
+                    if !home { Mark(size: 64) }  // StandBy leaves out the background, and the planet with it
+                    Text(snapshot.thought ? "She has\na thought" : home ? "Tap to talk" : "Open\nthe stand")
+                        .font(Look.serif(25)).lineSpacing(-2)
+                        .foregroundStyle(snapshot.thought ? Palette.amber : Palette.ink)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: home ? .topLeading : .leading)
             }
         }
         .widgetURL(URL(string: home ? "thursday://voice" : "thursday://stand"))
+    }
+}
+
+/// The stand's horizon as the Talk widget's background: the edge of her planet, and her moon on it.
+struct Horizon: View {
+    let moon: Color
+
+    var body: some View {
+        GeometryReader { box in
+            let w = box.size.width, r = w * 0.95, top = box.size.height * 0.6, at = 20 * Double.pi / 180
+            ZStack {
+                Palette.ground
+                ZStack {
+                    Circle().fill(Palette.signal)
+                    Circle().inset(by: 12).stroke(Palette.band, lineWidth: 6)
+                    Circle().inset(by: 29).stroke(Palette.band, lineWidth: 9)
+                }
+                .frame(width: r * 2, height: r * 2)
+                .position(x: w / 2, y: top + r)
+                Circle().fill(moon).frame(width: 13, height: 13)
+                    .overlay(Circle().stroke(Palette.ground, lineWidth: 4).frame(width: 17, height: 17))
+                    .position(x: w / 2 + r * sin(at), y: top + r - r * cos(at))
+            }
+        }
+        .accessibilityHidden(true)
     }
 }
 
@@ -123,62 +145,88 @@ struct TodayView: View {
     private var alarm: Date? { s.alarm.flatMap { $0 > entry.date && $0.timeIntervalSince(entry.date) < 86400 ? $0 : nil } }
     private var event: Bool { !s.event.isEmpty && (s.eventStart ?? .distantFuture) > entry.date }
 
+    /// Something with a time, soonest-to-matter first: the first is shown big, the others as lines.
+    private struct Item: Hashable {
+        enum When: Hashable { case text(String), countdown(Date) }
+        var when: When
+        var name: String
+        var hot = false
+    }
+
+    private var items: [Item] {
+        var all: [Item] = s.timers.prefix(2).map { t in
+            let name = t.label.isEmpty ? "Timer" : t.label.prefix(1).uppercased() + t.label.dropFirst(), over = t.done || t.ends <= entry.date
+            return .init(when: over ? .text("Done") : .countdown(t.ends), name: name, hot: over)
+        }
+        if let alarm { all.append(.init(when: .text(alarm.formatted(Clock.format)), name: "Alarm")) }
+        if event { all.append(.init(when: .text(s.eventTime), name: s.event)) }
+        if !s.temps.isEmpty { all.append(.init(when: .text(s.temps), name: s.weatherNote)) }
+        return all
+    }
+
+    @ViewBuilder private func when(_ item: Item) -> some View {
+        switch item.when {
+        case .text(let text): Text(text)
+        case .countdown(let ends): Text(timerInterval: min(entry.date, ends)...ends, countsDown: true)
+        }
+    }
+
     var body: some View {
         Group {
             switch family {
             case .accessoryRectangular: compact
             case .systemMedium:
-                HStack(alignment: .top, spacing: 14) {
-                    VStack(alignment: .leading, spacing: 8) { header; clockRows; Spacer(minLength: 0) }
-                    VStack(alignment: .leading, spacing: 8) { dayRows; Spacer(minLength: 0) }
+                HStack(spacing: 18) {
+                    hero.frame(width: 118, alignment: .leading)
+                    lines(Array(items.dropFirst().prefix(4))).frame(maxWidth: .infinity)
                 }
             default:
-                VStack(alignment: .leading, spacing: 7) { header; clockRows; dayRows; Spacer(minLength: 0) }
+                VStack(alignment: .leading, spacing: 0) {
+                    hero
+                    Spacer(minLength: 6)
+                    lines(Array(items.dropFirst().prefix(2)))
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
         }
         .widgetURL(URL(string: "thursday://voice"))
     }
 
-    private var header: some View {
-        Text(entry.date, format: .dateTime.weekday(.wide))
-            .font(.system(size: 11, weight: .semibold)).kerning(1.6).textCase(.uppercase)
-            .foregroundStyle(entry.stale ? Palette.muted : Palette.signal)
+    private var hero: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 5) {
+                Text(entry.date, format: .dateTime.weekday(.wide))
+                if entry.stale { Image(systemName: "wifi.slash").font(.system(size: 10, weight: .semibold)).accessibilityLabel("Not up to date") }
+            }
+            .font(Look.small).foregroundStyle(Palette.muted)
+            if let first = items.first {
+                when(first).font(Look.serif(44)).kerning(-1.1).minimumScaleFactor(0.55)
+                    .foregroundStyle(first.hot ? Palette.orange : Palette.ink)
+                    .frame(height: 42)
+                Text(first.name).font(Look.small).foregroundStyle(Palette.muted)
+            } else {
+                Text("Nothing else today").font(Look.serif(24)).foregroundStyle(Palette.ink).lineLimit(2).padding(.top, 4)
+            }
+        }
+        .lineLimit(1)
     }
 
-    @ViewBuilder private var clockRows: some View {
-        if let alarm { Row(icon: "alarm.fill") { Text(alarm, style: .time) } }
-        ForEach(s.timers.prefix(2), id: \.self) { t in
-            if t.done || t.ends <= entry.date {
-                Row(icon: "timer", tint: Palette.orange) { Text("\(t.label.isEmpty ? "Timer" : t.label) done") }
-            } else {
-                Row(icon: "timer") {
-                    HStack(spacing: 4) {
-                        Text(timerInterval: entry.date...t.ends, countsDown: true).monospacedDigit()
-                        if !t.label.isEmpty { Text(t.label).foregroundStyle(Palette.muted) }
+    private func lines(_ some: [Item]) -> some View {
+        VStack(alignment: .leading, spacing: family == .systemMedium ? 8 : 3) {
+            ForEach(Array(some.enumerated()), id: \.element) { i, item in
+                if i > 0 && family == .systemMedium { Hairline() }
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    if family == .systemMedium {
+                        Text(item.name).foregroundStyle(Palette.muted)
+                        Spacer(minLength: 4)
+                        when(item).foregroundStyle(item.hot ? Palette.orange : Palette.ink).multilineTextAlignment(.trailing).layoutPriority(1)
+                    } else {
+                        when(item).foregroundStyle(item.hot ? Palette.orange : Palette.ink).layoutPriority(1)
+                        Text(item.name).foregroundStyle(Palette.muted)
                     }
                 }
+                .font(Look.small).lineLimit(1).minimumScaleFactor(0.8)
             }
-        }
-    }
-
-    @ViewBuilder private var dayRows: some View {
-        if !s.temps.isEmpty {
-            Row(icon: s.weatherNote.hasPrefix("Rain") ? "cloud.rain.fill" : "sun.max.fill") {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(s.temps)
-                    Text(s.weatherNote).font(.system(size: 11, weight: .medium)).foregroundStyle(Palette.muted)
-                }
-            }
-        }
-        if event {
-            Row(icon: "calendar") {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(s.eventTime)
-                    Text(s.event).font(.system(size: 11, weight: .medium)).foregroundStyle(Palette.muted).lineLimit(1)
-                }
-            }
-        } else if alarm == nil && s.timers.isEmpty && s.temps.isEmpty {
-            Text("Nothing else today").font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.muted)
         }
     }
 
@@ -193,21 +241,6 @@ struct TodayView: View {
             if !s.temps.isEmpty { Text(s.temps) }
         }
         .font(.system(size: 13, weight: .medium))
-    }
-}
-
-struct Row<Content: View>: View {
-    let icon: String
-    var tint = Palette.ink
-    @ViewBuilder let content: Content
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 7) {
-            Image(systemName: icon).font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.muted).frame(width: 14)
-            content
-        }
-        .font(.system(size: 14, weight: .semibold))
-        .foregroundStyle(tint)
-        .lineLimit(1)
     }
 }
 
@@ -245,32 +278,39 @@ struct MusicView: View {
 
     private var song: Bool { snapshot.connected && !snapshot.title.isEmpty }
 
-    var body: some View {
-        let buttons = HStack(spacing: 10) {
-            Button(intent: WidgetMusicIntent(action: snapshot.playing ? "pause" : "resume")) {
-                Image(systemName: snapshot.playing ? "pause.fill" : "play.fill").font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(Palette.ground).frame(width: 38, height: 38).background(Circle().fill(Palette.ink))
-            }
-            .buttonStyle(.plain)
-            Button(intent: WidgetMusicIntent(action: "next")) {
-                Image(systemName: "forward.fill").font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(Palette.ink).frame(width: 38, height: 38).background(Circle().fill(Palette.ink.opacity(0.12)))
-            }
-            .buttonStyle(.plain)
-        }
-        VStack(alignment: .leading, spacing: 3) {
-            HStack {
-                Image(systemName: "music.note").font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.muted)
-                Spacer()
-                if family == .systemMedium { buttons }
-            }
-            Spacer(minLength: 4)
-            Text(song ? snapshot.title : snapshot.connected ? "Nothing playing" : "Music is off")
-                .font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.ink).lineLimit(2)
+    private var title: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(song ? Look.title(snapshot.title) : snapshot.connected ? "Nothing playing" : "Music is off")
+                .font(Look.serif(family == .systemMedium ? 26 : 21)).foregroundStyle(Palette.ink).lineLimit(2).minimumScaleFactor(0.85)
             if song && !snapshot.artist.isEmpty {
-                Text(snapshot.artist).font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.muted).lineLimit(1)
+                Text(snapshot.artist).font(Look.small).foregroundStyle(Palette.muted).lineLimit(1)
             }
-            if family != .systemMedium && snapshot.connected { Spacer(minLength: 6); buttons }
+        }
+    }
+
+    private func buttons(_ size: CGFloat) -> some View {
+        HStack(spacing: 10) {
+            RoundButton(intent: WidgetMusicIntent(action: snapshot.playing ? "pause" : "resume"), icon: snapshot.playing ? "pause.fill" : "play.fill",
+                        label: snapshot.playing ? "Pause" : "Play", size: size)
+            RoundButton(intent: WidgetMusicIntent(action: "next"), icon: "forward.fill", label: "Next song", size: size, main: false)
+        }
+    }
+
+    var body: some View {
+        if family == .systemMedium {
+            HStack(spacing: 16) {
+                title
+                Spacer(minLength: 0)
+                if snapshot.connected { buttons(50) }
+            }
+            .frame(maxHeight: .infinity)
+        } else {
+            VStack(alignment: .leading, spacing: 0) {
+                title
+                Spacer(minLength: 6)
+                if snapshot.connected { buttons(42) }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
     }
 }

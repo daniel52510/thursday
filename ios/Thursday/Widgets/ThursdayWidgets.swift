@@ -16,36 +16,49 @@ struct ThursdayWidgets: WidgetBundle {
 }
 
 /// Voice mode on the lock screen, in StandBy and in the Dynamic Island, in the web app's look: the planet, her state,
-/// the line that matters now, and Reply (the cream mic) and Stop (the red X).
+/// the line that matters now, the music, and one button at most: Stop while she thinks or speaks, the mic while she's
+/// idle. None while she listens: she already is, and a mic there did nothing.
 struct VoiceLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: ThursdayActivity.self) { context in
-            LockView(content: context.state)
+            LockView(content: context.state.now(stale: context.isStale))
                 .activityBackgroundTint(context.state.stand && context.state.state == "wake" ? Palette.night : Palette.ground)
                 .activitySystemActionForegroundColor(Palette.ink)
         } dynamicIsland: { context in
-            DynamicIsland {
+            let state = context.state.now(stale: context.isStale).state
+            return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Image("Mark").resizable().scaledToFit().frame(width: 44, height: 44)
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    HStack(spacing: 8) {
+                        TinyOrbit(state: state, turn: context.state.turn, size: 32)
+                        Text(words(state, short: true)).font(.system(size: 14, weight: .medium)).foregroundStyle(Palette.muted)
+                    }
+                    .padding(.leading, 4)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    StateLabel(state: context.state.state)
+                    StateDot(state: state).padding(.trailing, 6).padding(.top, 8)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        if !context.state.line.isEmpty {
-                            Text(context.state.line).font(.system(size: 16, weight: .medium)).lineLimit(3)
+                    VStack(spacing: 10) {
+                        if !context.state.line.isEmpty || VoiceButton.shows(state) || state == "offline" {
+                            HStack(spacing: 12) {
+                                Text(context.state.line.isEmpty ? words(state) : context.state.line)
+                                    .font(Look.serif(19)).foregroundStyle(Palette.ink).lineLimit(3)
+                                Spacer(minLength: 0)
+                                VoiceButton(state: state)
+                            }
                         }
-                        Buttons(state: context.state.state)
+                        if context.state.line.isEmpty && !context.state.song.isEmpty {
+                            MusicRow(song: context.state.song, playing: context.state.playing, art: context.state.art)
+                        }
                     }
+                    .padding(.horizontal, 4)
                 }
             } compactLeading: {
-                Image("Mark").resizable().scaledToFit().frame(width: 24, height: 24).clipShape(Circle())
+                TinyOrbit(state: state, turn: context.state.turn, size: 25)
             } compactTrailing: {
-                StateDot(state: context.state.state)
+                StateDot(state: state)
             } minimal: {
-                Image("Mark").resizable().scaledToFit().frame(width: 22, height: 22).clipShape(Circle())
+                TinyOrbit(state: state, turn: context.state.turn, size: 23)
             }
             .keylineTint(Palette.signal)
         }
@@ -75,56 +88,53 @@ struct MusicRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 10) {
-            if let cover {
-                Image(uiImage: cover).resizable().scaledToFill().frame(width: 34, height: 34)
-                    .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-                    .opacity(dimmed ? 0.55 : 1)
-                    .accessibilityHidden(true)
-            } else {
-                Image(systemName: "music.note").font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.muted)
+        let song = Look.song(song)
+        HStack(spacing: 11) {
+            Group {
+                if let cover {
+                    Image(uiImage: cover).resizable().scaledToFill().opacity(dimmed ? 0.55 : 1)
+                } else {
+                    Palette.ink.opacity(0.08).overlay {
+                        Image(systemName: "music.note").font(.system(size: 14, weight: .medium)).foregroundStyle(Palette.muted)
+                    }
+                }
             }
-            Text(song).font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.ink).lineLimit(1)
+            .frame(width: 38, height: 38)
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(song.title).font(.system(size: 14, weight: .semibold)).foregroundStyle(dimmed ? Palette.muted : Palette.ink)
+                if !song.artist.isEmpty { Text(song.artist).font(.system(size: 12.5)).foregroundStyle(Palette.muted) }
+            }
+            .lineLimit(1)
+            .contentTransition(.opacity)
             Spacer(minLength: 4)
-            Button(intent: MusicToggleIntent()) {
-                Image(systemName: playing ? "pause.fill" : "play.fill").font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(Palette.ground).frame(width: 30, height: 30).background(Circle().fill(Palette.ink))
-            }
-            .buttonStyle(.plain)
-            Button(intent: MusicNextIntent()) {
-                Image(systemName: "forward.fill").font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(Palette.ink).frame(width: 30, height: 30).background(Circle().fill(Palette.ink.opacity(0.12)))
-            }
-            .buttonStyle(.plain)
+            RoundButton(intent: MusicToggleIntent(), icon: playing ? "pause.fill" : "play.fill", label: playing ? "Pause" : "Play", main: false)
+            RoundButton(intent: MusicNextIntent(), icon: "forward.fill", label: "Next song", main: false)
         }
     }
 }
 
-/// A small rounded chip, as under the web stand's clock; "hot" when a timer is done.
-struct Chip<Content: View>: View {
-    let icon: String
-    var hot = false
-    @ViewBuilder let content: Content
-    var body: some View {
-        HStack(spacing: 5) {
-            Image(systemName: icon).font(.system(size: 10, weight: .semibold))
-            content
-        }
-        .font(.system(size: 12, weight: .semibold))
-        .foregroundStyle(hot ? Palette.ground : Palette.ink)
-        .padding(.horizontal, 9)
-        .padding(.vertical, 5)
-        .background(Capsule().fill(hot ? Palette.orange : Palette.ink.opacity(0.1)))
-    }
-}
-
-private func words(_ state: String) -> String {
+private func words(_ state: String, short: Bool = false) -> String {
     switch state {
     case "listening": return "Listening"
     case "thinking": return "Thinking"
     case "speaking": return "Speaking"
-    case "wake": return "Say “Hey THURSDAY”"
-    default: return "Here"
+    case "wake": return short ? "Waiting" : "Say “Hey THURSDAY”"
+    case "waiting": return short ? "Waiting" : "Listening for “Hey THURSDAY”"
+    case "paused": return short ? "Not listening" : "Not listening right now"
+    case "offline": return "Disconnected"
+    default: return short ? "THURSDAY" : "Here when you need me"
+    }
+}
+
+private extension ThursdayActivity.ContentState {
+    /// A card the app stopped talking to (iOS closed it, the phone restarted) doesn't go on saying it listens.
+    func now(stale: Bool) -> Self {
+        guard stale else { return self }
+        var old = self
+        old.state = "paused"; old.line = ""; old.song = ""
+        return old
     }
 }
 
@@ -156,75 +166,71 @@ struct LockView: View {
         return all
     }
 
+    /// Her state in the stand's serif; once there are words, they take its place and the state goes small above them. iOS
+    /// cuts a card off at 160 points: with music under it the words get two lines, without it four.
     private var card: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
-                Image("Mark").resizable().scaledToFit().frame(width: 46, height: 46)
-                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("THURSDAY").font(.system(size: 12, weight: .semibold)).kerning(2.6).foregroundStyle(Palette.ink)
-                    StateLabel(state: content.state)
+        let waiting = content.state == "waiting"  // "Listening for", and under it what to say
+        let music = !content.song.isEmpty, quiet = content.line.isEmpty && !waiting, ink = dimmed ? Palette.muted : Palette.ink
+        return VStack(spacing: 11) {
+            HStack(alignment: quiet ? .center : .top, spacing: 12) {
+                if quiet {
+                    TinyOrbit(state: content.state, turn: content.turn, size: 44, ink: ink)
+                    Text(words(content.state)).font(Look.serif(23)).foregroundStyle(ink).lineLimit(1).minimumScaleFactor(0.8)
+                        .contentTransition(.opacity)
+                } else {
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            TinyOrbit(state: content.state, turn: content.turn, size: 22, ink: ink)
+                            Text(waiting ? "Listening for" : words(content.state, short: true)).font(Look.small).foregroundStyle(Palette.muted)
+                        }
+                        Text(waiting ? "“Hey THURSDAY”" : content.line).font(Look.serif(waiting ? 23 : 19)).foregroundStyle(ink).lineLimit(music ? 2 : 4)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .contentTransition(.opacity)
+                    }
                 }
-                Spacer()
-                StateDot(state: content.state)
+                Spacer(minLength: 0)
+                if VoiceButton.shows(content.state) { VoiceButton(state: content.state) } else { StateDot(state: content.state).padding(.top, quiet ? 0 : 2) }
             }
-            if !content.line.isEmpty {
-                Text(content.line)
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(Palette.ink)
-                    .lineLimit(3)
+            .frame(minHeight: 44)
+            if music {
+                Hairline()
+                MusicRow(song: content.song, playing: content.playing, art: content.art)
             }
-            if !content.song.isEmpty { MusicRow(song: content.song, playing: content.playing, art: content.art) }
-            Buttons(state: content.state)
         }
-        .padding(16)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 14)
     }
 }
 
-struct StateLabel: View {
-    let state: String
-    var body: some View {
-        Text(words(state))
-            .font(.system(size: 13, weight: .medium))
-            .foregroundStyle(state == "speaking" ? Palette.signal : Palette.muted)
-    }
-}
-
-/// The five stripe colours as a small level, lit while she speaks.
+/// The five stripe colours: a level while she speaks, five dots otherwise.
 struct StateDot: View {
     let state: String
     private let colors: [Color] = [.init(red: 0.18, green: 0.42, blue: 0.84), .init(red: 0.31, green: 0.64, blue: 0.42),
                                    .init(red: 0.91, green: 0.65, blue: 0.16), .init(red: 0.94, green: 0.48, blue: 0.17), Palette.signal]
     var body: some View {
-        HStack(alignment: .bottom, spacing: 2) {
+        HStack(spacing: 3) {
             ForEach(0..<5, id: \.self) { i in
-                Capsule().fill(colors[i].opacity(state == "speaking" ? 1 : 0.4))
-                    .frame(width: 3, height: state == "speaking" ? [9, 15, 7, 12, 8][i] : 5)
+                Capsule().fill(colors[i].opacity(state == "speaking" || state == "listening" ? 1 : 0.45))
+                    .frame(width: 4, height: state == "speaking" ? [9, 15, 7, 12, 8][i] : 4)
             }
         }
         .frame(height: 16)
+        .accessibilityHidden(true)
     }
 }
 
-struct Buttons: View {
+/// The one thing to do right now.
+struct VoiceButton: View {
     let state: String
+    /// Not while she listens, nor without the Mac: a mic there would do nothing.
+    static func shows(_ state: String) -> Bool { !["listening", "offline"].contains(state) }
+
     var body: some View {
-        HStack(spacing: 14) {
-            Spacer()
-            if state == "speaking" || state == "thinking" {
-                Button(intent: StopIntent()) {
-                    Image(systemName: "xmark").font(.system(size: 17, weight: .bold)).foregroundStyle(.white)
-                        .frame(width: 48, height: 48).background(Circle().fill(Palette.signal))
-                }
-                .buttonStyle(.plain)
-            } else {
-                Button(intent: ReplyIntent()) {
-                    Image(systemName: "mic.fill").font(.system(size: 18, weight: .semibold)).foregroundStyle(Palette.ground)
-                        .frame(width: 48, height: 48).background(Circle().fill(Palette.ink))
-                }
-                .buttonStyle(.plain)
-            }
-            Spacer()
+        switch state {
+        case "listening", "offline": EmptyView()
+        case "paused": RoundButton(intent: StartListeningIntent(), icon: "mic.fill", label: "Listen again", size: 44)
+        case "speaking", "thinking": RoundButton(intent: StopIntent(), icon: "stop.fill", label: "Stop", size: 44)
+        default: RoundButton(intent: ReplyIntent(), icon: "mic.fill", label: "Talk", size: 44)
         }
     }
 }

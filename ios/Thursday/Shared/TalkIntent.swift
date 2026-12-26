@@ -4,8 +4,8 @@ import AppIntents
 /// on iPhones that have one. It opens the app straight into voice mode in a new chat, as the Talk widget does. In both
 /// targets: the widget extension shows the control, and iOS runs the intent in the app (openAppWhenRun).
 struct TalkIntent: AppIntent {
-    static let title: LocalizedStringResource = "Start THURSDAY voice mode"
-    static let description = IntentDescription("Opens THURSDAY and starts listening.")
+    static let title: LocalizedStringResource = "Talk to THURSDAY"
+    static let description = IntentDescription("Opens THURSDAY straight into voice mode, already listening.")
     static let openAppWhenRun = true
 
     @MainActor

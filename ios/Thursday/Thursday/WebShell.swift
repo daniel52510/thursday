@@ -19,7 +19,7 @@ struct WebShell: UIViewRepresentable {
         config.websiteDataStore = .default()
         config.applicationNameForUserAgent = "ThursdayApp/1"
         config.userContentController.add(context.coordinator.voice, name: "thursday")  // voice mode runs native
-        for source in [PageStatus.script, PageFixes.script, ChatPage.script, MusicPage.script, TouchPage.script, VoicePage.script, StandPage.script] {
+        for source in [PageStatus.script, PageFixes.script, ChatPage.script, MusicPage.script, TouchPage.script, VoicePage.script, StandPage.script, WakePage.script] {
             config.userContentController.addUserScript(
                 WKUserScript(source: source, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         }
@@ -55,7 +55,7 @@ struct WebShell: UIViewRepresentable {
         init(home: URL, token: String, status: PageStatus) {
             self.home = home
             self.status = status
-            voice = NativeVoice(server: home, token: token)
+            voice = NativeVoice.shared(server: home, token: token)
             super.init()
             voice.onPageBuilt = { [weak status] ok in status?.built(ok: ok) }
             status.log = { VoiceLog.write($0) }

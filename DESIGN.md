@@ -271,6 +271,11 @@ no home IPs, no Tailscale names in the site code.
 ## 8. App UI (for later, not the website)
 
 ### Voice mode — six states, one mark
+**Since 2026-12-25 the voice screen draws Orbit** (`drawOrb`, `drawHalo` in `static/index.html`; the app's copy in
+`ios/Thursday/Thursday/Orbit.swift`): the planet and moon as below, the orbit as 220 particles in the five stripe
+colors, and a halo of them round the screen's edge. This is the one place where the mark glows. The table is the still
+version, for places that can't draw it.
+
 | State | Planet | Trajectory / extras | Timing |
 |---|---|---|---|
 | Standby | opacity .5 ↔ .85 | stripes at 35% | 6s ease-in-out |

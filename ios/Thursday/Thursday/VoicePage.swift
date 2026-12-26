@@ -33,7 +33,7 @@ enum VoicePage {
         const over = (box) => {
           const c = orb.cv, w = c.offsetWidth, h = c.offsetHeight, f = $("vfig").getBoundingClientRect();
           if (!w || !h) return null;
-          const radius = Math.min(w / 4.6, h / 2.6), size = Math.max(22, Math.min(44, box.width));
+          const radius = typeof ORB_W === "undefined" ? Math.min(w / 4.6, h / 2.6) : Math.min(w / ORB_W, h / ORB_H), size = Math.max(22, Math.min(44, box.width));
           return `translate(${box.x + box.width / 2 - f.x - f.width / 2}px, ${box.y + box.height / 2 - f.y - f.height / 2}px) scale(${Math.min(1, size / 2 / radius)})`;
         };
         const settle = () => { for (const a of flying) a?.cancel(); flying = []; };

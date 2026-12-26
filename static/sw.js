@@ -1,7 +1,7 @@
 // THURSDAY's service worker: the installed app opens from cache instantly, then refreshes from the server
 // (network first for the page, so a new version shows on the next open). Offline: the last copy, or a short
 // "can't reach THURSDAY" screen. API calls, the voice socket and Twilio are never cached.
-const CACHE = "thursday-v84";  // bump on changes the installed app must pick up at once
+const CACHE = "thursday-v85";  // bump on changes the installed app must pick up at once
 const SHELL = ["/", "/assets/manifest.json?v=2", "/assets/icons/icon-192.png?v=2", "/assets/icons/apple-touch-icon.png?v=2",
                "/assets/vendor/marked-12.0.2.min.js", "/assets/vendor/dompurify-3.1.6.min.js", "/assets/vendor/highlight-11.9.0.min.js",
                "/assets/vendor/highlight-11.9.0-github-dark.min.css"];  // without these the page can't draw a message

@@ -76,5 +76,7 @@ assets/sounds/alarms/
 # iOS app: the Xcode project is generated from ios/Thursday/project.yml (xcodegen); signing team stays local
 ios/Thursday/Local.xcconfig
 ios/Thursday/*.xcodeproj/
+# ONNX Runtime and openWakeWord's base models, downloaded (ios/get_wake_files.sh)
+ios/Thursday/Vendor/
 ios/Thursday/build/
 ios/ThursdayKit/.build/

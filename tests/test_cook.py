@@ -6,6 +6,7 @@ import pytest
 
 import cook
 import speech_text
+import timers
 from calendar_tool import TURN
 
 STEPS = [{"text": "Boil salted water.", "needs": "", "minutes": 0},
@@ -16,11 +17,15 @@ STEPS = [{"text": "Boil salted water.", "needs": "", "minutes": 0},
 @pytest.fixture(autouse=True)
 def fresh(monkeypatch, tmp_path):
     monkeypatch.setattr(cook, "_cook", {})
+    monkeypatch.setattr(cook, "_unread", {})
     monkeypatch.setattr(cook, "_loop", None)
     monkeypatch.setattr(cook, "_loaded", False)
     monkeypatch.setattr(cook, "PATH", str(tmp_path / "cook.json"))
     monkeypatch.setattr(cook.cookbook, "PATH", str(tmp_path / "cookbook.json"))
     monkeypatch.setattr(cook.cookbook, "PHOTOS", str(tmp_path / "cookbook"))
+    monkeypatch.setattr(timers, "_timers", [])
+    monkeypatch.setattr(timers, "_loaded", True)
+    monkeypatch.setattr(timers, "PATH", str(tmp_path / "timers.json"))
     token = TURN.set({"user": "owner", "timezone": "America/New_York"})
     yield
     TURN.reset(token)
@@ -80,6 +85,56 @@ def test_anything_more_is_a_normal_turn():
     assert cook.wants("next") is None  # not cooking
 
 
+STOPS = ("Stop cooking.", "stop cook mode", "Cancel cook mode", "cancel the recipe", "Exit cook mode", "Close cook mode.",
+         "end cooking mode", "quit cook mode", "Close the recipe", "I'm done cooking", "I\u2019m done with the recipe",
+         "Never mind, I'm not cooking.", "forget the recipe", "Okay Thursday, can you stop cook mode please?", "turn off cook mode",
+         "turn cook mode off", "Actually, I don't want to cook anymore", "never mind, stop cooking", "I'm not making this tonight")
+
+
+def web_recipe():
+    cook.begin({"title": "Chili", "url": "https://food.example/chili", "source": "food.example", "servings": "4 servings",
+                "total_minutes": 60, "ingredients": ["500 g beef", "1 onion"], "steps": STEPS})
+
+
+def test_he_can_leave_from_any_step_and_from_the_ingredients():
+    for start in (lambda: cooking(0), lambda: cooking(1), lambda: cooking(2), web_recipe):
+        start()
+        for said in STOPS:
+            assert cook.wants(said) == ("cook_stop", {}), said
+    cooking(1)
+    before = cook.place()
+    assert cook.cook_stop({}).ok and cook.line("", before) == "Okay, I closed the recipe." and not cook.state()["active"]
+    cooking(2)
+    before = cook.place()
+    assert cook.cook_stop({}).ok and cook.line("", before) == "Enjoy it!"
+
+
+def test_a_bare_stop_on_a_step_isnt_for_the_recipe():
+    cooking(1)
+    for said in ("Stop", "stop talking", "wait", "Hold on", "cancel", "never mind", "Stop cooking the onions", "When do I stop cooking it?",
+                 "Don't stop cooking", "Should I stop cooking?", "stop the timer", "cancel the timer", "I'm done cooking the onions",
+                 "I'm not cooking the onions, is that okay?", "close the lid", "end the call", "Is the recipe done cooking?"):
+        assert cook.wants(said) is None, said
+
+
+def test_the_ingredients_answer_yes_stop_and_go_back():
+    web_recipe()
+    for said in ("Yes", "Yeah.", "yes I am", "Ready", "Okay, ready"):
+        assert cook.wants(said, "It's on your screen. Tell me when you're ready.") == ("cook_step", {"move": "next"}), said
+    assert cook.wants("Yes", "It serves four. Got everything?") == ("cook_step", {"move": "next"})
+    assert cook.wants("Yes", "It serves four. Want me to make it for six?") is None  # a yes to something else
+    for said in ("Stop", "go back", "Cancel."):
+        assert cook.wants(said) == ("cook_stop", {}), said  # nothing before the list: out
+    assert cook.wants("Stop", "This one's from \u2014") == ("cook_step", {"move": "ingredients"})  # she was talking
+    cook.cook_step({"move": "next"})
+    cook.cook_step({"move": "ingredients"})
+    for said in ("Stop", "go back"):
+        assert cook.wants(said) == ("cook_step", {"move": "back"}), said  # he's cooking: back to his step
+    before = cook.place()
+    cook.cook_step({"move": "back"})
+    assert cook.line("back", before) == "Back to step 1. Boil salted water." and cook.place() == 0
+
+
 def test_say_that_again_is_the_step_only_when_she_just_said_it():
     cooking(0)
     cook.cook_step({"move": "next"})
@@ -124,6 +179,112 @@ def test_a_restart_keeps_his_place(monkeypatch):
             f.write(broken)
         restart()
         assert not cook.state()["active"], broken
+
+
+# ---------- the step's timer shows on its button, however it started (cook._step_timers) ----------
+def test_a_timer_started_by_voice_is_the_steps():
+    for label in ("cooking", "spaghetti", "Cacio e pepe", "the spaghetti", ""):
+        cooking(1)
+        cook.cook_step({"move": "next"})
+        assert cook.state()["timers"] == {}, label
+        assert timers.timer_set({"minutes": 9, "label": label}).ok
+        assert cook.state()["timers"] == {"2": timers.active()[0]["id"]}, label
+        timers._timers.clear()
+
+
+def test_a_timer_for_something_else_isnt_the_steps():
+    cooking(1)
+    timers.add(9 * 60, "spaghetti")  # begun before he got to the step
+    timers._timers[0]["ends"] -= 60
+    cook.cook_step({"move": "next"})
+    timers.add(9 * 60, "laundry")  # the same length, not the food
+    timers.add(20 * 60, "")  # another length, and no name
+    timers.add(25 * 60, "garlic bread")
+    assert cook.state()["timers"] == {} and cook.step_timer() is None
+    named = cook.step_timer_name()
+    timers.add(11 * 60, named)  # "make it eleven": his length, the step's name
+    assert timers.find(cook.state()["timers"]["2"])["total"] == 660
+
+
+def test_a_steps_timer_stays_with_its_step(monkeypatch):
+    cooking(0)
+    cook.cook_step({"move": "next"})
+    assert cook.start_step_timer() and cook.start_step_timer() and len(timers.active()) == 1  # a second tap: still one
+    tid = timers.active()[0]["id"]
+    assert cook.step_timer()["id"] == tid and cook.cook_step({"move": "repeat"}).data["timer_running"]
+    cook.cook_step({"move": "next"})
+    assert cook.step_timer() is None and cook.state()["timers"] == {"1": tid}  # the next step's button is its own
+    timers.timer_set({"minutes": 9, "label": cook.step_timer_name()})
+    cook.cook_step({"move": "back"})  # no page asked in between: it's still the step's he left
+    assert set(cook.state()["timers"]) == {"1", "2"} and "Want me to start" not in cook.line("back", 2)
+    monkeypatch.setattr(cook, "_cook", {})
+    monkeypatch.setattr(cook, "_loaded", False)
+    assert cook.state()["timers"]["1"] == tid  # after a restart
+    timers.stop(tid)
+    assert "1" not in cook.state()["timers"] and "Want me to start" in cook.line("back", 2)
+    cooking(0)
+    assert cook.state()["timers"] == {} and not cook.start_step_timer()  # another cook; a step without a timer
+
+
+# ---------- a step changed for him: its minutes and a note, never the site's words (cook_adjust) ----------
+ROAST = [{"text": "Rub the roast with salt.", "needs": "", "minutes": 0},
+         {"text": "Roast at 500 degrees for 5 minutes per pound.", "needs": "", "minutes": 20},
+         {"text": "Leave the oven off for 2 hours.", "needs": "", "minutes": 120}]
+
+
+def roasting(index=1):
+    cook.cook_start({"title": "Prime rib", "steps": ROAST})
+    cook._cook["index"] = index
+
+
+def test_she_changes_a_steps_time_for_him():
+    roasting()
+    got = cook.cook_adjust({"minutes": 27, "note": "27 min for your 5.49 lb roast"})
+    step = cook.state()["steps"][1]
+    assert got.ok and got.data["step"] == 2 and got.data["site_minutes"] == 20
+    assert step["text"] == ROAST[1]["text"] and step["minutes"] == 27 and step["note"] == "27 min for your 5.49 lb roast"
+    assert cook.start_step_timer() and timers.active()[0]["total"] == 27 * 60  # the button's timer is the new one
+    timers._timers.clear()
+    cook.cook_step({"move": "back"})
+    cook.cook_step({"move": "next"})
+    said = cook.line("next", 0)
+    assert "per pound. 27 min for your 5.49 lb roast. Want me to start" in said and "27 minutes?" in said
+    assert "changed for him: 27 min" in cook.note("okay") and cook.cook_step({"move": "repeat"}).data["changed_for_him"]
+    assert cook.cook_adjust({"step": 3, "minutes": 100}).data["step"] == 3 and cook.state()["index"] == 1  # another step: he stays here
+    assert cook.cook_adjust({"undo": True}).ok and cook.state()["steps"][1] == ROAST[1]
+    assert cook.state()["steps"][2]["minutes"] == 100
+
+
+def test_an_adjustment_that_cant_be_made_says_so():
+    assert not cook.cook_adjust({"minutes": 27}).ok  # not cooking
+    roasting()
+    for args in ({}, {"note": "  "}, {"minutes": -3}, {"minutes": "soon"}, {"minutes": 9999}, {"step": 9, "minutes": 5}):
+        got = cook.cook_adjust(args)
+        assert not got.ok and "nothing was changed" in got.error, args
+    assert cook.state()["steps"] == ROAST
+    long = cook.cook_adjust({"note": "word " * 60}).data["note_on_screen"]
+    assert len(long) <= cook.MAX_NOTE + 1 and long.endswith("word\u2026")
+    cook.begin({"title": "Prime rib", "url": "https://food.example/rib", "source": "food.example", "servings": "4 servings",
+                "total_minutes": 60, "ingredients": ["1 rib roast"], "steps": ROAST})
+    got = cook.cook_adjust({"minutes": 27})  # on the ingredients: which step?
+    assert not got.ok and "step 2 (20 min)" in got.error and "step 3 (120 min)" in got.error
+    assert "cook_adjust" in cook.note("adjust it for a 5.49 pound roast") and "step 2 (20 min)" in cook.note("adjust it for a 5.49 pound roast")
+    assert "timed steps" not in cook.note("okay")
+
+
+def test_the_saved_copy_keeps_the_sites_time_and_a_running_timer_is_mentioned():
+    roasting()
+    cook.start_step_timer()
+    got = cook.cook_adjust({"minutes": 27, "note": "27 min for yours"})
+    assert got.data["timer_running_minutes"] == 20 and "still running" in got.data["note"]
+    assert cook._as_recipe(cook.current())["steps"] == ROAST and cook.state()["steps"][1]["minutes"] == 27
+
+
+def test_every_cook_tool_is_registered():
+    import tools
+    for schema in cook.TOOL_SCHEMAS:
+        name = schema["function"]["name"]
+        assert name in tools.TOOLS and callable(getattr(cook, name)), name
 
 
 def test_kitchen_amounts_are_said_as_words():

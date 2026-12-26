@@ -23,7 +23,7 @@ def recipe(title="Beef Chili", url="https://www.food.example/chili", ingredients
 
 @pytest.fixture(autouse=True)
 def fresh(monkeypatch, tmp_path):
-    for name in ("_cook", "_found", "_photo"):
+    for name in ("_cook", "_found", "_photo", "_unread"):
         monkeypatch.setattr(cook, name, {})
     monkeypatch.setattr(cook, "_loop", None)
     monkeypatch.setattr(cook, "_loaded", False)

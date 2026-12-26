@@ -566,12 +566,9 @@ def cook_move(body: CookStepIn, user: dict = Depends(owner_only)):
 @app.post("/api/cook/timer")
 def cook_timer(user: dict = Depends(owner_only)):
     """The step's timer chip: a timer for this step, labeled with the dish."""
-    c = cook.current()
-    step = c and c["steps"][c["index"]]
-    if not step or not step["minutes"]:
+    if not cook.start_step_timer():
         raise HTTPException(404, "This step has no timer")
-    timers.add(step["minutes"] * 60, cook.step_timer_name())
-    return timers.snapshot()
+    return {**timers.snapshot(), "cook": cook.state()}
 
 
 class CookTickIn(BaseModel):

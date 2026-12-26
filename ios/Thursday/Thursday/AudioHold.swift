@@ -57,6 +57,12 @@ final class AudioHold {
         }
     }
 
+    /// He asked for it himself (the card's button, a Shortcut), so also with the app behind; not during a call.
+    func tryNow() async {
+        guard held, !inCall else { return }
+        if await Task.detached(operation: { (try? AVAudioSession.sharedInstance().setActive(true)) != nil }).value { free("asked for it") }
+    }
+
     private func free(_ how: String) {
         probe?.cancel(); probe = nil
         guard held else { return }

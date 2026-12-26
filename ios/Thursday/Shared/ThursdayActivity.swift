@@ -7,7 +7,8 @@ import Foundation
 /// starts and updates it from native voice (NativeVoice), and the widget extension, which draws it.
 struct ThursdayActivity: ActivityAttributes {
     struct ContentState: Codable, Hashable {
-        /// listening, thinking, speaking, wake (a stand waiting for "Hey THURSDAY"), idle
+        /// listening, thinking, speaking, wake (a stand waiting for "Hey THURSDAY"), idle; waiting (this phone listens for
+        /// "Hey THURSDAY"), paused (it can't right now), offline (the Mac is gone)
         var state: String
         var line: String
         var stand: Bool
@@ -20,6 +21,7 @@ struct ThursdayActivity: ActivityAttributes {
         var playing: Bool = false       // the music is playing (not paused)
         var art: String = ""            // its cover, a file in the app group (WidgetLink.artFile)
         var thought: Bool = false       // she has something for him (the dot)
+        var turn: Int = 0               // moves on with each thing she does: the tiny ring's colours go one step round
     }
 
     struct Countdown: Codable, Hashable {
@@ -35,6 +37,20 @@ enum VoiceIntents {
     nonisolated(unsafe) static var handler: ((String) async -> Void)?
     /// Opens voice mode ("#voice" or "#stand"); set by the app as it launches (Siri, Shortcuts, the control).
     @MainActor static var openVoice: (String) -> Void = { _ in }
+    /// Listening for "Hey THURSDAY" on this phone; set by the app as it launches.
+    nonisolated(unsafe) static var startListening: (() async throws -> Void)?
+}
+
+/// Starts listening for "Hey THURSDAY" without opening the app: a Shortcuts action, so an automation can do it (charging at
+/// night, CarPlay, arriving home), and the card's button after something stopped it. AudioRecordingIntent is what lets
+/// an app that's closed or behind the lock screen turn the microphone on; the Live Activity is the condition.
+struct StartListeningIntent: AudioRecordingIntent, LiveActivityIntent {
+    static let title: LocalizedStringResource = "Start listening"
+    static let description = IntentDescription("Listens for “Hey THURSDAY” on this iPhone, also while it’s locked.")
+    func perform() async throws -> some IntentResult {
+        try await VoiceIntents.startListening?()
+        return .result()
+    }
 }
 
 struct StopIntent: LiveActivityIntent {

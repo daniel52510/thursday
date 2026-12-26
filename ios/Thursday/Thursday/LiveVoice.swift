@@ -31,7 +31,19 @@ final class LiveVoice {
         for old in Activity<ThursdayActivity>.activities {  // one from before a crash or a reinstall
             Task { await old.end(nil, dismissalPolicy: .immediate) }
         }
-        activity = try? Activity.request(attributes: ThursdayActivity(), content: .init(state: content, staleDate: nil))
+        activity = try? Activity.request(attributes: ThursdayActivity(), content: .init(state: content, staleDate: stale))
+        if activity == nil { VoiceLog.write("card: iOS didn't show one") }
+    }
+
+    /// A card the app hasn't spoken to for this long says it stopped (iOS closed the app, the phone restarted).
+    private var stale: Date { sent = .now; return .now + 15 * 60 }
+    private var sent = Date.distantPast
+
+    /// Nothing new, only that the app is still here.
+    func touch() {
+        guard let activity, -sent.timeIntervalSinceNow > 240 else { return }
+        let now = content, until = stale
+        Task { await activity.update(.init(state: now, staleDate: until)) }
     }
 
     func update(state: String? = nil, line: String? = nil, stand: Bool? = nil) {
@@ -40,11 +52,13 @@ final class LiveVoice {
         if let line { next.line = String(line.prefix(160)) }
         if let stand { next.stand = stand }
         if state == "listening" && line == nil { next.line = "" }
-        if state == "wake" { next.line = "" }
+        if let state, ["wake", "waiting", "paused", "offline"].contains(state) { next.line = "" }
         guard next != content else { return }
+        next.turn = (next.turn + 1) % 5
         content = next
         guard let activity else { return }
-        Task { await activity.update(.init(state: next, staleDate: nil)) }
+        let until = stale
+        Task { await activity.update(.init(state: next, staleDate: until)) }
     }
 
     /// The stand's chips: alarm, timers, music, her thought.
@@ -56,13 +70,14 @@ final class LiveVoice {
         if let event { next.event = String(event.prefix(40)) }
         if let eventTime { next.eventTime = eventTime }
         if let timers { next.timers = Array(timers.prefix(2)) }
-        if let song { next.song = String(song.prefix(60)) }
+        if let song { next.song = String(song.prefix(120)) }
         if let art { next.art = art }
         if let thought { next.thought = thought }
         guard next != content else { return }
         content = next
         guard let activity else { return }
-        Task { await activity.update(.init(state: next, staleDate: nil)) }
+        let until = stale
+        Task { await activity.update(.init(state: next, staleDate: until)) }
     }
 
     func end() {

@@ -5,6 +5,8 @@
 /// - Music: the cover, the song and the clock; the moon runs along the planet's edge with the song.
 /// - The alarm: the sky warms over its last ten minutes and is full daylight while it rings.
 /// - A dark room (the page's night look): black, a thin line for the planet, everything in red.
+/// - Resting: after a quiet minute the picture goes black with softer words and a thin line for the planet, and nothing is
+///   drawn between changes, so it can stay on day and night. A touch, "Hey THURSDAY", an alarm or a timer brings it back.
 /// The buttons show for a few seconds after a touch. All that worked on the old stand is the page's own and still is:
 /// this restyles it and replaces the drawing (drawOrb) while the stand is on. At rest nothing is drawn at all.
 enum StandPage {
@@ -20,6 +22,10 @@ enum StandPage {
             display: block; padding: 0; overflow: hidden; -webkit-user-select: none; user-select: none; }
           :root[data-night] #voice.hz { --bg: #000; --text: #D0503F; --text-body: #D0503F; --text-muted: #D0503F; --text-faint: #D0503F;
             --soft: #1E0C09; --soft-2: #2A110D; --deep: #0D0504; --inverse-bg: #B8432F; --inverse-text: #000; --signal: #B8432F; --signal-text: #D0503F; }
+          #voice.hz { transition: opacity .3s var(--ease), background-color 1.2s linear; }
+          #voice.hz #standClock, #voice.hz .hz-moons { transition: opacity 1.2s linear; }
+          #voice.hz.hz-rest { --bg: #000; }
+          #voice.hz.hz-rest #standClock, #voice.hz.hz-rest .hz-moons { opacity: .62; }
           #voice.hz.hz-day { --bg: #F5B43C; --text: #16150F; --text-body: #16150F; --text-muted: #16150F; --text-faint: #16150F;
             --inverse-bg: #16150F; --inverse-text: #F3F0E8; --signal: #E8453A; --band: #B8301F; --soft: #16150F; }
           :root[data-night] #voice.hz svg, :root[data-night] #voice.hz canvas { filter: none; }
@@ -94,7 +100,7 @@ enum StandPage {
 
           /* her words */
           #voice.hz .hz-now { font: 400 26px/1 var(--serif); color: var(--text-muted); position: absolute; transition: opacity .25s; }
-          #voice.hz:not(.waiting):not(.hz-day) .hz-now { display: block; }
+          #voice.hz:not(.waiting):not(.hz-day):not(.cooking) .hz-now { display: block; }
           #voice.hz.hz-show .hz-now { opacity: 0; }
           #voice.hz #voiceCaption, #voice.hz #voiceHeard { left: 50%; transform: translateX(-50%); width: min(660px, calc(100vw - 56px)); max-width: none;
             top: var(--hz-words); height: calc(var(--hz-say) * 3.78); margin: 0; padding: 0; text-align: center; align-content: safe center; text-wrap: pretty;
@@ -122,6 +128,9 @@ enum StandPage {
 
           /* cooking: the step has the sky, the planet sinks */
           #voice.hz .cook { left: 50%; transform: translateX(-50%); width: min(640px, calc(100vw - 56px)); top: 0; bottom: calc(100% - var(--hz-top)); height: auto; align-self: stretch; align-content: safe center; }
+          @media (orientation: landscape) and (max-height: 520px) { #voice.hz .cook:not(.prep):not(.long) { padding-top: max(30px, env(safe-area-inset-top)); }
+            #voice.hz .cook:not(.prep):not(.long):has(.ck-note) { padding-top: max(52px, env(safe-area-inset-top)); }
+            #voice.hz .cook.long:has(.ck-note) .ck-text { font-size: 20px; } }  /* End stays clear of the buttons a touch brings up */
           #voice.hz .cook .ck-text { font: 400 clamp(24px, 3.4vw, 32px)/1.24 var(--serif); }
           #voice.hz .cook .ck-chips span, #voice.hz .cook .ck-chips button, #voice.hz .cook .ck-foot button { height: 44px; border-radius: 22px; padding: 0 18px; font-size: 15px; }
           #voice.hz.cooking .hz-moons, #voice.hz.cooking .hz-now { display: none; }
@@ -199,7 +208,7 @@ enum StandPage {
           G.w = w; G.h = h; G.cx = w / 2; G.wide = w > h;
           G.r = w * (G.wide ? 1.174 : 1.3);
           G.top = has("cooking") ? h - 56 : h - (G.wide ? Math.max(72, h * .257) : h * .17);
-          G.sky = G.wide ? h * .076 : h * .2;
+          G.sky = has("cooking") ? G.top - 26 : G.wide ? h * .076 : h * .2;  // cooking: her moon stays low, clear of the step
           const dpr = Math.min(2, devicePixelRatio || 1);
           sky.width = Math.round(w * dpr); sky.height = Math.round(h * dpr);
           root.style.setProperty("--hz-top", `${G.top.toFixed(1)}px`);
@@ -209,7 +218,7 @@ enum StandPage {
         };
         const edge = (x, r) => G.top + G.r - Math.sqrt(Math.max(0, r * r - (x - G.cx) ** 2));
         const orbitR = () => G.r + G.top - G.sky;
-        const S = { drawn: "", up: 0, top: 0, lvl: 0, ph: 0, line: 1, x: 0, y: 0, size: 10, last: 0, orbit: 1, second: 0, secondAt: null, swing: 0 };
+        const S = { drawn: "", up: 0, top: 0, lvl: 0, ph: 0, line: 1, x: 0, y: 0, size: 10, last: 0, orbit: 1, second: 0, secondAt: null, swing: 0, rest: 0 };
 
         // ---- her moons: what's next, the most pressing first ----
         const time = (d) => new Date(d).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).replace(/[^0-9:.]/g, "");
@@ -297,6 +306,7 @@ enum StandPage {
           const want = rest ? 0 : Math.min(1, loud * (st === "speaking" ? 2.2 : st === "listening" ? 1.5 : 0) + (st === "thinking" ? .14 : 0));
           S.lvl = ease(S.lvl, want, want > S.lvl ? .09 : .32);
           S.up = ease(S.up, 1, .28);
+          S.rest = ease(S.rest, has("hz-rest") ? 1 : 0, has("hz-rest") ? .4 : .12);
           S.top = S.top ? ease(S.top, G.top, .3) : G.top;
           S.orbit = ease(S.orbit, rest && !music && !has("hz-show") && !dark ? 1 : 0, .25);
           if (S.lvl > 0) S.ph += dt * (3.2 + 3 * S.lvl);
@@ -307,8 +317,8 @@ enum StandPage {
           let to;
           if (day) to = { x: G.cx, y: G.top, size: 13 };
           else if (music) { const half = G.r * Math.sin(Math.min(1.2, Math.acos(Math.max(-1, 1 - (G.h - G.top) / G.r)))), x = Math.round(2 * (G.cx + Math.min(half, G.cx) * (2 * progress() - 1))) / 2; to = { x, y: edge(x, G.r), size: 9 }; }
-          else if (rest) to = { ...(marks.length || G.wide ? spot(0) : { x: G.cx, y: edge(G.cx, orbitR()) }), size: dark ? 8 : 10 };
-          else { const x = G.cx + Math.sin(S.sw) * 84 * S.swing; to = { x, y: edge(x, G.r) - 46 - (still ? 0 : 10 * S.lvl), size: 10 }; }
+          else if (rest) to = { ...(marks.length || G.wide ? spot(0) : { x: G.cx, y: edge(G.cx, orbitR()) }), size: has("cooking") && has("hz-show") ? 0 : dark ? 8 : 10 };  // the mic is where her low moon sits
+          else { const x = G.cx + Math.sin(S.sw) * 84 * S.swing; to = { x, y: edge(x, G.r) - (has("cooking") ? 22 : 46) - (still ? 0 : (has("cooking") ? 4 : 10) * S.lvl), size: 10 }; }
           if (!S.x || (music && Math.abs(to.x - S.x) + Math.abs(to.y - S.y) < 2)) Object.assign(S, { x: to.x, y: to.y });  // along with the song: a few steps a second
           if (!S.last0) { S.last0 = 1; S.size = to.size; }
           S.x = ease(S.x, to.x, rest ? .3 : .22); S.y = ease(S.y, to.y, rest ? .3 : .22); S.size = ease(S.size, to.size, .2);
@@ -317,7 +327,7 @@ enum StandPage {
           S.second = ease(S.second, two ? 1 : 0, .25);
 
           const colors = marks.map((m) => m.color).join();
-          const now = [S.lvl, S.up, S.top, S.orbit, S.x, S.y, S.size, S.second, S.lvl > 0 ? S.ph : 0].map((v) => v.toFixed(2)).join() +
+          const now = [S.lvl, S.up, S.top, S.orbit, S.x, S.y, S.size, S.second, S.rest, S.lvl > 0 ? S.ph : 0].map((v) => v.toFixed(2)).join() +
             [day, dark, grey, music, named, colors, sky.width].join();
           if (now === S.drawn) return;  // nothing moved: leave the screen as it is
           S.drawn = now; S.count = (S.count || 0) + 1;
@@ -326,7 +336,7 @@ enum StandPage {
           const cy = S.top + G.r + (1 - S.up) * (G.h - G.top + 20);
           c.setTransform(k, 0, 0, k, 0, 0); c.clearRect(0, 0, G.w, G.h);
           if (S.orbit > 0) {
-            c.globalAlpha = S.orbit; c.strokeStyle = "#45423A"; c.lineWidth = 1.5;
+            c.globalAlpha = S.orbit * (1 - .4 * S.rest); c.strokeStyle = "#45423A"; c.lineWidth = 1.5;
             c.beginPath(); c.arc(G.cx, cy, orbitR(), Math.PI, 2 * Math.PI); c.stroke(); c.globalAlpha = 1;
           }
           // The planet's edge and its bands: waves run outward from the middle with her voice, smaller further in.
@@ -343,6 +353,10 @@ enum StandPage {
           if (dark) {
             c.beginPath(); curve(0, 1, 0); c.strokeStyle = grey ? "#4A463F" : "#7E2A20"; c.lineWidth = 2; c.stroke();
           } else {
+            if (S.rest > 0) {  // resting: only its edge, as in a dark room; the filled planet is most of the light
+              c.globalAlpha = S.rest; c.beginPath(); curve(0, 1, 0); c.strokeStyle = grey ? "#4A463F" : "#8E3226"; c.lineWidth = 2; c.stroke();
+            }
+            c.globalAlpha = S.rest > .99 ? 0 : 1 - S.rest;  // all the way off: a black pixel uses no power
             c.beginPath(); curve(0, 1, 0); c.lineTo(G.w + 8, G.h + 8); c.lineTo(-8, G.h + 8); c.closePath(); c.fillStyle = red; c.fill();
             c.strokeStyle = band;
             const u = G.r / 1000;
@@ -350,27 +364,73 @@ enum StandPage {
               if (inset * u - 20 > G.h - S.top) continue;
               c.beginPath(); curve(inset * u, share, lag); c.lineWidth = width * u; c.stroke();
             }
+            c.globalAlpha = 1;
           }
           if (music) {  // the part of the song that's played
             c.beginPath();
             for (let x = -4; x < S.x; x += 4) x === -4 ? c.moveTo(x, edge(x, G.r)) : c.lineTo(x, edge(x, G.r));
-            c.lineTo(S.x, edge(S.x, G.r)); c.strokeStyle = ink; c.lineWidth = dark ? 2 : 5; c.lineCap = "round"; c.stroke();
+            c.lineTo(S.x, edge(S.x, G.r)); c.globalAlpha = 1 - .4 * S.rest; c.strokeStyle = ink; c.lineWidth = dark ? 2 : 5 - 3 * S.rest; c.lineCap = "round"; c.stroke(); c.globalAlpha = 1;
           }
-          const dot = (x, y, size, color, a) => { c.globalAlpha = a; c.fillStyle = color; c.beginPath(); c.arc(x, y, size, 0, 2 * Math.PI); c.fill(); c.globalAlpha = 1; };
+          const dot = (x, y, size, color, a) => { c.globalAlpha = a * (1 - .3 * S.rest); c.fillStyle = color; c.beginPath(); c.arc(x, y, size, 0, 2 * Math.PI); c.fill(); c.globalAlpha = 1; };
           if (S.second > 0 && S.secondAt) dot(S.secondAt.x, S.secondAt.y, dark ? 8 : 10, (two && marks[1]?.color) || ink, S.second);
           dot(S.x, S.y - (day && amp ? amp * Math.cos(30 / 27 - S.ph) : 0), S.size, (rest && !music && named && marks[0]?.color) || ink, 1);
         };
         const orbDraw = drawOrb;
         drawOrb = function (bands, t) { if (!has("hz")) return orbDraw(bands, t); S.bands = bands; paint(t); };
 
+        // ---- resting: a quiet minute, and the stand goes dark and still ----
+        const REST_MS = 60e3;
+        let restTimer = 0, pause = 0, seen = "";
+        const quiet = () => {
+          const alarm = Alm.at ? Alm.at - Date.now() : 0;  // the sunrise before it is to be seen
+          return has("waiting") && V.open && !Alm.ringing && !(alarm > 0 && alarm < SUNRISE_MIN * 60e3) && !Cam.on && vFig.dataset.state !== "error"
+            && !["cooking", "hz-show", "hz-asking", "hz-said"].some(has) && !marks.some((m) => m.text === "Done") && !document.querySelector("dialog[open]");
+        };
+        /** What the drawing shows; the clock and the times are words, which need none. */
+        const shown = () => [has("hz-music"), night(), V.muted, marks.map((m) => m.kind + m.name + m.color), NP.st?.title, NP.st?.playing,
+          has("hz-music") && Math.floor(Date.now() / 20e3)].join();
+        const wake = () => {
+          clearTimeout(pause);
+          if (!has("hz-rest")) return;
+          root.classList.remove("hz-rest");
+          if (V.open && !V.raf) animateOrb();
+          post({ cmd: "page-note", text: "stand awake" });
+        };
+        /** Draws until what changed has settled, then stops asking for frames: the screen itself slows down then. */
+        const settle = () => {
+          clearTimeout(pause);
+          if (V.open && !V.raf) animateOrb();
+          let count = -1;
+          const stop = () => {
+            if (!has("hz-rest")) return;
+            if (S.count !== count) { count = S.count; pause = setTimeout(stop, 500); return; }  // still fading
+            cancelAnimationFrame(V.raf); V.raf = 0;
+          };
+          pause = setTimeout(stop, 1500);
+        };
+        const rest = () => {
+          if (!has("hz") || !V.open) return;
+          if (!quiet()) { restTimer = setTimeout(rest, 5000); return; }
+          root.classList.add("hz-rest"); seen = shown(); settle();
+          post({ cmd: "page-note", text: "stand rests" });
+        };
+        const stir = () => { clearTimeout(restTimer); wake(); if (has("hz") && V.open) restTimer = setTimeout(rest, REST_MS); };
+        const whileResting = () => {  // something was updated: worth waking for, worth drawing, or only words
+          if (!has("hz-rest")) return;
+          if (!quiet()) return stir();
+          if (shown() !== seen) { seen = shown(); settle(); }
+        };
+
         // ---- the buttons ----
         let hide = 0;
         const reveal = (ms = 5000) => {
           if (!has("hz")) return;
+          stir();
           root.classList.add("hz-show"); clearTimeout(hide);
           hide = setTimeout(() => { if (V.muted || vFig.dataset.state === "error" || !$("voiceMission").hidden) reveal(); else root.classList.remove("hz-show"); }, ms);
         };
-        root.addEventListener("pointerdown", () => reveal(), true);
+        // Not for the cook card's own buttons: these would come up over its End, under his second tap.
+        root.addEventListener("pointerdown", (e) => e.target.closest?.(".cook button") ? stir() : reveal(), true);
         root.addEventListener("focusin", (e) => { if (e.target.matches?.(":focus-visible")) reveal(); });
         let said = 0;
         const tell = () => {  // "Snoozed for 9 minutes", "Alarm off", what went wrong: shown a moment where it's otherwise hidden
@@ -381,7 +441,7 @@ enum StandPage {
         new MutationObserver(tell).observe(vState, { childList: true, characterData: true, subtree: true });
 
         // ---- following the page ----
-        const refresh = () => { if (!has("hz")) return; mode(); drawMoons(); };
+        const refresh = () => { if (!has("hz")) return; mode(); drawMoons(); whileResting(); };
         const wrap = (f) => function (...a) { const r = f.apply(this, a); try { refresh(); } catch (err) { console.warn("stand", err); } return r; };
         drawAlarm = wrap(drawAlarm); drawTimers = wrap(drawTimers); drawNowPlaying = wrap(drawNowPlaying); drawBrief = wrap(drawBrief);
         const setClock = () => {
@@ -410,6 +470,7 @@ enum StandPage {
           if (is === was) return;
           const before = was.split(","), opened = has("open") && has("hz") && (before[0] !== "true" || before[1] !== "true");
           was = is;
+          stir();
           if (!has("hz")) return;
           if (opened) { S.up = calm.matches ? 1 : 0; S.x = 0; S.top = 0; measure(); reveal(); onMinute(); }
           else if (String(has("cooking")) !== before[3]) measure();
@@ -417,11 +478,11 @@ enum StandPage {
           tell(); refresh();
         };
         new MutationObserver(follow).observe(root, { attributes: true, attributeFilter: ["class", "data-state"] });
-        new ResizeObserver(() => { if (has("hz")) { S.x = 0; measure(); } }).observe(root);
+        new ResizeObserver(() => { if (has("hz")) { S.x = 0; measure(); if (has("hz-rest")) settle(); } }).observe(root);
         const show = showStand;
-        showStand = function () { show(); root.classList.toggle("hz", V.stand); if (!V.stand) { root.classList.remove("hz-show", "hz-said", "hz-music", "hz-day", "hz-asking"); requestAnimationFrame(sizeOrb); } };
+        showStand = function () { show(); root.classList.toggle("hz", V.stand); if (!V.stand) { root.classList.remove("hz-rest", "hz-show", "hz-said", "hz-music", "hz-day", "hz-asking"); requestAnimationFrame(sizeOrb); } };
         showStand();
-        document.addEventListener("visibilitychange", () => { if (!document.hidden) { S.drawn = ""; onMinute(); } });
+        document.addEventListener("visibilitychange", () => { if (!document.hidden) { S.drawn = ""; stir(); onMinute(); } });
         post({ cmd: "page-note", text: "stand ready" });
       } catch (err) { post({ cmd: "page-note", text: "stand failed: " + err.message }); }
     })();

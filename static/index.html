@@ -553,11 +553,40 @@
   /* Cook mode (cook.py): one step at a time, big enough to read from the stove; the clock and captions step aside. */
   .cook { width: min(560px, 100%); margin-top: 14px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; text-align: left; color: var(--text); }
   .cook .ck-head { font: 600 11px var(--tight); letter-spacing: .2em; text-transform: uppercase; color: var(--text-muted); }
+  .cook .ck-bar { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  /* What she heard, that she's on it, and her answer: in the row above the step, in place of "Step 2 of 8", so the step and
+     the buttons never move. Two lines, following her voice. */
+  .cook.own .ck-head { letter-spacing: .08em; }  /* "THURSDAY's version" has to fit on a phone */
+  .cook .ck-dot { flex: none; width: 9px; height: 9px; margin-right: -2px; border-radius: 50%; background: #F07A2B; }
+  #voice:not([data-state="listening"]):not([data-state="thinking"]):not([data-state="speaking"]) .ck-dot { display: none; }
+  #voice[data-state="listening"] .ck-dot { background: var(--text); animation: ck-breathe 2.4s ease-in-out infinite; }
+  #voice[data-state="thinking"] .ck-dot { animation: ck-breathe .9s ease-in-out infinite; }
+  @keyframes ck-breathe { 0%, 100% { transform: none; opacity: 1; } 50% { transform: scale(.6); opacity: .5; } }
+  .cook .ck-mid { position: relative; flex: 1; min-width: 0; height: 30px; display: grid; align-items: center; }
+  .cook .ck-head { transition: opacity .2s var(--ease); }
+  .cook.saying .ck-head { opacity: 0; }
+  .cook .ck-say { position: absolute; left: 0; right: 0; top: calc(50% - 2px); transform: translateY(-50%); max-height: 40px; margin: 0; overflow: hidden; pointer-events: none;
+    font: 500 15px/20px var(--sans); letter-spacing: -.005em; color: var(--text); opacity: 0; transition: opacity .3s var(--ease); }
+  .cook.saying .ck-say { opacity: 1; }
+  .cook .ck-say.heard, .cook .ck-say.status { color: var(--text-muted); }
+  .cook .ck-say.heard { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .cook .ck-say .w { opacity: .38; transition: opacity .2s var(--ease); } .cook .ck-say .w.on { opacity: 1; }
+  #voice.hz .cook .ck-say { font-size: 17px; line-height: 21px; max-height: 42px; }
+  /* The way out, on every step, the ingredients and the chat's bar. The first tap asks, the second ends it. */
+  .ck-end { position: relative; flex: none; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px 0 9px; border-radius: 15px;
+    font: 600 13px var(--sans); color: var(--text-muted); background: color-mix(in srgb, var(--text) 8%, transparent); transition: background .18s var(--ease), color .18s var(--ease); }
+  .ck-end::after { content: ""; position: absolute; inset: -8px -6px; }  /* a full-size target for a thumb */
+  #voice .ck-end svg, .ck-end svg { width: 12px !important; height: 12px !important; flex: none; display: block; }
+  .ck-end.sure { background: var(--text); color: var(--bg); padding: 0 13px; } #voice .ck-end.sure svg, .ck-end.sure svg { display: none; }
   .cook .ck-dots { display: flex; flex-wrap: wrap; gap: 5px; }
   .cook .ck-dots i { width: 8px; height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--text) 14%, transparent); }
   .cook .ck-dots i.done { background: color-mix(in srgb, var(--text) 55%, transparent); }
   .cook .ck-dots i.on { width: 22px; background: #F07A2B; }
   .cook .ck-text { font: 500 clamp(20px, 2.6vw, 26px)/1.28 var(--sans); letter-spacing: -.015em; }
+  /* What she changed on this step for him (cook_adjust); the recipe's own words stay above it. */
+  .cook .ck-note { margin: 0; display: flex; align-items: flex-start; gap: 8px; font: 500 15px/20px var(--sans); color: var(--text); }
+  #voice .cook .ck-note svg { flex: none; width: 16px !important; height: 16px !important; margin-top: 2px; display: block; color: #F07A2B; }
+  #voice.hz .cook .ck-note { font-size: 17px; line-height: 21px; }
   .cook .ck-chips { display: flex; flex-wrap: wrap; gap: 8px; }
   .cook .ck-chips:empty { display: none; }
   .cook .ck-head { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -567,6 +596,8 @@
   .cook .ck-chips span, .cook .ck-chips button { height: 32px; padding: 0 12px; border-radius: 16px; display: inline-flex; align-items: center;
     font: 500 13.5px var(--sans); background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
   .cook .ck-chips button { background: #F07A2B; color: #16150F; font-weight: 600; }
+  .cook .ck-chips button.running { gap: 8px; padding-left: 7px !important; background: color-mix(in srgb, #F07A2B 16%, transparent); color: var(--text); opacity: 1; cursor: default; }
+  .cook .ck-chips .running b { font: inherit; font-weight: 600; font-variant-numeric: tabular-nums; }
   .cook .ck-foot { display: flex; align-items: center; gap: 8px; font: 500 13px var(--sans); color: var(--text-muted); }
   .cook .ck-foot span { flex: 1; min-width: 0; }
   .cook .ck-next { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; }
@@ -600,7 +631,8 @@
   .cook .ck-foot button svg { width: 18px; height: 18px; display: block; }
   @media (max-width: 520px) { .cook:not(.prep) .ck-foot { flex-wrap: wrap; justify-content: flex-end; } .cook:not(.prep) .ck-foot .ck-next { flex: 1 0 100%; } }
   /* The ingredients, before the first step: the dish, how many it's for, and a list to tick off. */
-  .cook.prep { grid-template: "top" auto "list" minmax(0, 1fr) "foot" auto / minmax(0, 1fr); gap: 14px; }
+  .cook.prep { grid-template: "bar" auto "top" auto "list" minmax(0, 1fr) "foot" auto / minmax(0, 1fr); gap: 14px; }
+  .cook.prep .ck-bar { grid-area: bar; }
   .cook .ck-top { grid-area: top; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; align-items: center; align-content: start; }
   .cook .ck-photo { grid-row: span 3; width: 96px; height: 96px; border-radius: 16px; object-fit: cover; background: color-mix(in srgb, var(--text) 8%, transparent); }
   .cook .ck-top > :not(.ck-photo) { grid-column: 2; }
@@ -633,11 +665,11 @@
   #voice.hz .cook.prep .ck-ings { max-height: none; min-height: 0; }
   /* In ordinary voice mode the planet makes room while he cooks, so Start and Next stay clear of the buttons below. */
   #voice.cooking:not(.hz) .vfig { display: none; }
-  #voice.cook-prep:not(.hz) .cook .ck-ings { max-height: calc(100dvh - 470px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); min-height: 132px; }
-  #voice.cook-prep:not(.hz) .cook:has(.ck-tm:not([hidden])) .ck-ings { max-height: calc(100dvh - 520px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); min-height: 88px; }
+  #voice.cook-prep:not(.hz) .cook .ck-ings { max-height: calc(100dvh - 514px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); min-height: 132px; }
+  #voice.cook-prep:not(.hz) .cook:has(.ck-tm:not([hidden])) .ck-ings { max-height: calc(100dvh - 564px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); min-height: 88px; }
   @media (max-width: 520px) and (max-height: 700px) { #voice:not(.hz) .cook:not(.prep) { margin-top: 6px; gap: 8px; } }
   @media (orientation: landscape) and (max-height: 520px) {  /* the stand sideways: the dish on the left, the list on the right */
-    #voice .cook.prep { grid-template: "top list" minmax(0, 1fr) "foot list" auto / minmax(0, 2fr) minmax(0, 3fr); gap: 10px 24px; }
+    #voice .cook.prep { grid-template: "bar list" auto "top list" minmax(0, 1fr) "foot list" auto / minmax(0, 2fr) minmax(0, 3fr); gap: 10px 24px; }
     #voice.hz .cook.prep { width: min(740px, calc(100vw - 56px)); padding: 20px 0 36px; }
     #voice.hz .cook:not(.prep) { box-sizing: border-box; padding-bottom: 16px; gap: 8px; }
     #voice .cook.prep .ck-top { grid-template-columns: minmax(0, 1fr); gap: 6px; }
@@ -658,7 +690,8 @@
   .cook-bar span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .cook-bar a { flex: 0 1 auto; max-width: 40%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-muted); font-size: 13px; }
   .cook-bar small { color: var(--text-muted); font-size: 13px; }
-  .cook-bar button, .cook-offer { height: 34px; padding: 0 14px; border-radius: 17px; background: var(--text); color: var(--bg); font: 600 13.5px var(--sans); }
+  .cook-bar button:not(.ck-end), .cook-offer { height: 34px; padding: 0 14px; border-radius: 17px; background: var(--text); color: var(--bg); font: 600 13.5px var(--sans); }
+  @media (max-width: 520px) { .cook-bar a { display: none; } }  /* the dish's name needs the room; the card names the site */
   .cook-offer { margin-top: 10px; display: inline-flex; align-items: center; align-self: flex-start; width: auto; }
   #voice.has-thought.waiting #voiceState::after { content: " · she has a thought, tap the planet"; }
   @keyframes thought-pulse { 50% { transform: scale(1.18); opacity: .8; } }
@@ -668,6 +701,8 @@
   .vfig { width: min(460px, 92vw, 62vh); aspect-ratio: 1.6; padding: 0; border: 0; background: none; border-radius: 40%; cursor: pointer;
           -webkit-tap-highlight-color: transparent; flex: none; }
   .vfig canvas { width: 100%; height: 100%; display: block; }
+  #vhalo { position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  :root[data-night] #vhalo { opacity: .5; }
   #voiceState { margin-top: 22px; min-height: 1.5em; text-align: center; font: 500 15px/1.5 var(--sans); color: var(--text-muted);
                 transition: color .2s var(--ease); }
   #voice[data-state="error"] #voiceState { color: var(--signal-text); }
@@ -1628,6 +1663,7 @@
 </main>
 
 <section id="voice" aria-hidden="true" data-state="standby">
+  <canvas id="vhalo" aria-hidden="true"></canvas>
   <div class="top">
     <div class="brand"><svg class="mark"><use href="#mark"/></svg><span class="wordmark">THURSDAY</span></div>
     <button class="np-mini" id="npMini" hidden aria-label="Play or pause the music"><img alt="" id="npMiniArt" referrerpolicy="no-referrer"><span id="npMiniTitle"></span><span class="np-mini-a" id="npMiniArtist"></span><i class="np-mini-btn"><svg><use href="#i-pause" id="npMiniIcon"/></svg></i></button>
@@ -3415,7 +3451,7 @@ const TOOL_LABELS = {
   timer_set: ["i-clock", "Starting a timer", "Timer started"], timer_list: ["i-clock", "Checking timers", "Checked timers"],
   timer_add: ["i-clock", "Adding time", "Time added"], timer_cancel: ["i-clock", "Stopping the timer", "Timer stopped"],
   cook_start: ["i-clock", "Starting cook mode", "Cook mode on"], cook_step: ["i-clock", "Next step", "Step shown"],
-  cook_stop: ["i-clock", "Ending cook mode", "Cook mode off"], cook_servings: ["i-clock", "Changing the servings", "Servings changed"], recipes_saved: ["i-clock", "Checking your recipes", "Checked your recipes"], recipe_find: ["i-globe", "Finding a recipe", "Found a recipe", "No recipe found"],
+  cook_stop: ["i-clock", "Ending cook mode", "Cook mode off"], cook_servings: ["i-clock", "Changing the servings", "Servings changed"], cook_adjust: ["i-clock", "Adjusting the step", "Step adjusted", "Step not changed"], recipes_saved: ["i-clock", "Checking your recipes", "Checked your recipes"], recipe_find: ["i-globe", "Finding a recipe", "Found a recipe", "No recipe found"],
   email_inbox: ["i-mail", "Checking your inbox", "Checked your inbox"], email_search: ["i-mail", "Searching your email", "Searched your email"],
   email_read: ["i-mail", "Reading the email", "Read the email"], email_draft: ["i-mail", "Drafting the email", "Drafted the email"],
   email_send: ["i-mail", "Preparing to send", "Ready to send"], email_confirm: ["i-mail", "Sending the email", "Email sent", "Not sent"],
@@ -4025,6 +4061,7 @@ function setVoiceState(next) {
   if (NATIVE) native({ cmd: "state", state: next });  // the native mic streams in the same states as the page's
   vState.textContent = V.muted && next === "idle" ? "Microphone off" : STATE_TEXT[next] ?? next;
   vFig.dataset.state = FIG_STATE[next] || "standby";
+  ckState(next);
   syncTalk();
   // The ping marks the start of a conversation (opening voice mode, tapping to
   // talk, unmuting). Follow-up turns go back to listening silently, like a call.
@@ -4270,6 +4307,7 @@ const TIMER_SHOW_S = 120;
 const Tm = { list: [], skew: 0, tick: 0, fin: {} };
 function setTimers(ev) {
   const ran = new Set(Tm.list.filter((t) => !t.done).map((t) => t.id)), fin = {};
+  const mine = Object.values(Ck.s?.timers || {}), fresh = (ev.timers || []).some((t) => !t.done && !ran.has(t.id) && !mine.includes(t.id));
   Tm.list = ev.timers || [];
   // One he watched run out plays its finish, once; one that was already done when the page opened doesn't.
   for (const t of Tm.list) if (t.done && (ran.has(t.id) || Tm.fin[t.id])) fin[t.id] = Tm.fin[t.id] || performance.now();
@@ -4278,6 +4316,7 @@ function setTimers(ev) {
   clearInterval(Tm.tick);
   if (Tm.list.length) Tm.tick = setInterval(drawTimers, 1000);
   drawTimers();
+  if (fresh && Ck.s && !Ck.s.prep && Ck.s.steps[Ck.s.index].minutes) askStepTimer();
 }
 async function loadTimers() {
   if (ME?.role !== "admin") return;
@@ -4319,13 +4358,38 @@ function timerMark(t) {
   if (late < 1) { svg.classList.add("fin"); svg.style.setProperty("--late", `${late.toFixed(2)}s`); }
   return svg;
 }
+// The step's button while its timer runs: the ring and the time left, and no tap, so a second one can't start by mistake.
+function drawStepTimer(chip, t) {
+  const how = t ? t.id + !!t.done : "";
+  if (chip.dataset.how !== how) {
+    const seen = chip.dataset.how != null; chip.dataset.how = how;
+    chip.classList.toggle("running", !!t); chip.disabled = !!t;
+    chip.replaceChildren(...(t ? [timerMark(t), tmNode("b", "", t.done ? "Done" : "")] : [`▶ ${chip.dataset.length} timer`]));
+    if (seen) glide(chip, [{ opacity: 0, transform: "scale(.94)" }, { opacity: 1, transform: "none" }], 240);
+  }
+  if (!t) return chip.removeAttribute("aria-label");
+  if (t.done) return chip.setAttribute("aria-label", "This step's timer is done");
+  const left = Math.max(0, t.ends - (Date.now() + Tm.skew) / 1000);
+  chip.lastChild.textContent = `${fmtLeft(left)} left`;
+  chip.querySelector(".fg").style.strokeDashoffset = (100 * (1 - Math.min(1, left / t.total))).toFixed(2);
+  chip.setAttribute("aria-label", `This step's timer, ${fmtLeft(left)} left`);
+}
+// A timer that wasn't there before may be this step's, started by voice: cook.py says.
+async function askStepTimer() {
+  const was = Ck.s;
+  try {
+    const s = await (await api("/api/cook")).json();
+    if (Ck.s === was && s.active && s.title === was.title) { was.timers = s.timers; drawCookTimers(); }
+  } catch {}
+}
 // In cook mode: up to two running, or the one that just finished with +1 min and Stop. Only the times change each second.
 function drawCookTimers() {
   const box = $("cook").querySelector(".ck-tm");
   if (!box) return;
-  const all = shownTimers(), done = all.find((t) => t.done), list = done ? [done] : all.slice(0, 2), key = list.map((t) => t.id + !!t.done).join();
-  const chip = $("cook").querySelector(".ck-start");
-  if (chip) chip.hidden = Ck.timer?.step === chip.dataset.step && all.some((t) => t.id === Ck.timer.id);  // it's running: no second one by mistake
+  // This step's own timer (cook.py knows which, his tap or her voice) runs on the step's button; the others go below.
+  const chip = $("cook").querySelector(".ck-start"), all = shownTimers(), own = chip && all.find((t) => t.id === Ck.s?.timers?.[Ck.s.index]);
+  if (chip) drawStepTimer(chip, own);
+  const done = all.find((t) => t.done), list = done ? [done] : all.filter((t) => t !== own).slice(0, 2), key = list.map((t) => t.id + !!t.done).join();
   box.hidden = !list.length; box.classList.toggle("done", !!done);
   if (box.dataset.key !== key) {
     const fresh = box.dataset.key != null; box.dataset.key = key;
@@ -4413,15 +4477,79 @@ function drawBrief() {
 // gets a bar to open it, and a recipe reply offers it. Back / Next / Done here do what "back" / "next" / "done" do.
 const Ck = { s: null };
 const COOK_WORDS = /\b(tsp|tbsp|teaspoons?|tablespoons?|cups?|grams?|oven|boil|simmer|saut[eé]|whisk|stir|bake|minutes?)\b/i;
-function setCook(ev) { Ck.s = ev && ev.active ? ev : null; drawCook(); }
+function setCook(ev) {
+  const on = !!Ck.s; Ck.s = ev && ev.active ? ev : null;
+  if (!Ck.s) ckSay("");
+  drawCook();
+  if (!on && Ck.s) ckState(V.state);
+}
 async function loadCook() {
   if (ME?.id !== "owner") return;
   try { setCook(await (await api("/api/cook")).json()); } catch {}
 }
-function cookCall(path, opts) { call(path, opts).then(setCook).catch((e) => { vState.textContent = e.message; }); }
+function cookCall(path, opts) { call(path, opts).then(setCook).catch((e) => ckTell(e.message)); }
+const CK_X = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"/></svg>';
+function endButton() {
+  const b = tmNode("button", "ck-end"), word = tmNode("span", "", "End"); b.type = "button"; b.innerHTML = CK_X; b.append(word);
+  b.setAttribute("aria-label", "End cooking");
+  let sure = 0;
+  const ask = (on) => { b.classList.toggle("sure", on); word.textContent = on ? "End cooking?" : "End"; b.setAttribute("aria-label", on ? "End cooking? Tap again to end" : "End cooking"); };
+  b.onclick = (e) => {
+    e.stopPropagation(); clearTimeout(sure);
+    if (b.classList.contains("sure")) { b.disabled = true; call("/api/cook", { method: "DELETE" }).then(setCook).catch(() => { b.disabled = false; word.textContent = "Didn’t end, try again"; }); return; }
+    ask(true); sure = setTimeout(() => ask(false), 3500);
+  };
+  return b;
+}
+// The strip in the card's top row (.ck-say): his words while she thinks, then hers as she says them, then "Step 2 of 8"
+// again. One element kept between draws, so moving a step or ticking something off doesn't cut her off.
+const CK_HOLD = { answer: 6000, heard: 2500, status: 0 };  // how long each stays once she's done
+const Say = { el: tmNode("p", "ck-say"), kind: "", timer: 0, moved: false, at: 0 };
+function ckBar(head) {
+  const bar = tmNode("div", "ck-bar"), mid = tmNode("div", "ck-mid");
+  mid.append(tmNode("div", "ck-head", head), Say.el); bar.append(tmNode("i", "ck-dot"), mid, endButton());
+  requestAnimationFrame(() => { Say.el.scrollTop = Say.at; });  // the line she's on, after a redraw
+  return bar;
+}
+function ckSay(kind, text) {
+  clearTimeout(Say.timer); Say.timer = 0;
+  const fresh = kind && (kind !== Say.kind || text !== Say.el.textContent);
+  Say.kind = kind; $("cook").classList.toggle("saying", !!kind);
+  if (!fresh) return;
+  Say.el.className = `ck-say ${kind}`; Say.el.textContent = text; Say.el.scrollTop = Say.at = 0;
+  glide(Say.el, [{ opacity: 0 }, { opacity: 1 }], 220);
+}
+// Nothing to say: the step's own line. On the stand her listening shows in words too; elsewhere the mic is always on, the dot is enough.
+function ckQuiet() { ckSay(V.state === "listening" && V.stand ? "status" : "", "Listening"); }
+function ckLater(ms) { if (!Say.timer) Say.timer = setTimeout(() => { Say.timer = 0; ckQuiet(); }, ms); }
+function ckTell(text) { if (Ck.s && text) { ckSay("answer", text); ckLater(CK_HOLD.answer); } else vState.textContent = text; }  // what went wrong
+const ckWords = () => Ck.s && !$("voice").classList.contains("no-cc");  // captions off: only the dot
+function ckState(next) {
+  if (!Ck.s) return;
+  if (next === "speaking") { if (Say.kind === "status") ckSay(""); return; }
+  if (next === "thinking") { if (Say.kind !== "heard") ckSay("status", "Thinking"); }
+  else if (CK_HOLD[Say.kind]) ckLater(CK_HOLD[Say.kind]);
+  else ckQuiet();
+}
+function ckHeard(text) { Say.moved = false; if (ckWords()) ckSay("heard", `“${text}”`); else if (Ck.s) ckSay(""); }
+// A piece of her reply. Reading out the step he moved to is on the card already: only what she asks after it shows.
+function ckAnswer(seg, text) {
+  if (!ckWords()) return;
+  if (Say.moved) { seg.asks = (text.match(/[^.!?]+\?/g) || []).pop()?.trim(); return; }
+  if (Say.kind !== "answer" || Say.timer) { ckSay("answer", ""); Say.el.textContent = ""; }
+  seg.twin = seg.words.map((w) => { const t = tmNode("span", "w", w.textContent); Say.el.append(t, " "); return t; });
+}
+function ckFollow(seg) {  // called as she speaks: the line she's on stays in view
+  if (seg.asks) { ckSay("answer", seg.asks); seg.asks = ""; }
+  const w = seg.twin?.[seg.lit - 1];
+  if (w) Say.el.scrollTop = Say.at = Math.max(Say.at, w.offsetTop + w.offsetHeight - Say.el.clientHeight);
+}
+// "27 min for your 5.49 lb roast", or just what the time was when she gave no words for it.
+const ckMin = (m) => (m >= 1 ? `${+m.toFixed(1)} min` : `${Math.round(m * 60)} s`);
+const ckNote = (s) => s.note || (s.site_minutes == null || s.site_minutes === s.minutes ? "" : s.site_minutes ? `${ckMin(s.minutes)} for you, not ${ckMin(s.site_minutes)}` : `${ckMin(s.minutes)} for you`);
 function drawCook() {
   const c = Ck.s, box = $("cook"), bar = $("cookBar");
-  const was = Ck.drawn, now = Ck.drawn = c && { dish: `${c.url}|${c.title}`, index: c.index, prep: !!c.prep, making: c.making, factor: c.factor };
+  const was = Ck.drawn, now = Ck.drawn = c && { dish: `${c.url}|${c.title}`, index: c.index, prep: !!c.prep, making: c.making, factor: c.factor, note: c.prep ? "" : ckNote(c.steps[c.index]) };
   const same = was && now && was.dish === now.dish;
   if (same && was.prep && c.prep && was.index === c.index && updateIngredients(box, c, c.factor > was.factor)) { bar.replaceChildren(); drawCookBar(bar, c, "ingredients"); return; }
   const from = same && !was.prep && !c.prep ? stepPlaces(box) : null;
@@ -4432,7 +4560,7 @@ function drawCook() {
   const step = c.steps[c.index], n = c.steps.length;
   const foot = tmNode("div", "ck-foot"), btn = (label, fn) => { const b = tmNode("button", "", label); b.type = "button"; b.onclick = (e) => { e.stopPropagation(); fn(); }; return b; };
   const go = (move) => () => cookCall("/api/cook/step", jsonReq("POST", { move }));
-  box.classList.toggle("prep", !!c.prep); $("voice").classList.toggle("cook-prep", !!c.prep);
+  box.classList.toggle("prep", !!c.prep); box.classList.toggle("own", !!c.own); $("voice").classList.toggle("cook-prep", !!c.prep);
   drawCookBar(bar, c, c.prep ? "ingredients" : `step ${c.index + 1} of ${n}`);
   if (c.prep) return drawIngredients(box, c, foot, btn, go);
   const dots = tmNode("div", "ck-dots");
@@ -4442,16 +4570,13 @@ function drawCook() {
   chips.append(...(c.scaled || needs.length > 2 ? [tmNode("p", "ck-list", [c.scaled, step.needs].filter(Boolean).join(" "))] : needs.map((x) => tmNode("span", "", x))));
   box.classList.toggle("long", step.text.length > 150);
   if (step.minutes) {
-    const t = tmNode("button", "ck-start", `▶ ${fmtLeft(step.minutes * 60)} timer`);
-    t.type = "button"; t.dataset.step = `${now.dish}|${c.index}`;
+    const t = tmNode("button", "ck-start");
+    t.type = "button"; t.dataset.length = fmtLeft(step.minutes * 60);
     t.onclick = (e) => {
       e.stopPropagation();
-      const had = new Set(Tm.list.map((x) => x.id));
-      call("/api/cook/timer", { method: "POST" }).then((ev) => {
-        const mine = ev.timers.find((x) => !had.has(x.id));
-        if (mine) Ck.timer = { step: t.dataset.step, id: mine.id };
-        setTimers(ev);
-      }).catch(() => {});
+      t.disabled = true;  // until it's running: a quick second tap doesn't start another
+      call("/api/cook/timer", { method: "POST" }).then((ev) => { if (Ck.s && ev.cook) Ck.s.timers = ev.cook.timers; setTimers(ev); t.disabled = t.classList.contains("running"); })
+        .catch((err) => { t.disabled = false; ckTell(err.message); });
     };
     chips.append(t);
   }
@@ -4463,14 +4588,19 @@ function drawCook() {
   foot.append(next,
     ...(c.ingredients?.length ? [list] : []), ...(c.index > 0 ? [btn("Back", go("back"))] : []),
     c.index < n - 1 ? btn("Next", go("next")) : btn("Done", () => cookCall("/api/cook", { method: "DELETE" })));
-  box.append(tmNode("div", "ck-head", `Step ${c.index + 1} of ${n} · ${c.title}${c.source ? ` · ${c.source}` : ""}`), dots, tmNode("div", "ck-text", step.text), chips, foot);
+  box.append(ckBar(`Step ${c.index + 1} of ${n} · ${c.own ? `THURSDAY’s version · ${c.title} · not from the web` : `${c.title}${c.source ? ` · ${c.source}` : ""}`}`), dots, tmNode("div", "ck-text", step.text), chips, foot);
+  if (now.note) {
+    const p = tmNode("p", "ck-note"); p.innerHTML = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2 5h5M11 5h3M2 11h3M9 11h5"/><circle cx="9" cy="5" r="2"/><circle cx="7" cy="11" r="2"/></svg>';
+    p.append(tmNode("span", "", now.note)); chips.before(p);
+    if (same && was.index === now.index && was.note !== now.note) glide(p, [{ opacity: 0, transform: "translateY(-6px)" }, { opacity: 1, transform: "none" }], 280);
+  }
   drawCookTimers();
   if (from) slideStep(box, from, c.index - was.index);
   else if (!same || was.prep) for (const el of box.children) glide(el, [{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }], 260);
 }
 // Between steps: "next" comes in from the right and "back" from the left, so he sees from across the kitchen which way it
 // went. What stays (the dots, the buttons) glides to where the new step's length puts it.
-const STAYS = [".ck-head", ".ck-dots", ".ck-foot"];
+const STAYS = [".ck-bar", ".ck-dots", ".ck-foot"];
 function stepPlaces(box) {
   if (calm.matches || !box.offsetWidth || !box.querySelector(".ck-text")) return null;
   const text = box.querySelector(".ck-text");
@@ -4490,7 +4620,7 @@ function slideStep(box, from, by) {
   glide(old, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: `translateX(${-28 * way}px)` }], 110, { easing: "ease-in", fill: "forwards" }).onfinish = () => old.remove();
   const comes = [{ opacity: 0, transform: `translateX(${36 * way}px)` }, { opacity: 1, transform: "none" }];
   glide(box.querySelector(".ck-text:not(.ck-old)"), comes, 270, { delay: 90, fill: "backwards" });
-  glide(box.querySelector(".ck-chips"), comes, 270, { delay: 120, fill: "backwards" });
+  for (const s of [".ck-note", ".ck-chips"]) glide(box.querySelector(s), comes, 270, { delay: 120, fill: "backwards" });
   glide(box.querySelector(".ck-peek"), [{ opacity: 0 }, { opacity: 1 }], 240);
   const dots = box.querySelector(".ck-dots").children, i = [...dots].findIndex((d) => d.classList.contains("on"));
   const small = dots.length > 1 ? dots[i ? 0 : 1].offsetWidth : 0;
@@ -4538,7 +4668,7 @@ function drawIngredients(box, c, foot, btn, go) {
         const asked = Ck.asked = Ck.s.making += more;
         updateIngredients(box, Ck.s, more > 0);
         call("/api/cook/servings", jsonReq("POST", { servings: asked })).then((s) => { if (Ck.asked === asked) setCook(s); })
-          .catch((e) => { vState.textContent = e.message; loadCook(); });
+          .catch((e) => { ckTell(e.message); loadCook(); });
       });
       b.setAttribute("aria-label", name); b.dataset.more = more; return b;
     };
@@ -4560,7 +4690,7 @@ function drawIngredients(box, c, foot, btn, go) {
   });
   const start = btn(c.index ? `Back to step ${c.index + 1}` : "Start cooking", go("next")); start.className = "go";
   foot.append(tmNode("div", "ck-tm"), tmNode("span", "", "Say “ready” when you have it all"), start);
-  box.append(top, list, foot);
+  box.append(ckBar("Ingredients"), top, list, foot);
   updateIngredients(box, c); drawCookTimers();
   if (Ck.listOf === c.url) list.scrollTop = Ck.at || 0;
   Ck.listOf = c.url; Ck.at = list.scrollTop;
@@ -4591,13 +4721,13 @@ function updateIngredients(box, c, up) {
 function drawCookBar(bar, c, where) {
   const open = tmNode("button", "", "Open"); open.type = "button";
   open.onclick = () => { if (!V.open) openVoice(); };
-  const label = tmNode("span", "", `Cooking ${c.title} `); label.append(tmNode("small", "", `· ${where}`));
+  const label = tmNode("span", "", `Cooking ${c.title} `); label.append(tmNode("small", "", `· ${c.own ? "THURSDAY’s version · " : ""}${where}`));
   bar.append(label);
   if (/^https?:\/\//.test(c.url || "")) {  // from the web (recipes.py): the page it came from
     const a = tmNode("a", "", c.source); a.href = c.url; a.target = "_blank"; a.rel = "noopener noreferrer";
     bar.append(a);
   }
-  bar.append(open);
+  bar.append(open, endButton());
 }
 // A reply that reads like a recipe (a numbered list of 3+ steps, with cooking words) offers to cook it along with her.
 function offerCook(m, md, text) {
@@ -4666,14 +4796,22 @@ function bandMeter(ctx, node) {
 
 
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
-// The orb: THURSDAY's Jupiter, alive (ChatGPT / Sesame style), drawn on a canvas each frame in the logo's own
-// geometry: the cloud bands, the spot, the ring tilted -20 degrees and its moon. Soft clouds swirl under the bands;
-// the bands ripple (gently on standby, with his voice while listening, in waves with THURSDAY's while speaking); the
-// spot drifts as the planet turns; the moon orbits while thinking or speaking and rests where the logo has it
-// otherwise; a glow behind swells with the sound. Grey when muted or broken. Plain 2D canvas: no CSS blur or
-// filters, which cost Safari GPU memory.
+// Orbit (2026-12-25): her planet with a ring of particles in the five stripe colours, and a halo of them round the edge
+// of the screen. The planet is the logo's: the cloud bands, the spot, the tilt of -20 degrees, and the moon, which is
+// THURSDAY herself. Waiting: slow and dim. Listening: his voice pushes the ring out and brightens the edge. Thinking:
+// the colours chase each other round the ring. Speaking: the planet breathes and sound rolls outward from it. Grey when
+// muted or broken. Plain 2D canvas: no CSS blur or filters, which cost Safari GPU memory. In the app the same motion is
+// drawn natively over the page after "Hey THURSDAY" (ios/Thursday/Thursday/Orbit.swift): change the numbers in both.
 const orb = { cv: $("vorb"), ctx: null, w: 0, h: 0, phase: 0, swirl: 0, spin: 0, moon: 0, lvl: 0, last: 0,
-              colors: null, colorsAt: 0 };
+              clock: 0, turn: 0, run: 0, energy: 0.12, glow: 0, chase: 0, edge: 0, waves: [], colors: null, colorsAt: 0 };
+const DOTS = ["#3D7BFF", "#2FC58A", "#F2C230", "#F08A2E", "#E8453A"], DOTS_GREY = ["#8C877C", "#A8A396", "#BDB8AC", "#9C978C", "#7D786E"];
+const ORB_W = 5.4, ORB_H = 3;  // the canvas in planet radii: room for the ring at its widest
+// The same 220 every time, here and in the app: a small generator with a fixed seed.
+const PARTICLES = (() => {
+  let seed = 7;
+  const rnd = () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; };
+  return Array.from({ length: 220 }, (_, i) => ({ a: i / 220 * 2 * Math.PI + rnd() * 0.03, r: 0.92 + rnd() * 0.16, s: 0.6 + rnd() * 1.4, c: i % 5, ph: rnd() * 6.28 }));
+})();
 // The logo in planet radii (the mark's SVG: planet r 46; orbit 87.8 x 29.3 at -20 degrees; five bands, the spot, a moon).
 const MARK = {
   bands: [[-0.652, 0.152, "deep"], [-0.348, 0.087, "coral"], [-0.043, 0.196, "deep"], [0.304, 0.087, "coral"], [0.543, 0.13, "deep"]],
@@ -4695,6 +4833,48 @@ function sizeOrb() {
   orb.w = w; orb.h = h; orb.ctx = orb.cv.getContext("2d");
 }
 new ResizeObserver(sizeOrb).observe(orb.cv);
+// One frame further: only numbers, which the app hands over when it takes its copy away (OrbitMotion.page).
+function stepOrb(bands, t) {
+  // "Reduce Motion" on: gentle, not frozen (it froze everything, which read as "not animating" on his iPhone,
+  // 2026-11-12). The glow still follows the voice and everything drifts slowly; no pushing, chasing or rolling sound.
+  const st = vFig.dataset.state, off = V.muted || st === "error", gentle = calm.matches;
+  const dt = Math.min(0.05, t - (orb.last || t)); orb.last = t;
+  const ease = (tau) => 1 - Math.exp(-dt / tau);  // time-based, so 30 and 60 fps screens move the same
+  const loud = (bands[0] + bands[1] + bands[2] + bands[3] + bands[4]) / 5;
+  const target = off ? 0 : Math.min(1, loud * (st === "speaking" ? 2.2 : st === "listening" ? 1.8 : 0));
+  orb.lvl += (target - orb.lvl) * ease(target > orb.lvl ? 0.06 : 0.25);  // up with the syllable, down softly: no jumps
+  const L = orb.lvl;
+  // Speeds glide to their state's value instead of switching (the moon lurched from thinking to speaking). ph: the bands
+  // ripple; sw: the clouds; moon; turn: the ring; energy: how bright it is; glow: the edge.
+  const want = st === "thinking" ? { ph: 1.6, sw: 0.9, moon: 1.8, turn: 0.9, energy: 0.6, glow: 0.3, chase: 1 }
+    : st === "speaking" ? { ph: 0.9 + L * 0.8, sw: 0.35 + L * 0.4, moon: 1, turn: 0.14, energy: 0.75, glow: 0.3 + L * 0.3, chase: 0 }
+    : st === "listening" ? { ph: 0.6 + L * 0.6, sw: 0.25 + L * 0.3, moon: 0, turn: 0.1, energy: 0.65, glow: 0.24 + L * 0.55, chase: 0 }
+    : { ph: 0.4, sw: 0.12, moon: 0, turn: 0.05, energy: 0.2, glow: 0.1 + 0.03 * Math.sin(orb.clock * 1.2), chase: 0 };
+  if (gentle) Object.assign(want, { ph: 0.3, sw: 0.08, moon: 0, turn: 0.02, chase: 0 });
+  if (off) Object.assign(want, { energy: 0.2, glow: 0 });
+  orb.v ||= { ph: 0.4, sw: 0.12, moon: 0, turn: 0.05 };
+  for (const k of ["ph", "sw", "moon", "turn"]) orb.v[k] += (want[k] - orb.v[k]) * ease(0.6);
+  orb.energy += (want.energy - orb.energy) * ease(0.4);
+  orb.chase += (want.chase - orb.chase) * ease(0.3);
+  orb.glow += (want.glow - orb.glow) * ease(want.glow > orb.glow ? 0.09 : 0.3);
+  orb.clock += dt;
+  orb.phase += dt * orb.v.ph;
+  orb.swirl += dt * orb.v.sw;
+  orb.turn += dt * orb.v.turn;
+  orb.run += dt * 3 * orb.chase;
+  orb.edge += dt * (0.15 + orb.v.turn * 0.4);
+  if (!gentle) orb.spin += dt * (st === "thinking" ? 0.07 : 0.03);  // the planet turns: the spot drifts across
+  if (!gentle && want.moon > 0) orb.moon += dt * orb.v.moon;
+  else {  // back to where the logo has it, the short way round
+    const d = ((MARK.moonRest - orb.moon + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+    orb.moon += gentle ? d : d * ease(0.5);
+  }
+  // A ring of sound leaves the planet with each syllable she says.
+  const last = orb.waves[orb.waves.length - 1];
+  if (st === "speaking" && !gentle && L > 0.45 && (!last || orb.clock - last.at > 0.34)) orb.waves.push({ at: orb.clock, a: L });
+  while (orb.waves.length && orb.clock - orb.waves[0].at > 1.6) orb.waves.shift();
+  return { st, off, gentle, L };
+}
 function drawOrb(bands, t) {
   if (!orb.ctx || !orb.w) sizeOrb();
   const ctx = orb.ctx, W = orb.w, H = orb.h;
@@ -4703,52 +4883,44 @@ function drawOrb(bands, t) {
     orb.colorsAt = t;
     orb.colors = { red: orbHex("--signal", "#E03C31"), deep: orbHex("--band", "#B8301F"), coral: orbHex("--band-light", "#EE6A50"),
                    spot: orbHex("--spot", "#8F2416"), amber: orbHex("--stripe-amber", "#E9A62A"),
-                   orange: orbHex("--stripe-orange", "#F07A2B"), ink: orbHex("--text", "#12110E"), bg: orbHex("--bg", "#F3F0E8") };
+                   orange: orbHex("--stripe-orange", "#F07A2B"), ink: orbHex("--text", "#12110E") };
   }
-  // "Reduce Motion" on: gentle, not frozen (it froze everything, which read as "not animating" on his iPhone,
-  // 2026-11-12). The glow still follows the voice and the bands drift slowly; no orbit, no size change.
-  const st = vFig.dataset.state, grey = V.muted || st === "error", gentle = calm.matches;
-  const C = grey ? { ...orb.colors, red: "#8C877C", deep: "#6F6A60", coral: "#A8A396", spot: "#5E5A52", amber: "#BDB8AC", orange: "#9C978C" }
-                 : orb.colors;
-  const dt = Math.min(0.05, t - (orb.last || t)); orb.last = t;
-  const ease = (tau) => 1 - Math.exp(-dt / tau);  // time-based, so 30 and 60 fps screens move the same
-  const loud = (bands[0] + bands[1] + bands[2] + bands[3] + bands[4]) / 5;
-  const target = Math.min(1, loud * (st === "speaking" ? 2.2 : st === "listening" ? 1.8 : 0));
-  orb.lvl += (target - orb.lvl) * ease(target > orb.lvl ? 0.1 : 0.35);  // rise in 0.1 s, settle in 0.35 s: no jumps
-  const L = orb.lvl;
-  // Speeds glide to their state's value instead of switching (the moon lurched from thinking to speaking).
-  const want = gentle ? { ph: 0.3, sw: 0.08, moon: 0 }
-    : st === "thinking" ? { ph: 1.6, sw: 0.9, moon: 1.8 } : st === "speaking" ? { ph: 0.9 + L * 0.8, sw: 0.35 + L * 0.4, moon: 1.0 }
-    : st === "listening" ? { ph: 0.6 + L * 0.6, sw: 0.25 + L * 0.3, moon: 0 } : { ph: 0.4, sw: 0.12, moon: 0 };
-  orb.v ||= { ph: 0.4, sw: 0.12, moon: 0 };
-  for (const k of ["ph", "sw", "moon"]) orb.v[k] += (want[k] - orb.v[k]) * ease(0.6);
-  orb.phase += dt * orb.v.ph;   // band ripples
-  orb.swirl += dt * orb.v.sw;   // clouds
-  if (!gentle) orb.spin += dt * (st === "thinking" ? 0.07 : 0.03);  // the planet turns: the spot drifts across
-  if (!gentle && want.moon > 0) orb.moon += dt * orb.v.moon;
-  else {  // back to where the logo has it, the short way round
-    const d = ((MARK.moonRest - orb.moon + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
-    orb.moon += gentle ? d : d * ease(0.5);
-  }
-  const breath = gentle ? 0 : st === "standby" ? Math.sin(t * 1.1) : st === "thinking" ? Math.sin(t * 2.2) : 0;
-  // ring tip + moon reach 1.97 R from the centre; the planet barely scales (the glow does the reacting)
-  const R = Math.min(W / 4.6, H / 2.6) * (1 + 0.015 * breath + (gentle ? 0 : 0.03 * L));
+  const { st, off, gentle, L } = stepOrb(bands, t);
+  const C = off ? { ...orb.colors, red: "#8C877C", deep: "#6F6A60", coral: "#A8A396", spot: "#5E5A52", amber: "#BDB8AC", orange: "#9C978C" }
+                : orb.colors;
+  const breath = gentle ? 0 : st === "standby" ? Math.sin(orb.clock * 1.1) : st === "thinking" ? Math.sin(orb.clock * 2.2) : 0;
+  const unit = Math.min(W / ORB_W, H / ORB_H), R = unit * (1 + 0.012 * breath + (gentle ? 0 : (st === "speaking" ? 0.1 : 0.02) * L));
   const cx = W / 2, cy = H / 2, [oa, ob] = MARK.orbit, cos = Math.cos(MARK.tilt), sin = Math.sin(MARK.tilt);
   ctx.clearRect(0, 0, W, H);
   // the glow behind, brighter with the sound
-  let g = ctx.createRadialGradient(cx, cy, R * 0.8, cx, cy, Math.min(R * 1.9, H / 2));  // fades out inside the canvas
-  g.addColorStop(0, rgba(C.red, grey ? 0.06 : 0.12 + 0.32 * L)); g.addColorStop(1, rgba(C.red, 0));
+  let g = ctx.createRadialGradient(cx, cy, R * 0.8, cx, cy, H / 2);  // fades out inside the canvas
+  g.addColorStop(0, rgba(C.red, off ? 0.06 : 0.14 + 0.32 * L)); g.addColorStop(1, rgba(C.red, 0));
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-  const ring = (from, to) => { ctx.beginPath(); ctx.ellipse(cx, cy, oa * R, ob * R, MARK.tilt, from, to); };
+  for (const w of orb.waves) {
+    const age = (orb.clock - w.at) / 1.6;
+    ctx.strokeStyle = rgba(DOTS[3], 0.4 * w.a * (1 - age)); ctx.lineWidth = unit * 0.022;
+    ctx.beginPath(); ctx.arc(cx, cy, Math.min(R + age * unit * 0.95, H / 2 - 2), 0, 2 * Math.PI); ctx.stroke();
+  }
+  const dots = off ? DOTS_GREY : DOTS, push = gentle ? 0 : L * (st === "listening" ? 1 : 0.5);
+  const place = (x, y) => [cx + x * cos - y * sin, cy + x * sin + y * cos];
   const moon = () => {
-    const x = Math.cos(orb.moon) * oa * R, y = Math.sin(orb.moon) * ob * R;
-    ctx.beginPath(); ctx.arc(cx + x * cos - y * sin, cy + x * sin + y * cos, MARK.moonR * R, 0, Math.PI * 2);
+    ctx.beginPath(); ctx.arc(...place(Math.cos(orb.moon) * oa * unit, Math.sin(orb.moon) * ob * unit), MARK.moonR * unit * 0.8, 0, 2 * Math.PI);
     ctx.fillStyle = C.ink; ctx.fill();
   };
-  const moonBehind = Math.sin(orb.moon) < 0;
-  ctx.lineCap = "round";
-  ctx.strokeStyle = C.ink; ctx.lineWidth = MARK.ring * R; ring(Math.PI, 2 * Math.PI); ctx.stroke();  // the ring's far side
-  if (moonBehind) moon();
+  const half = (front) => {  // the ring behind the planet, then the one in front of it
+    for (const p of PARTICLES) {
+      const a = p.a + orb.turn * (0.8 + p.s * 0.2), y = Math.sin(a);
+      if (y > 0 !== front) continue;
+      const far = p.r * (1 + push * (0.12 + 0.17 * Math.sin(a * 3 + orb.clock * 6 + p.ph)) + orb.energy * 0.02 * Math.sin(orb.clock * 2 + p.ph));
+      const c = orb.chase > 0.05 ? ((Math.floor(a / (2 * Math.PI) * 5 - orb.run) % 5) + 5) % 5 : p.c;
+      ctx.globalAlpha = Math.min(1, (front ? 1 : 0.55) * (0.35 + orb.energy));
+      ctx.fillStyle = dots[c];
+      ctx.beginPath(); ctx.arc(...place(Math.cos(a) * oa * unit * far, y * ob * unit * far), unit * 0.0165 * p.s * (1 + L * 0.8) * (front ? 1.15 : 0.8), 0, 2 * Math.PI); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    if (Math.sin(orb.moon) >= 0 === front) moon();
+  };
+  half(false);
   // the planet
   ctx.save();
   ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.clip();
@@ -4783,19 +4955,50 @@ function drawOrb(bands, t) {
   g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(0,0,0,.24)");
   ctx.fillStyle = g; ctx.fillRect(cx - R, cy - R, 2 * R, 2 * R);
   ctx.restore();
-  // the ring's near side, cut out of the planet like the logo's
-  ctx.save();  // the cut-out only where the ring crosses the planet, so it never nicks the ring's far side
-  ctx.beginPath(); ctx.arc(cx, cy, R * 1.02, 0, Math.PI * 2); ctx.clip();
-  ctx.strokeStyle = C.bg; ctx.lineWidth = MARK.knock * R; ring(0, Math.PI); ctx.stroke();
-  ctx.restore();
-  ctx.strokeStyle = C.ink; ctx.lineWidth = MARK.ring * R; ring(0, Math.PI); ctx.stroke();
-  if (!moonBehind) moon();
+  half(true);
+}
+
+// The halo: the five colours round the edge of the screen, brighter with the voice. A small canvas scaled up, which is
+// all the blur it needs.
+const halo = { cv: $("vhalo"), w: 0, h: 0, put: null, at: null, seen: -1 };
+function sizeHalo() {
+  const w = halo.cv.clientWidth, h = halo.cv.clientHeight, k = 72 / Math.max(1, Math.min(w, h));
+  if (!w || !h) return;
+  halo.w = halo.cv.width = Math.round(w * k); halo.h = halo.cv.height = Math.round(h * k);
+  halo.put = halo.cv.getContext("2d").createImageData(halo.w, halo.h);
+  halo.at = new Float32Array(halo.w * halo.h * 2);  // for each point: how far in from the edge (in screen px), and the angle
+  const r = 44 * k;
+  for (let y = 0, i = 0; y < halo.h; y++) for (let x = 0; x < halo.w; x++, i += 2) {
+    const px = Math.abs(x + 0.5 - halo.w / 2), py = Math.abs(y + 0.5 - halo.h / 2);
+    const qx = px - halo.w / 2 + r, qy = py - halo.h / 2 + r;
+    halo.at[i] = (r - Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) - Math.min(Math.max(qx, qy), 0)) / k;
+    halo.at[i + 1] = (Math.atan2(y + 0.5 - halo.h / 2, x + 0.5 - halo.w / 2) / (2 * Math.PI) + 1) % 1;
+  }
+  halo.seen = -1;
+}
+new ResizeObserver(sizeHalo).observe(halo.cv);
+const HALO_RGB = DOTS.map((c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)));
+function drawHalo(quiet = false) {
+  if (!halo.put) return;
+  const g = quiet ? 0 : orb.glow, d = halo.put.data;
+  if (g < 0.004) { if (halo.seen !== 0) { halo.seen = 0; halo.cv.getContext("2d").clearRect(0, 0, halo.w, halo.h); } return; }
+  halo.seen = g;
+  const top = Math.min(1, g * 1.5) * 235, wide = 9 + g * 44, turn = orb.edge / (2 * Math.PI);
+  for (let i = 0, p = 0; p < d.length; i += 2, p += 4) {
+    const in_ = halo.at[i] / wide;
+    if (in_ > 3) { d[p + 3] = 0; continue; }
+    const at = ((halo.at[i + 1] - turn) % 1 + 1) % 1 * 5, k = Math.floor(at) % 5, f = at - Math.floor(at), A = HALO_RGB[k], B = HALO_RGB[(k + 1) % 5];
+    d[p] = A[0] + (B[0] - A[0]) * f; d[p + 1] = A[1] + (B[1] - A[1]) * f; d[p + 2] = A[2] + (B[2] - A[2]) * f;
+    d[p + 3] = top * Math.exp(-in_ * in_ * 0.9 - Math.max(0, in_) * 0.35);
+  }
+  halo.cv.getContext("2d").putImageData(halo.put, 0, 0);
 }
 
 function animateOrb() {
   const sm = new Float32Array(5);
   const tick = () => {
     V.raf = requestAnimationFrame(tick);  // the next frame first: an error in this one can't stop the orb
+    if (orb.covered) return;  // the app draws her over the page (Orbit.swift)
     const read = V.state === "listening" ? V.micBands : V.state === "speaking" ? V.outBands : null;
     const bands = read ? read() : null;  // with Reduce Motion too: the glow still follows the voice, gently
     let sum = 0;
@@ -4805,7 +5008,7 @@ function animateOrb() {
       sum += sm[i];
     }
     vFig.style.setProperty("--level", Math.min(1, (sum / 5) * 1.6).toFixed(3));
-    try { drawOrb(sm, performance.now() / 1000); }
+    try { drawOrb(sm, performance.now() / 1000); drawHalo(V.stand); }  // the stand has its own sky
     catch (err) {
       orb.cv.width = orb.cv.width;  // clears the clip and saved states a half-drawn frame leaves behind
       if (!orb.failed) { orb.failed = true; console.error("orb frame failed", err); }
@@ -4993,7 +5196,7 @@ function onVoiceEvent(ev) {
   }
   else if (ev.type === "state") {
     // No captions this turn (no audio, or TTS failed): show the reply as plain text.
-    if (ev.state === "idle" && V.replyText && !Cap.segs.length) resetCaption(V.replyText);
+    if (ev.state === "idle" && V.replyText && !Cap.segs.length) { resetCaption(V.replyText); if (ckWords() && !Say.moved) ckTell(V.replyText); }
     setVoiceState(ev.state);
   }
   else if (ev.type === "audio_end") {
@@ -5011,7 +5214,7 @@ function onVoiceEvent(ev) {
     // The user talked over her: silence her on this tick and show that we're listening.
     stopReplyAudio(); stopThinking(); freezeCaption(false);
     voiceView?.finish("interrupted"); voiceView = null;
-    setVoiceState("listening");
+    ckSay(""); setVoiceState("listening");
   }
   else if (ev.type === "caption") queueCaption(ev.text, ev.cps);
   else if (ev.type === "overlay") playBackchannel(ev);
@@ -5019,16 +5222,18 @@ function onVoiceEvent(ev) {
   else if (ev.type === "transcript") {
     resetCaption(); V.replyText = "";
     vHeard.textContent = ev.text;  // his own words, faintly, under the caption
+    ckHeard(ev.text);
     V.turns++; showTurn(); voiceCrumb();
     addUser(ev.text, true); voiceView = addAssistant();
   }
   else if (ev.type === "tool") {
     voiceView?.tool(ev.name); vState.textContent = toolLabel(ev.name).label;
+    if (ev.name === "cook_step") { Say.moved = true; if (Ck.s) ckSay(""); }
     if (/^(mission|watch|routine|improve)_|^code_review_start$/.test(ev.name)) refreshMissions();
   }
   else if (ev.type === "reply") { V.replyText = ev.text; if (voiceView) { voiceView.el.querySelectorAll(".chip.running").forEach(() => voiceView.toolDone("", true)); voiceView.set(ev.text); voiceView.finish(); } }
   else if (ev.type === "body") gesture(ev.gesture);
-  else if (ev.type === "error") { resetCaption(friendlyError(ev.stage)); voiceView?.error(`${friendlyError(ev.stage)} (${ev.stage}: ${ev.message})`); voiceView = null; }
+  else if (ev.type === "error") { resetCaption(friendlyError(ev.stage)); if (Ck.s) ckTell(friendlyError(ev.stage)); voiceView?.error(`${friendlyError(ev.stage)} (${ev.stage}: ${ev.message})`); voiceView = null; }
 }
 
 // Live captions. Each "caption" event carries the text of the WAVs that follow it.
@@ -5059,7 +5264,7 @@ function queueCaption(text, cps) {
     seg.words.push(span); seg.offsets.push(at);
     at += word.length + 1;
   }
-  Cap.segs.push(seg);
+  Cap.segs.push(seg); ckAnswer(seg, text);
   V.chain = V.chain.then(() => { if (first) V.outNode?.port.postMessage({ cmd: "mark" }); Cap.pending = seg; });
 }
 
@@ -5082,8 +5287,9 @@ function tickCaption() {
     const chars = Math.min(1, Math.max(0, frac)) * seg.chars;
     let lit = seg.offsets.findIndex((o) => o > chars);
     if (lit < 0) lit = seg.words.length;
-    for (let i = seg.lit; i < lit; i++) seg.words[i].classList.add("on");
+    for (let i = seg.lit; i < lit; i++) { seg.words[i].classList.add("on"); seg.twin?.[i].classList.add("on"); }
     seg.lit = Math.max(seg.lit, lit);
+    if (seg.lit && t < seg.end) ckFollow(seg);
     if (seg.lit && t < seg.end) now = seg.words[seg.lit - 1];
     if (seg.lit < seg.words.length) waiting = true;
   }
@@ -5102,7 +5308,7 @@ function tickCaption() {
 function freezeCaption(all) {
   cancelAnimationFrame(Cap.raf); Cap.raf = 0; Cap.pending = null; Cap.cur = null;
   vCaption.querySelectorAll(".w.now").forEach((w) => w.classList.remove("now"));
-  if (all) vCaption.querySelectorAll(".w").forEach((w) => w.classList.add("on"));
+  if (all) for (const box of [vCaption, Say.el]) box.querySelectorAll(".w").forEach((w) => w.classList.add("on"));
 }
 
 // Chunks go through one promise chain: each is scheduled only after the previous one.
@@ -5241,7 +5447,7 @@ class NativeSocket {
 const NL = { mic: 0, out: 0 };
 const nativeClock = { state: "running", sampleRate: 48000, get currentTime() { return performance.now() / 1000; },
                       resume: () => Promise.resolve(), close: () => Promise.resolve() };
-const levelBands = (l) => { const out = new Float32Array(5); for (let b = 0; b < 5; b++) out[b] = Math.max(0, Math.min(1, l * (1 - b * 0.12))); return out; };
+const levelBands = (l) => { const out = new Float32Array(5); l = Math.max(0, (l - 0.2) / 0.8);  /* a quiet room's hiss is silence */ for (let b = 0; b < 5; b++) out[b] = Math.max(0, Math.min(1, l * (1 - b * 0.12))); return out; };
 window.__thursdayNative = (m) => {
   if (m.kind === "level") { NL.mic = m.mic; NL.out = m.out; return; }
   if (m.kind === "piece") return nativePiece(m.duration);
@@ -7328,7 +7534,7 @@ if (!window.webkit?.messageHandlers?.thursday) {  // the app adds its own
     const over = (box) => {
       const c = orb.cv, w = c.offsetWidth, h = c.offsetHeight, f = $("vfig").getBoundingClientRect();
       if (!w || !h) return null;
-      const radius = Math.min(w / 4.6, h / 2.6), size = Math.max(22, Math.min(44, box.width));
+      const radius = typeof ORB_W === "undefined" ? Math.min(w / 4.6, h / 2.6) : Math.min(w / ORB_W, h / ORB_H), size = Math.max(22, Math.min(44, box.width));
       return `translate(${box.x + box.width / 2 - f.x - f.width / 2}px, ${box.y + box.height / 2 - f.y - f.height / 2}px) scale(${Math.min(1, size / 2 / radius)})`;
     };
     const settle = () => { for (const a of flying) a?.cancel(); flying = []; };
@@ -7410,6 +7616,10 @@ if (!window.webkit?.messageHandlers?.thursday) {  // the app adds its own
         display: block; padding: 0; overflow: hidden; -webkit-user-select: none; user-select: none; }
       :root[data-night] #voice.hz { --bg: #000; --text: #D0503F; --text-body: #D0503F; --text-muted: #D0503F; --text-faint: #D0503F;
         --soft: #1E0C09; --soft-2: #2A110D; --deep: #0D0504; --inverse-bg: #B8432F; --inverse-text: #000; --signal: #B8432F; --signal-text: #D0503F; }
+      #voice.hz { transition: opacity .3s var(--ease), background-color 1.2s linear; }
+      #voice.hz #standClock, #voice.hz .hz-moons { transition: opacity 1.2s linear; }
+      #voice.hz.hz-rest { --bg: #000; }
+      #voice.hz.hz-rest #standClock, #voice.hz.hz-rest .hz-moons { opacity: .62; }
       #voice.hz.hz-day { --bg: #F5B43C; --text: #16150F; --text-body: #16150F; --text-muted: #16150F; --text-faint: #16150F;
         --inverse-bg: #16150F; --inverse-text: #F3F0E8; --signal: #E8453A; --band: #B8301F; --soft: #16150F; }
       :root[data-night] #voice.hz svg, :root[data-night] #voice.hz canvas { filter: none; }
@@ -7484,7 +7694,7 @@ if (!window.webkit?.messageHandlers?.thursday) {  // the app adds its own
 
       /* her words */
       #voice.hz .hz-now { font: 400 26px/1 var(--serif); color: var(--text-muted); position: absolute; transition: opacity .25s; }
-      #voice.hz:not(.waiting):not(.hz-day) .hz-now { display: block; }
+      #voice.hz:not(.waiting):not(.hz-day):not(.cooking) .hz-now { display: block; }
       #voice.hz.hz-show .hz-now { opacity: 0; }
       #voice.hz #voiceCaption, #voice.hz #voiceHeard { left: 50%; transform: translateX(-50%); width: min(660px, calc(100vw - 56px)); max-width: none;
         top: var(--hz-words); height: calc(var(--hz-say) * 3.78); margin: 0; padding: 0; text-align: center; align-content: safe center; text-wrap: pretty;
@@ -7512,6 +7722,9 @@ if (!window.webkit?.messageHandlers?.thursday) {  // the app adds its own
 
       /* cooking: the step has the sky, the planet sinks */
       #voice.hz .cook { left: 50%; transform: translateX(-50%); width: min(640px, calc(100vw - 56px)); top: 0; bottom: calc(100% - var(--hz-top)); height: auto; align-self: stretch; align-content: safe center; }
+      @media (orientation: landscape) and (max-height: 520px) { #voice.hz .cook:not(.prep):not(.long) { padding-top: max(30px, env(safe-area-inset-top)); }
+        #voice.hz .cook:not(.prep):not(.long):has(.ck-note) { padding-top: max(52px, env(safe-area-inset-top)); }
+        #voice.hz .cook.long:has(.ck-note) .ck-text { font-size: 20px; } }  /* End stays clear of the buttons a touch brings up */
       #voice.hz .cook .ck-text { font: 400 clamp(24px, 3.4vw, 32px)/1.24 var(--serif); }
       #voice.hz .cook .ck-chips span, #voice.hz .cook .ck-chips button, #voice.hz .cook .ck-foot button { height: 44px; border-radius: 22px; padding: 0 18px; font-size: 15px; }
       #voice.hz.cooking .hz-moons, #voice.hz.cooking .hz-now { display: none; }
@@ -7589,7 +7802,7 @@ if (!window.webkit?.messageHandlers?.thursday) {  // the app adds its own
       G.w = w; G.h = h; G.cx = w / 2; G.wide = w > h;
       G.r = w * (G.wide ? 1.174 : 1.3);
       G.top = has("cooking") ? h - 56 : h - (G.wide ? Math.max(72, h * .257) : h * .17);
-      G.sky = G.wide ? h * .076 : h * .2;
+      G.sky = has("cooking") ? G.top - 26 : G.wide ? h * .076 : h * .2;  // cooking: her moon stays low, clear of the step
       const dpr = Math.min(2, devicePixelRatio || 1);
       sky.width = Math.round(w * dpr); sky.height = Math.round(h * dpr);
       root.style.setProperty("--hz-top", `${G.top.toFixed(1)}px`);
@@ -7599,7 +7812,7 @@ if (!window.webkit?.messageHandlers?.thursday) {  // the app adds its own
     };
     const edge = (x, r) => G.top + G.r - Math.sqrt(Math.max(0, r * r - (x - G.cx) ** 2));
     const orbitR = () => G.r + G.top - G.sky;
-    const S = { drawn: "", up: 0, top: 0, lvl: 0, ph: 0, line: 1, x: 0, y: 0, size: 10, last: 0, orbit: 1, second: 0, secondAt: null, swing: 0 };
+    const S = { drawn: "", up: 0, top: 0, lvl: 0, ph: 0, line: 1, x: 0, y: 0, size: 10, last: 0, orbit: 1, second: 0, secondAt: null, swing: 0, rest: 0 };
 
     // ---- her moons: what's next, the most pressing first ----
     const time = (d) => new Date(d).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).replace(/[^0-9:.]/g, "");
@@ -7687,6 +7900,7 @@ if (!window.webkit?.messageHandlers?.thursday) {  // the app adds its own
       const want = rest ? 0 : Math.min(1, loud * (st === "speaking" ? 2.2 : st === "listening" ? 1.5 : 0) + (st === "thinking" ? .14 : 0));
       S.lvl = ease(S.lvl, want, want > S.lvl ? .09 : .32);
       S.up = ease(S.up, 1, .28);
+      S.rest = ease(S.rest, has("hz-rest") ? 1 : 0, has("hz-rest") ? .4 : .12);
       S.top = S.top ? ease(S.top, G.top, .3) : G.top;
       S.orbit = ease(S.orbit, rest && !music && !has("hz-show") && !dark ? 1 : 0, .25);
       if (S.lvl > 0) S.ph += dt * (3.2 + 3 * S.lvl);
@@ -7697,8 +7911,8 @@ if (!window.webkit?.messageHandlers?.thursday) {  // the app adds its own
       let to;
       if (day) to = { x: G.cx, y: G.top, size: 13 };
       else if (music) { const half = G.r * Math.sin(Math.min(1.2, Math.acos(Math.max(-1, 1 - (G.h - G.top) / G.r)))), x = Math.round(2 * (G.cx + Math.min(half, G.cx) * (2 * progress() - 1))) / 2; to = { x, y: edge(x, G.r), size: 9 }; }
-      else if (rest) to = { ...(marks.length || G.wide ? spot(0) : { x: G.cx, y: edge(G.cx, orbitR()) }), size: dark ? 8 : 10 };
-      else { const x = G.cx + Math.sin(S.sw) * 84 * S.swing; to = { x, y: edge(x, G.r) - 46 - (still ? 0 : 10 * S.lvl), size: 10 }; }
+      else if (rest) to = { ...(marks.length || G.wide ? spot(0) : { x: G.cx, y: edge(G.cx, orbitR()) }), size: has("cooking") && has("hz-show") ? 0 : dark ? 8 : 10 };  // the mic is where her low moon sits
+      else { const x = G.cx + Math.sin(S.sw) * 84 * S.swing; to = { x, y: edge(x, G.r) - (has("cooking") ? 22 : 46) - (still ? 0 : (has("cooking") ? 4 : 10) * S.lvl), size: 10 }; }
       if (!S.x || (music && Math.abs(to.x - S.x) + Math.abs(to.y - S.y) < 2)) Object.assign(S, { x: to.x, y: to.y });  // along with the song: a few steps a second
       if (!S.last0) { S.last0 = 1; S.size = to.size; }
       S.x = ease(S.x, to.x, rest ? .3 : .22); S.y = ease(S.y, to.y, rest ? .3 : .22); S.size = ease(S.size, to.size, .2);
@@ -7707,7 +7921,7 @@ if (!window.webkit?.messageHandlers?.thursday) {  // the app adds its own
       S.second = ease(S.second, two ? 1 : 0, .25);
 
       const colors = marks.map((m) => m.color).join();
-      const now = [S.lvl, S.up, S.top, S.orbit, S.x, S.y, S.size, S.second, S.lvl > 0 ? S.ph : 0].map((v) => v.toFixed(2)).join() +
+      const now = [S.lvl, S.up, S.top, S.orbit, S.x, S.y, S.size, S.second, S.rest, S.lvl > 0 ? S.ph : 0].map((v) => v.toFixed(2)).join() +
         [day, dark, grey, music, named, colors, sky.width].join();
       if (now === S.drawn) return;  // nothing moved: leave the screen as it is
       S.drawn = now; S.count = (S.count || 0) + 1;
@@ -7716,7 +7930,7 @@ if (!window.webkit?.messageHandlers?.thursday) {  // the app adds its own
       const cy = S.top + G.r + (1 - S.up) * (G.h - G.top + 20);
       c.setTransform(k, 0, 0, k, 0, 0); c.clearRect(0, 0, G.w, G.h);
       if (S.orbit > 0) {
-        c.globalAlpha = S.orbit; c.strokeStyle = "#45423A"; c.lineWidth = 1.5;
+        c.globalAlpha = S.orbit * (1 - .4 * S.rest); c.strokeStyle = "#45423A"; c.lineWidth = 1.5;
         c.beginPath(); c.arc(G.cx, cy, orbitR(), Math.PI, 2 * Math.PI); c.stroke(); c.globalAlpha = 1;
       }
       // The planet's edge and its bands: waves run outward from the middle with her voice, smaller further in.
@@ -7733,6 +7947,10 @@ if (!window.webkit?.messageHandlers?.thursday) {  // the app adds its own
       if (dark) {
         c.beginPath(); curve(0, 1, 0); c.strokeStyle = grey ? "#4A463F" : "#7E2A20"; c.lineWidth = 2; c.stroke();
       } else {
+        if (S.rest > 0) {  // resting: only its edge, as in a dark room; the filled planet is most of the light
+          c.globalAlpha = S.rest; c.beginPath(); curve(0, 1, 0); c.strokeStyle = grey ? "#4A463F" : "#8E3226"; c.lineWidth = 2; c.stroke();
+        }
+        c.globalAlpha = S.rest > .99 ? 0 : 1 - S.rest;  // all the way off: a black pixel uses no power
         c.beginPath(); curve(0, 1, 0); c.lineTo(G.w + 8, G.h + 8); c.lineTo(-8, G.h + 8); c.closePath(); c.fillStyle = red; c.fill();
         c.strokeStyle = band;
         const u = G.r / 1000;
@@ -7740,27 +7958,73 @@ if (!window.webkit?.messageHandlers?.thursday) {  // the app adds its own
           if (inset * u - 20 > G.h - S.top) continue;
           c.beginPath(); curve(inset * u, share, lag); c.lineWidth = width * u; c.stroke();
         }
+        c.globalAlpha = 1;
       }
       if (music) {  // the part of the song that's played
         c.beginPath();
         for (let x = -4; x < S.x; x += 4) x === -4 ? c.moveTo(x, edge(x, G.r)) : c.lineTo(x, edge(x, G.r));
-        c.lineTo(S.x, edge(S.x, G.r)); c.strokeStyle = ink; c.lineWidth = dark ? 2 : 5; c.lineCap = "round"; c.stroke();
+        c.lineTo(S.x, edge(S.x, G.r)); c.globalAlpha = 1 - .4 * S.rest; c.strokeStyle = ink; c.lineWidth = dark ? 2 : 5 - 3 * S.rest; c.lineCap = "round"; c.stroke(); c.globalAlpha = 1;
       }
-      const dot = (x, y, size, color, a) => { c.globalAlpha = a; c.fillStyle = color; c.beginPath(); c.arc(x, y, size, 0, 2 * Math.PI); c.fill(); c.globalAlpha = 1; };
+      const dot = (x, y, size, color, a) => { c.globalAlpha = a * (1 - .3 * S.rest); c.fillStyle = color; c.beginPath(); c.arc(x, y, size, 0, 2 * Math.PI); c.fill(); c.globalAlpha = 1; };
       if (S.second > 0 && S.secondAt) dot(S.secondAt.x, S.secondAt.y, dark ? 8 : 10, (two && marks[1]?.color) || ink, S.second);
       dot(S.x, S.y - (day && amp ? amp * Math.cos(30 / 27 - S.ph) : 0), S.size, (rest && !music && named && marks[0]?.color) || ink, 1);
     };
     const orbDraw = drawOrb;
     drawOrb = function (bands, t) { if (!has("hz")) return orbDraw(bands, t); S.bands = bands; paint(t); };
 
+    // ---- resting: a quiet minute, and the stand goes dark and still ----
+    const REST_MS = 60e3;
+    let restTimer = 0, pause = 0, seen = "";
+    const quiet = () => {
+      const alarm = Alm.at ? Alm.at - Date.now() : 0;  // the sunrise before it is to be seen
+      return has("waiting") && V.open && !Alm.ringing && !(alarm > 0 && alarm < SUNRISE_MIN * 60e3) && !Cam.on && vFig.dataset.state !== "error"
+        && !["cooking", "hz-show", "hz-asking", "hz-said"].some(has) && !marks.some((m) => m.text === "Done") && !document.querySelector("dialog[open]");
+    };
+    /** What the drawing shows; the clock and the times are words, which need none. */
+    const shown = () => [has("hz-music"), night(), V.muted, marks.map((m) => m.kind + m.name + m.color), NP.st?.title, NP.st?.playing,
+      has("hz-music") && Math.floor(Date.now() / 20e3)].join();
+    const wake = () => {
+      clearTimeout(pause);
+      if (!has("hz-rest")) return;
+      root.classList.remove("hz-rest");
+      if (V.open && !V.raf) animateOrb();
+      post({ cmd: "page-note", text: "stand awake" });
+    };
+    /** Draws until what changed has settled, then stops asking for frames: the screen itself slows down then. */
+    const settle = () => {
+      clearTimeout(pause);
+      if (V.open && !V.raf) animateOrb();
+      let count = -1;
+      const stop = () => {
+        if (!has("hz-rest")) return;
+        if (S.count !== count) { count = S.count; pause = setTimeout(stop, 500); return; }  // still fading
+        cancelAnimationFrame(V.raf); V.raf = 0;
+      };
+      pause = setTimeout(stop, 1500);
+    };
+    const rest = () => {
+      if (!has("hz") || !V.open) return;
+      if (!quiet()) { restTimer = setTimeout(rest, 5000); return; }
+      root.classList.add("hz-rest"); seen = shown(); settle();
+      post({ cmd: "page-note", text: "stand rests" });
+    };
+    const stir = () => { clearTimeout(restTimer); wake(); if (has("hz") && V.open) restTimer = setTimeout(rest, REST_MS); };
+    const whileResting = () => {  // something was updated: worth waking for, worth drawing, or only words
+      if (!has("hz-rest")) return;
+      if (!quiet()) return stir();
+      if (shown() !== seen) { seen = shown(); settle(); }
+    };
+
     // ---- the buttons ----
     let hide = 0;
     const reveal = (ms = 5000) => {
       if (!has("hz")) return;
+      stir();
       root.classList.add("hz-show"); clearTimeout(hide);
       hide = setTimeout(() => { if (V.muted || vFig.dataset.state === "error" || !$("voiceMission").hidden) reveal(); else root.classList.remove("hz-show"); }, ms);
     };
-    root.addEventListener("pointerdown", () => reveal(), true);
+    // Not for the cook card's own buttons: these would come up over its End, under his second tap.
+    root.addEventListener("pointerdown", (e) => e.target.closest?.(".cook button") ? stir() : reveal(), true);
     root.addEventListener("focusin", (e) => { if (e.target.matches?.(":focus-visible")) reveal(); });
     let said = 0;
     const tell = () => {  // "Snoozed for 9 minutes", "Alarm off", what went wrong: shown a moment where it's otherwise hidden
@@ -7771,7 +8035,7 @@ if (!window.webkit?.messageHandlers?.thursday) {  // the app adds its own
     new MutationObserver(tell).observe(vState, { childList: true, characterData: true, subtree: true });
 
     // ---- following the page ----
-    const refresh = () => { if (!has("hz")) return; mode(); drawMoons(); };
+    const refresh = () => { if (!has("hz")) return; mode(); drawMoons(); whileResting(); };
     const wrap = (f) => function (...a) { const r = f.apply(this, a); try { refresh(); } catch (err) { console.warn("stand", err); } return r; };
     drawAlarm = wrap(drawAlarm); drawTimers = wrap(drawTimers); drawNowPlaying = wrap(drawNowPlaying); drawBrief = wrap(drawBrief);
     const setClock = () => {
@@ -7800,6 +8064,7 @@ if (!window.webkit?.messageHandlers?.thursday) {  // the app adds its own
       if (is === was) return;
       const before = was.split(","), opened = has("open") && has("hz") && (before[0] !== "true" || before[1] !== "true");
       was = is;
+      stir();
       if (!has("hz")) return;
       if (opened) { S.up = calm.matches ? 1 : 0; S.x = 0; S.top = 0; measure(); reveal(); onMinute(); }
       else if (String(has("cooking")) !== before[3]) measure();
@@ -7807,11 +8072,11 @@ if (!window.webkit?.messageHandlers?.thursday) {  // the app adds its own
       tell(); refresh();
     };
     new MutationObserver(follow).observe(root, { attributes: true, attributeFilter: ["class", "data-state"] });
-    new ResizeObserver(() => { if (has("hz")) { S.x = 0; measure(); } }).observe(root);
+    new ResizeObserver(() => { if (has("hz")) { S.x = 0; measure(); if (has("hz-rest")) settle(); } }).observe(root);
     const show = showStand;
-    showStand = function () { show(); root.classList.toggle("hz", V.stand); if (!V.stand) { root.classList.remove("hz-show", "hz-said", "hz-music", "hz-day", "hz-asking"); requestAnimationFrame(sizeOrb); } };
+    showStand = function () { show(); root.classList.toggle("hz", V.stand); if (!V.stand) { root.classList.remove("hz-rest", "hz-show", "hz-said", "hz-music", "hz-day", "hz-asking"); requestAnimationFrame(sizeOrb); } };
     showStand();
-    document.addEventListener("visibilitychange", () => { if (!document.hidden) { S.drawn = ""; onMinute(); } });
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) { S.drawn = ""; stir(); onMinute(); } });
     post({ cmd: "page-note", text: "stand ready" });
   } catch (err) { post({ cmd: "page-note", text: "stand failed: " + err.message }); }
 })();

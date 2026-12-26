@@ -24,7 +24,10 @@ logger = logging.getLogger("thursday.voice.cook")
 PAGE_BYTES = 4_000_000
 PHOTO_BYTES = 6_000_000
 PAGE_DEADLINE_S = 6.0      # one link he sent
-SEARCH_READ = 6            # a search: this many pages at once (about a third of recipe sites refuse a script)
+SEARCH_READ = 10           # a search: this many pages at once, all it returns (about a third of recipe sites refuse a script)
+READABLE = ("seriouseats.com", "simplyrecipes.com", "recipetineats.com", "bbcgoodfood.com")  # always a recipe card: a few places up
+REFUSING = ("allrecipes.com", "bigoven.com")  # 403 to any program: tried, but never waited for
+OWN = "THURSDAY's version, not from the web"  # the source of one she wrote herself: his screen shows it
 SEARCH_DEADLINE_S = 4.0
 BETTER_RANK_S = 0.5        # once one is readable, how long a higher-ranked page still gets
 STEP_CHARS = 220           # readable from the stove; longer steps are split between sentences, never cut
@@ -39,11 +42,12 @@ _URL = re.compile(r"https?://[^\s<>\"'\])}]+", re.I)
 
 
 class NoRecipe(Exception):
-    """Why there's no recipe, in words she can use; `page_text` when the page opened but has no recipe card."""
+    """Why there's no recipe, in words she can use; `page_text` when the page opened but has no recipe card. `offer`:
+    she did look, and there's nothing to read, so she may offer her own version (not when she only has to ask him)."""
 
-    def __init__(self, why: str, page_text: str = "", url: str = ""):
+    def __init__(self, why: str, page_text: str = "", url: str = "", offer: bool = True):
         super().__init__(why)
-        self.page_text, self.url = page_text, url
+        self.page_text, self.url, self.offer = page_text, url, offer
 
 
 # ---- text ----
@@ -323,8 +327,8 @@ _COOKING = {"marinate": "marinade", "simmer": "simmer", "bake": "oven", "roast":
             "freeze": "freezer", "steam": "steaming", "rise": "dough", "prove": "dough", "proof": "dough", "soak": "soaking", "toast": "toasting"}
 
 
-def timer_name(step: str, ingredients: list[str], title: str = "", taken: set[str] = frozenset()) -> str:
-    """What a step's timer is for, so two running at once can be told apart: "chicken", else "simmer", else the dish."""
+def timer_names(step: str, ingredients: list[str], title: str = "") -> list[str]:
+    """Every name a step's timer can go by, the best first: "chicken", "simmering", "chicken simmering", the dish."""
     sentence = next((s for s in _sentences(step) if timer_minutes(s)), step)
     words = [_stem(w) for w in re.findall(r"[a-zà-ÿ]+", _ALSO_VERBS.sub(" ", sentence.lower()))]
     heads = {n[-1] for line in ingredients if (n := _names(line))} - {"salt", "pepper", "water", "oil", "sugar"}
@@ -332,10 +336,19 @@ def timer_name(step: str, ingredients: list[str], title: str = "", taken: set[st
     doing = next((name for w in words for verb, name in _COOKING.items() if w in (verb, _stem(verb))), "")
     dish = title.lower().split()
     dish = " ".join([*dish[:-1], _stem(dish[-1])][-3 if len(dish) <= 3 else -2:]) if dish else ""
-    for name in (food, doing, f"{food} {doing}".strip(), dish):
-        if name and name not in taken:
-            return name
-    return food or doing
+    return [name for name in dict.fromkeys((food, doing, f"{food} {doing}".strip(), dish)) if name]
+
+
+def timer_name(step: str, ingredients: list[str], title: str = "", taken: set[str] = frozenset()) -> str:
+    """What a step's timer is for, so two running at once can be told apart."""
+    names = timer_names(step, ingredients, title)
+    return next((n for n in names if n not in taken), names[0] if names else "")
+
+
+def about(label: str, *texts: str) -> bool:
+    """Every word of a timer's label is in what's being cooked ("chili", "the beans"), or is a word for cooking."""
+    said = {_stem(w) for w in re.findall(r"[a-zà-ÿ]+", label.lower())} - {"the", "my", "for", "timer", "cook", "cooking", "recipe", "step", "food"}
+    return said <= {_stem(w) for t in texts for w in re.findall(r"[a-zà-ÿ]+", t.lower())}
 
 
 # ---- reading a page's recipe card ----
@@ -522,7 +535,7 @@ def from_link(url: str) -> dict:
         # The model copies long links badly: when he sent just one to that site, that's the one he means.
         same = [u for u in _his_links if urlparse(u).hostname == urlparse(url).hostname]
         if len(same) != 1:
-            raise NoRecipe("you can only open a link he sent himself; ask him to paste it, or search by the dish's name")
+            raise NoRecipe("you can only open a link he sent himself; ask him to paste it, or search by the dish's name", offer=False)
         url = same[0]
     try:
         recipe = _read(url, PAGE_DEADLINE_S)
@@ -534,18 +547,27 @@ def from_link(url: str) -> dict:
     return recipe
 
 
+def _rank(urls: list[str]) -> list[str]:
+    """The search's order, with the sites that always have a recipe card a few places up and the ones that refuse last."""
+    def place(i_url):
+        i, host = i_url[0], (urlparse(i_url[1]).hostname or "")
+        on = lambda sites: any(host == s or host.endswith("." + s) for s in sites)
+        return i - 3.5 if on(READABLE) else i + len(urls) if on(REFUSING) else i
+    return [u for _, u in sorted(enumerate(urls), key=place)]
+
+
 def search(dish: str, skip: set[str] = frozenset()) -> list[dict]:
     """Readable recipes for a dish, the best first. Pages are read at once; a slow or refusing site is passed over."""
     from tools import web_search
     dish = " ".join(dish.split())[:120]
     if not dish:
-        raise NoRecipe("say which dish")
+        raise NoRecipe("say which dish", offer=False)
     started = time.monotonic()
     query = dish if re.search(r"\brecipes?\b", dish, re.I) else f"{dish} recipe"
     found = web_search({"query": query, "max_results": 10, "read_pages": False})
     if not found.ok:
         raise NoRecipe("the web search isn't working right now" if found.error != "no_results" else "the search found nothing")
-    urls = [r["url"] for r in found.data["results"] if r["url"] not in skip][:SEARCH_READ]
+    urls = _rank([r["url"] for r in found.data["results"] if r["url"] not in skip])[:SEARCH_READ]
     searched = time.monotonic()
     pool = ThreadPoolExecutor(max_workers=SEARCH_READ)
     jobs = {pool.submit(_read, u, SEARCH_DEADLINE_S): i for i, u in enumerate(urls)}

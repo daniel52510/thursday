@@ -80,6 +80,27 @@ var gate = WakeGate()
 check([0.1, 0.6, 0.2, 0.5, 0.7, 0.9].map { gate.feed(Float($0)) } == [false, false, false, false, true, false],
       "a single strong score doesn't wake her; two in a row do, once")
 
+// ---- its arithmetic (WakeWord), with stand-ins for the models: what goes into each, and when ----
+final class FakeNetworks: WakeNetworks {
+    var mels: [[Float]] = [], windows: [[Float]] = [], features: [[Float]] = []
+    func mel(_ x: [Float]) -> [Float]? { mels.append(x); return [Float](repeating: 10, count: max(1, x.count / 160 - 3) * 32) }
+    func embed(_ x: [Float]) -> [Float]? { windows.append(x); return [Float](repeating: Float(windows.count), count: 96) }
+    func score(_ x: [Float]) -> Float? { features.append(x); return x.last }
+}
+let nets = FakeNetworks(), word = WakeWord(nets)!
+check(nets.mels[0].count == 64_000 && nets.windows.count == 16 && nets.features[0].count == 16 * 96, "it starts from 4 s of noise, 16 embeddings")
+check(word.feed([Int16](repeating: 100, count: 1000)).isEmpty && word.feed([Int16](repeating: 100, count: 1700)).count == 2, "a score for each whole 80 ms, the rest kept")
+check(nets.mels[1].count == 1280 && nets.mels[2].count == 1280 + 480, "80 ms at a time, with 30 ms of what came before")
+check(nets.windows.last!.count == 76 * 32 && nets.windows.last!.first == 1 && nets.windows.last!.last == 3, "the newest at the end, scaled x/10 + 2")
+check(abs(nets.mels[1][0] - 190) < 1.01, "a quiet mic is brought up to -44.7 dBFS (\(nets.mels[1][0]))")
+_ = word.feed([Int16](repeating: 5, count: 1280 * 40))
+check(nets.mels.last!.last == 20, "at most four times louder")
+_ = word.feed([Int16](repeating: 8000, count: 1280))
+check(nets.mels.last!.last == 8000 && word.gain == 1, "a loud one is left as it is")
+word.reset()
+_ = word.feed([Int16](repeating: 0, count: 1280))
+check(nets.features.last!.first == 2 && nets.windows.last!.first == 1, "a reset forgets what it heard")
+
 // ---- the voice session's rules ----
 var s = VoiceSession()
 check(s.handle(.audio(live: true)).isEmpty, "audio before the socket: nothing to do")

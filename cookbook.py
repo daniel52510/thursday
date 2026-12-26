@@ -54,8 +54,8 @@ def _write(entries: list[dict]) -> None:
 
 
 def _id(r: dict) -> str:
-    """The same page, or his own dish of the same name, is the same recipe."""
-    return hashlib.sha256((r.get("url") or "own:" + " ".join(r["title"].lower().split())).encode()).hexdigest()[:12]
+    """The same page, or his own dish of the same name, is the same recipe. One she wrote never replaces his."""
+    return hashlib.sha256((r.get("url") or ("thursday:" if r.get("source") == recipes.OWN else "own:") + " ".join(r["title"].lower().split())).encode()).hexdigest()[:12]
 
 
 def _used(e: dict) -> float:

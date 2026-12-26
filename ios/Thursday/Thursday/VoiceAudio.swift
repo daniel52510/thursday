@@ -44,15 +44,27 @@ final class VoiceAudio: @unchecked Sendable {
     private(set) var micLevel: Float = 0
     private(set) var outLevel: Float = 0
 
+    /// Waiting for "Hey THURSDAY" and talking run on the same engine: there's nothing to start when he says it, and with the
+    /// phone locked iOS may not let a stopped one start again. While it waits, other apps keep their sound, and
+    /// Bluetooth headphones keep their good quality (their own mic would turn it into a phone call's).
+    private(set) var waiting = false
+    var running: Bool { graph?.engine.isRunning == true }
+
     /// Throws when iOS doesn't give us the audio, and CancellationError when a stop (or a newer start) came meanwhile.
+    /// `woken`: "Hey THURSDAY" opened it, so it carries on exactly as it is.
     @MainActor
-    func start() async throws {
-        guard graph == nil else { return }
-        let mine = turn.add()
+    func start(waiting wait: Bool = false, woken: Bool = false) async throws {
+        if graph != nil {
+            // Tapped open while it waited: his headphones' mic and the sound to himself need an engine of their own.
+            guard waiting, !wait, !woken, Self.onBluetooth || AVAudioSession.sharedInstance().isOtherAudioPlaying else { return }
+            stop(restore: false)
+        }
+        waiting = wait || woken
+        let mine = turn.add(), shared = waiting
         wanted = true
         interrupted = AudioHold.shared.held
         do {
-            let fresh = try await onQueue { try self.build(mine) }
+            let fresh = try await onQueue { try self.build(mine, shared: shared) }
             guard turn.value == mine else {
                 Self.queue.async { fresh.tearDown() }
                 throw CancellationError()
@@ -76,7 +88,7 @@ final class VoiceAudio: @unchecked Sendable {
     /// (2026-12-24: 18 plain retries in a row all stayed silent): 1 as is; 2 after letting go of iOS's audio
     /// altogether; 3 also without echo cancellation (she may hear herself on the speaker, but voice works). Bluetooth
     /// headphones start without it: with it, iOS kept stopping the engine there (his log), and they don't echo. On the queue.
-    private func build(_ mine: Int) throws -> VoiceGraph {
+    private func build(_ mine: Int, shared: Bool) throws -> VoiceGraph {
         var failure: Error = CancellationError(), released = false
         defer { if released { DispatchQueue.main.async { self.onReleased?() } } }
         VoiceLog.write("audio: before: \(Self.sessionReport)")
@@ -92,8 +104,7 @@ final class VoiceAudio: @unchecked Sendable {
             // speaker when nothing's in.
             let ready = Result {
                 let session = AVAudioSession.sharedInstance()
-                try session.setCategory(.playAndRecord, mode: .default,
-                                        options: [.defaultToSpeaker, .allowBluetoothHFP, .allowBluetoothA2DP])
+                try session.setCategory(.playAndRecord, mode: .default, options: Self.options(shared: shared))
                 try? session.setAllowHapticsAndSystemSoundsDuringRecording(true)  // iOS mutes haptics while the mic is on
                 try session.setActive(true)
             }
@@ -114,6 +125,34 @@ final class VoiceAudio: @unchecked Sendable {
         }
         throw failure
     }
+
+    private static func options(shared: Bool) -> AVAudioSession.CategoryOptions {
+        shared ? [.defaultToSpeaker, .allowBluetoothA2DP, .mixWithOthers] : [.defaultToSpeaker, .allowBluetoothHFP, .allowBluetoothA2DP]
+    }
+
+    /// The conversation is over and it goes back to waiting: nothing of it left to play, the engine as it is.
+    @MainActor
+    func rest() {
+        stopVoice()
+        musicHeld = []; musicEnds = 0
+        musicGain = 1; voiceGain = 1
+        thinking?.stop()
+        guard let graph else { return }
+        graph.voice.volume = 1
+        graph.music.stop()
+        setMusicVolume()
+        let share = !waiting
+        waiting = true
+        Self.queue.async {
+            _ = graph.play(graph.music)
+            // A route this changes stops the engine, and the observer starts it again.
+            if share { try? AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: .default, options: Self.options(shared: true)) }
+        }
+    }
+
+    /// It should be running and isn't, and nobody says why: once more.
+    @MainActor
+    func nudge() { if wanted, !running { restart() } }
 
     private static var onBluetooth: Bool {
         let kinds: Set<AVAudioSession.Port> = [.bluetoothHFP, .bluetoothA2DP, .bluetoothLE]
@@ -169,11 +208,12 @@ final class VoiceAudio: @unchecked Sendable {
             try old.resume()
         })) != nil { return }
         guard turn.value == mine, !interrupted else { return }
+        let shared = waiting
         graph = nil  // her words meanwhile are dropped, not queued on an engine that's going
         do {
             let fresh = try await onQueue {
                 old?.tearDown()
-                return try self.build(mine)
+                return try self.build(mine, shared: shared)
             }
             guard turn.value == mine else {
                 Self.queue.async { fresh.tearDown() }
@@ -214,10 +254,12 @@ final class VoiceAudio: @unchecked Sendable {
             + (graph?.micMissing == true ? ", no mic on this route" : "")
     }
 
+    /// `restore`: back to plain playback after; not when another start follows at once.
     @MainActor
-    func stop() {
+    func stop(restore: Bool = true) {
         guard wanted else { return }
         wanted = false
+        waiting = false
         turn.add()
         let old = graph
         old?.voice.stop()  // silent now; the rest can take its time
@@ -230,7 +272,7 @@ final class VoiceAudio: @unchecked Sendable {
         AudioHold.shared.unlisten("voice")
         Self.queue.async {
             old?.tearDown()
-            Self.playbackOnly()  // music on this iPhone goes back to AirPods in full quality
+            if restore { Self.playbackOnly() }  // music on this iPhone goes back to AirPods in full quality
         }
     }
 

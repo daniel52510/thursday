@@ -72,6 +72,31 @@ enum WidgetLink {
         return (response as? HTTPURLResponse)?.statusCode == 200
     }
 
+    enum Answer: Equatable { case reply(String), slow, unreachable, login, failed }
+
+    /// "Ask THURSDAY" to Siri: one question, her answer in the words she'd say. The Mac keeps a follow-up within 10 minutes
+    /// in the same conversation, and finishes an answer (in the chats) that Siri couldn't wait for.
+    static func ask(_ question: String, with key: Key? = load(), patience: TimeInterval = 25) async -> Answer {
+        guard let key else { return .login }
+        var req = URLRequest(url: key.server.appending(path: "api/ask"), timeoutInterval: patience)
+        req.httpMethod = "POST"
+        req.setValue(key.value, forHTTPHeaderField: key.header)
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: ["text": String(question.prefix(2000))])
+        do {
+            let (data, response) = try await URLSession.shared.data(for: req)
+            switch (response as? HTTPURLResponse)?.statusCode {
+            case 200: break
+            case 401, 403: return .login
+            default: return .failed
+            }
+            let said = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["reply"] as? String ?? ""
+            return said.isEmpty ? .failed : .reply(said)
+        } catch let error as URLError where error.code == .timedOut {
+            return .slow
+        } catch { return .unreachable }
+    }
+
     /// The current song's cover, written by the app (MusicArt) and drawn by the lock-screen card.
     static func artFile(_ name: String) -> URL? {
         FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)?.appending(path: name)

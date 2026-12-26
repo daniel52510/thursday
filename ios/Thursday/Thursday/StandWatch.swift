@@ -23,3 +23,24 @@ struct StandWatch {
         return looks ? .arrived : .left
     }
 }
+
+/// Without a charger, whether a resting stand may keep the screen on: with more than 20% left, and while the phone has been
+/// standing still for a moment and isn't face down. In a pocket or a hand it locks as usual.
+struct StandKeep {
+    static let lowest = 0.2, settle: TimeInterval = 20, moved = 0.25
+    private var last: (x: Double, y: Double, z: Double)?
+    private var since: Date?
+
+    /// Gravity along the short side, the long side and out of the screen (face up is z = -1).
+    mutating func step(x: Double, y: Double, z: Double, now: Date = .now) {
+        if let l = last, ((x - l.x) * (x - l.x) + (y - l.y) * (y - l.y) + (z - l.z) * (z - l.z)).squareRoot() < Self.moved { return }
+        last = (x, y, z); since = now
+    }
+
+    mutating func forget() { last = nil; since = nil }
+
+    func keeps(battery: Double, now: Date = .now) -> Bool {
+        guard battery > Self.lowest, let last, let since else { return false }  // unknown is -1
+        return last.z < 0.8 && now.timeIntervalSince(since) >= Self.settle
+    }
+}

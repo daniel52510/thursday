@@ -47,7 +47,7 @@
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>THURSDAY runs on your Mac at home; the app talks to it over your network.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>THURSDAY listens when you talk to her, and for "Hey THURSDAY" on the stand.</string>
+	<string>THURSDAY listens when you talk to her, and for “Hey THURSDAY” if you turn that on.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>UIBackgroundModes</key>

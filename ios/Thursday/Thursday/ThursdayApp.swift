@@ -14,10 +14,12 @@ struct ThursdayApp: App {
     init() {
         VoiceLog.write("app: launched, build \(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?")")
         VoiceIntents.openVoice = { VoiceLink.open($0) }  // Siri, Shortcuts, the control
+        VoiceIntents.startListening = { try await NativeVoice.startListening() }
         // A Live Activity left from before (a reinstall, a crash) keeps showing its old snapshot: end them all at launch;
         // voice mode starts a fresh one.
+        let left = Activity<ThursdayActivity>.activities  // now: a Shortcut that starts listening shows its own in a moment
         Task {
-            for old in Activity<ThursdayActivity>.activities { await old.end(nil, dismissalPolicy: .immediate) }
+            for old in left { await old.end(nil, dismissalPolicy: .immediate) }
         }
     }
 
@@ -29,7 +31,7 @@ struct ThursdayApp: App {
                 // going in the background and through the silent switch, and goes to AirPods in full quality the moment
                 // they're in (recording without letting them be a headset sent everything to the speaker, 2026-12-24).
                 // Not in init: "pause THURSDAY" to Siri can start the app unseen, and it would stop another app's sound.
-                .onAppear { VoiceAudio.playbackOnly() }
+                .onAppear { if !NativeVoice.hasAudio { VoiceAudio.playbackOnly() } }  // not from under "Hey THURSDAY"
                 .onOpenURL { url in
                     // A widget: thursday://voice or thursday://stand opens voice mode (the page's own #voice / #stand).
                     if let host = url.host, ["voice", "stand"].contains(host) { VoiceLink.open("#" + host) }
@@ -68,8 +70,10 @@ struct PageView: View {
                 .background(Color("Ground"))
                 .accessibilityHidden(status.phase != .ready)
             if status.phase != .ready { ConnectView(status: status).transition(.opacity) }
+            if Orbit.shared.showing { OrbitScreen(orbit: .shared).transition(.opacity) }  // she heard "Hey THURSDAY"
         }
         .animation(.easeOut(duration: 0.25), value: status.phase == .ready)
+        .animation(.easeOut(duration: 0.22), value: Orbit.shared.showing)
     }
 }
 

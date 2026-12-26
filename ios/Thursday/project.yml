@@ -19,8 +19,21 @@ targets:
     sources:
       - Thursday
       - Shared
+      # "Hey THURSDAY" on the phone: its own model from the repo, and the two under it from ios/get_wake_files.sh.
+      - path: ../../satellite/models/hey_thursday_v2.onnx
+        buildPhase: resources
+      - path: Vendor/melspectrogram.onnx
+        buildPhase: resources
+      - path: Vendor/embedding_model.onnx
+        buildPhase: resources
     dependencies:
       - package: ThursdayKit
+      - framework: Vendor/onnxruntime.xcframework  # Microsoft's, a static library: linked in, not embedded
+        embed: false
+      - sdk: libc++.tbd
+      - sdk: libz.tbd
+      - sdk: libsqlite3.tbd
+      - sdk: CoreML.framework
       - target: ThursdayWidgets
     settings:
       base:
@@ -48,7 +61,7 @@ targets:
         UILaunchScreen:
           UIColorName: Ground
         UIBackgroundModes: [audio]
-        NSMicrophoneUsageDescription: THURSDAY listens when you talk to her, and for "Hey THURSDAY" on the stand.
+        NSMicrophoneUsageDescription: THURSDAY listens when you talk to her, and for “Hey THURSDAY” if you turn that on.
         NSCameraUsageDescription: Only when you turn the camera on, so you can show THURSDAY something.
         NSLocalNetworkUsageDescription: THURSDAY runs on your Mac at home; the app talks to it over your network.
         NSAppTransportSecurity:

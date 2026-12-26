@@ -29,7 +29,7 @@ def page(card) -> str:
 
 @pytest.fixture(autouse=True)
 def fresh(monkeypatch, tmp_path):
-    for name in ("_cook", "_found"):
+    for name in ("_cook", "_found", "_unread"):
         monkeypatch.setattr(cook, name, {})
     monkeypatch.setattr(cook, "_loop", None)
     monkeypatch.setattr(cook, "_loaded", False)
@@ -184,6 +184,76 @@ def test_a_failed_search_never_starts_a_made_up_recipe(monkeypatch):
         assert not got.ok and "never make up" in got.error and not cook.state()["active"]
 
 
+OWN_CHILI = {"own": True, "title": "Beef chili", "servings": 4, "ingredients": ["500 g ground beef", "1 onion, diced", "2 cans crushed tomatoes"],
+             "steps": [{"text": "Brown the beef with the onion."}, {"text": "Add the tomatoes and simmer for 45 minutes."}]}
+
+
+def turn(monkeypatch, name):
+    """The next thing he says is another turn."""
+    TURN.set({"user": "owner", "timezone": "America/New_York", "turn": name})
+
+
+def test_when_nothing_can_be_read_she_offers_her_own_marked_version(web, monkeypatch):
+    web({"https://www.food.example/bc": page(CARD)})
+    assert cook.recipe_find({"recipe": "butter chicken"}).ok  # an older find
+    web({f"https://{s}.example/": recipes.NoRecipe("the site refuses to be read by a program") for s in "ab"})
+    turn(monkeypatch, "one")
+    got = cook.recipe_find({"recipe": "beef chili"})
+    assert not got.ok and got.data["can_offer_own_version"] and "none of the sites" in got.error and "never make up" in got.error
+    assert not cook._found  # his yes can't open the butter chicken
+    assert "ask him first" in cook.cook_start(OWN_CHILI).error and not cook.state()["active"]
+    turn(monkeypatch, "two")
+    assert "beef chili" in cook.note("yes") and "`own` true" in cook.note("yes")
+    unmarked = cook.cook_start({"title": "Beef chili", "steps": OWN_CHILI["steps"]})
+    assert not unmarked.ok and "`own` true" in unmarked.error and not cook.state()["active"]
+    assert cook.cook_start(OWN_CHILI).ok
+    s = cook.state()
+    assert s["own"] and s["source"] == "THURSDAY's version, not from the web" and s["url"] == "" and s["prep"]
+    assert (s["serves"], s["steps"][1]["minutes"], s["steps"][1]["needs"]) == (4, 45, "2 cans crushed tomatoes")
+    assert "not from the web" in cook.note("okay") and cook.set_servings(n=8)["ingredients"][0].startswith("1")
+    cook.stop()
+    assert cook.note("yes") == ""
+
+
+def test_her_own_version_has_to_be_a_whole_recipe():
+    for missing, said in (("ingredients", "every ingredient"), ("steps", "at least 2 steps"), ("title", "the title")):
+        got = cook.cook_start({k: v for k, v in OWN_CHILI.items() if k != missing})
+        assert not got.ok and said in got.error and not cook.state()["active"], missing
+    assert cook.cook_start({**OWN_CHILI, "ingredients": [None, 5, {"a": 1}, "1 egg"]}).ok and len(cook.state()["ingredients"]) == 1
+
+
+def test_her_version_never_replaces_his_saved_recipe():
+    his = cook.cookbook.save({"title": "Beef chili", "url": "", "source": "", "servings": "", "total_minutes": 0, "ingredients": [], "photo": "",
+                              "steps": [{"text": "His way.", "needs": "", "minutes": 0}] * 2, "cut_short": False})
+    cook.cook_start(OWN_CHILI)
+    cook.cook_step({"move": "next"})
+    saved = cook.cookbook.entries()
+    assert len(saved) == 2 and cook.cookbook.get(his["id"])["steps"][0]["text"] == "His way."
+    hers = next(e for e in saved if e["id"] != his["id"])
+    cook.stop()
+    cook.begin(hers)
+    assert cook.state()["own"]  # still marked when he cooks it again
+
+
+def test_a_question_for_him_isnt_an_offer_and_another_keeps_the_first(web):
+    asks = cook.cook_start({"recipe": "https://evil.example/x"})
+    assert "can_offer_own_version" not in asks.data and cook.note("yes") == ""
+    web({"https://www.food.example/bc": page(CARD)})
+    cook.recipe_find({"recipe": "butter chicken"})
+    got = cook.recipe_find({"recipe": "butter chicken", "another": True})
+    assert not got.ok and "Butter Chicken from food.example" in got.error and '"found"' in cook.note("yes")
+    recipes.heard("https://refuses.example/x")
+    got = cook.recipe_find({"recipe": "https://refuses.example/x"})
+    assert got.data["can_offer_own_version"] and "the page he sent" in cook.note("yes")
+
+
+def test_sites_with_recipe_cards_come_first_and_refusing_ones_last():
+    urls = ["https://www.allrecipes.com/a", "https://a.example/", "https://b.example/", "https://www.seriouseats.com/c", "https://notseriouseats.com/"]
+    assert recipes._rank(urls) == ["https://www.seriouseats.com/c", "https://a.example/", "https://b.example/", "https://notseriouseats.com/",
+                                   "https://www.allrecipes.com/a"]
+    assert recipes._rank(["https://a.example/", *(f"https://{i}.example/" for i in range(8)), "https://bbcgoodfood.com/"])[0] == "https://a.example/"
+
+
 def test_only_for_him(web):
     log = web({"https://a.example/": page(CARD)})
     token = TURN.set({"user": "guest-1", "timezone": "America/New_York"})
@@ -234,7 +304,8 @@ def test_a_web_recipe_opens_on_its_ingredients(started):
     assert cook.tick(99, True) is None
     for said in ("I'm ready.", "Okay, let's start", "Next", "Got everything", "Yes, ready"):
         assert cook.wants(said) == ("cook_step", {"move": "next"}), said
-    for said in ("Go back", "I'm not ready", "Is it ready in the oven?", "step 2", "I'm done"):
+    assert cook.wants("Go back") == ("cook_stop", {})  # nothing before the list
+    for said in ("I'm not ready", "Is it ready in the oven?", "step 2", "I'm done"):
         assert cook.wants(said) is None, said
     cook.cook_step({"move": "next"})
     assert cook.line("next", -1) == "Marinade: Mix the chicken and yogurt." and not cook.state()["prep"]

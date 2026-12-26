@@ -3,64 +3,91 @@ import AlarmKit
 import SwiftUI
 import WidgetKit
 
-/// A backup alarm snoozed (Thursday/BackupAlarms.swift): the countdown to its next ring, on the lock screen and in the
-/// Dynamic Island, in the Live Activity's look. AlarmKit shows the ringing screen itself.
+/// A backup alarm snoozed (Thursday/BackupAlarms.swift): the time until it rings again, as big as the stand's clock, on the
+/// lock screen and in the Dynamic Island. AlarmKit shows the ringing screen itself.
 @available(iOS 26.0, *)
 struct BackupAlarmActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: AlarmAttributes<BackupMeta>.self) { context in
-            HStack(spacing: 12) {
-                Image(systemName: "alarm.fill").font(.system(size: 20, weight: .semibold)).foregroundStyle(Palette.signal)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("THURSDAY").font(.system(size: 12, weight: .semibold)).kerning(2.6).foregroundStyle(Palette.ink)
-                    Text(words(context.state.mode)).font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.muted)
-                }
-                Spacer()
-                Remaining(mode: context.state.mode).font(.system(size: 34, weight: .light)).foregroundStyle(Palette.ink)
-            }
-            .padding(16)
-            .activityBackgroundTint(Palette.ground)
-            .activitySystemActionForegroundColor(Palette.ink)
+            SnoozeCard(title: Text(context.attributes.presentation.alert.title), mode: context.state.mode)
+                .activityBackgroundTint(Palette.ground)
+                .activitySystemActionForegroundColor(Palette.ink)
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Image(systemName: "alarm.fill").font(.system(size: 22, weight: .semibold)).foregroundStyle(Palette.signal)
-                }
-                DynamicIslandExpandedRegion(.trailing) {
-                    Remaining(mode: context.state.mode).font(.system(size: 28, weight: .light))
+                    HStack(spacing: 8) {
+                        Mark(size: 30)
+                        Text(context.attributes.presentation.alert.title).font(.system(size: 14, weight: .medium)).foregroundStyle(Palette.muted).lineLimit(1)
+                    }
+                    .padding(.leading, 4)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    Text(words(context.state.mode)).font(.system(size: 14, weight: .medium)).foregroundStyle(Palette.muted)
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(snoozeWords(context.state.mode)).font(Look.small).foregroundStyle(Palette.muted)
+                        Spacer()
+                        Remaining(mode: context.state.mode).font(Look.serif(44)).foregroundStyle(Palette.ink)
+                    }
+                    .padding(.horizontal, 6)
                 }
             } compactLeading: {
-                Image(systemName: "alarm.fill").foregroundStyle(Palette.signal)
+                Mark(size: 24)
             } compactTrailing: {
-                Remaining(mode: context.state.mode).frame(maxWidth: 52)
+                Remaining(mode: context.state.mode).font(.system(size: 14, weight: .medium)).foregroundStyle(Palette.ink).frame(maxWidth: 46)
             } minimal: {
                 Image(systemName: "alarm.fill").foregroundStyle(Palette.signal)
             }
             .keylineTint(Palette.signal)
         }
     }
+}
 
-    private func words(_ mode: AlarmPresentationState.Mode) -> String {
-        switch mode {
-        case .countdown: return "Snoozed · rings again in"
-        case .paused: return "Paused"
-        default: return "Alarm"
+@available(iOS 26.0, *)
+private func snoozeWords(_ mode: AlarmPresentationState.Mode) -> String {
+    switch mode {
+    case .countdown(let c): return "Rings again at \(c.fireDate.formatted(Clock.format))"
+    case .paused: return "Paused"
+    default: return "Ringing"
+    }
+}
+
+@available(iOS 26.0, *)
+struct SnoozeCard: View {
+    let title: Text
+    let mode: AlarmPresentationState.Mode
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Mark(size: 26)
+                title.font(Look.small).foregroundStyle(Palette.muted).lineLimit(1)
+                Spacer()
+            }
+            HStack(alignment: .firstTextBaseline) {
+                Remaining(mode: mode, leading: true).font(Look.serif(54)).kerning(-1.4).foregroundStyle(Palette.ink)
+                Spacer(minLength: 8)
+                Text(snoozeWords(mode)).font(Look.small).foregroundStyle(Palette.muted).lineLimit(1).layoutPriority(1)
+            }
+            if case .countdown(let c) = mode, c.startDate < c.fireDate {
+                ProgressView(timerInterval: c.startDate...c.fireDate, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
+                    .progressViewStyle(.linear).tint(Palette.signal).padding(.top, 4)
+            }
         }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 14)
     }
 }
 
 @available(iOS 26.0, *)
 private struct Remaining: View {
     let mode: AlarmPresentationState.Mode
+    var leading = false
     var body: some View {
         switch mode {
         case .countdown(let c):
-            Text(timerInterval: Date.now...c.fireDate, countsDown: true).monospacedDigit().multilineTextAlignment(.trailing)
+            // never a range that ends before it starts: that crashes the card
+            Text(timerInterval: min(.now, c.fireDate)...c.fireDate, countsDown: true).multilineTextAlignment(leading ? .leading : .trailing)
         default:
-            Text(Date.now, style: .time).monospacedDigit()
+            Text(.currentDate, format: Clock.format)
         }
     }
 }
