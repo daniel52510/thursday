@@ -67,6 +67,7 @@ import presence
 import reminders
 import timers
 import cook
+import dj
 import trainer
 import notes
 import telephony
@@ -127,7 +128,7 @@ Facts and tools:
 - Never state the current time, date or weather from memory or from earlier messages in this
   conversation: those answers are already stale. Call the tool again every time.
 - Go to the right source: sports_scores for any score, result or game time; launch_schedule for any rocket
-  launch; recipe_find for any recipe (one he cooked before: cook_start with saved true); web_search for everything else, with a short query you write yourself (key words, not the whole sentence).
+  launch; recipe_find for any recipe (one he cooked before: cook_start with saved true; while he cooks, cook_adjust changes a step's minutes or note for him); web_search for everything else, with a short query you write yourself (key words, not the whole sentence).
 - When you answer from web_search results, use only what the results and page excerpts say and name the source
   (for example "according to The Verge"). If they contradict what you believed, trust them. If the results
   are off-topic or don't answer the question, say you couldn't find it instead of stretching them.
@@ -736,7 +737,7 @@ TOOLS = [
     },
 ]
 TOOLS += (missions.VOICE_TOOL_SCHEMAS + notes.TOOL_SCHEMAS + approvals.TOOL_SCHEMAS + lights.TOOL_SCHEMAS
-          + improvements.TOOL_SCHEMAS + music.TOOL_SCHEMAS + telephony.TOOL_SCHEMAS + health.TOOL_SCHEMAS + reminders.TOOL_SCHEMAS + timers.TOOL_SCHEMAS + cook.TOOL_SCHEMAS + gmail_tool.TOOL_SCHEMAS + email_threads.TOOL_SCHEMAS + asks.TOOL_SCHEMAS + night.TOOL_SCHEMAS + lifts.TOOL_SCHEMAS + food.TOOL_SCHEMAS + mealplan.TOOL_SCHEMAS + coach.TOOL_SCHEMAS + trainer.TOOL_SCHEMAS + [mind.VOICE_SCHEMA, DIAGNOSTICS_SCHEMA])
+          + improvements.TOOL_SCHEMAS + music.TOOL_SCHEMAS + telephony.TOOL_SCHEMAS + health.TOOL_SCHEMAS + reminders.TOOL_SCHEMAS + timers.TOOL_SCHEMAS + cook.TOOL_SCHEMAS + gmail_tool.TOOL_SCHEMAS + email_threads.TOOL_SCHEMAS + asks.TOOL_SCHEMAS + night.TOOL_SCHEMAS + lifts.TOOL_SCHEMAS + food.TOOL_SCHEMAS + mealplan.TOOL_SCHEMAS + coach.TOOL_SCHEMAS + trainer.TOOL_SCHEMAS + dj.TOOL_SCHEMAS + [mind.VOICE_SCHEMA, DIAGNOSTICS_SCHEMA])
 
 _NEARBY = re.compile(r"\b(here|near\s+me|nearby|around\s+me|local(ly)?|in\s+my\s+(area|city|town))\b", re.I)
 # A question or an ask, after any "Hey Thursday," up front. Speech transcripts often
@@ -1022,7 +1023,8 @@ _MUSIC_ASK = re.compile(
     r"(?:(?:can|could|would|will)\s+you\s+|you\s+(?:gotta|got\s+to|have\s+to|should|need\s+to)\s+|let'?s\s+|"
     r"go\s+ahead\s+and\s+|i\s+(?:want|wanna)\s+(?:you\s+to\s+)?)?"
     r"(?:play|put\s+on|throw\s+on|blast|queue\s+up|restart|replay|skip|pause|resume|unpause)\b|"
-    r"\brun\s+it\s+back\b|\bone\s+more\s+time\b|\b(?:play|put)\s+(?:it|that|this|[\w']+(?:\s+[\w']+){0,5})\s+(?:on\s+)?again\b", re.I)
+    r"\brun\s+it\s+back\b|\bone\s+more\s+time\b|\b(?:play|put)\s+(?:it|that|this|[\w']+(?:\s+[\w']+){0,5})\s+(?:on\s+)?again\b|"
+    r"\b(?:dj|deejay)\b", re.I)  # "be my DJ", "DJ mode": the dj tool when DJ_MODE is on
 # A go-ahead with "come on" in front, which plain_yes doesn't take ("Come on, do it.").
 _GO_AHEAD = re.compile(r"^\W*(?:(?:come\s+on|c'?mon|yo|ok(?:ay)?|alright|please|man|dude|bro)\W+)*"
                        r"(?:do\s+it|go\s+ahead|go\s+for\s+it|hit\s+it|let'?s\s+go|send\s+it|yes|yeah|yep|please)\b", re.I)
@@ -1067,18 +1069,35 @@ def _found_fresh() -> bool:
     return bool(found) and time.monotonic() - found.get("at", 0) < COOK_FOUND_S
 
 
+def _last_cook_result(db, cid: str | None) -> tuple[str, dict]:
+    """Her last tool in this conversation and its result ({} when none)."""
+    for m in reversed(db.recent_messages(6, conversation_id=cid) if cid else []):
+        if m.get("role") == "assistant" and str(m.get("content") or "").startswith("TOOL_RESULT:"):
+            return str(m["content"])[len("TOOL_RESULT:"):], m.get("tool_result") or {}
+    return "", {}
+
+
 def _offered_recipe(db, cid: str | None) -> bool:
     """Her last tool in this conversation was a recipe_find that found one (she's offering it)."""
-    if not cid:
-        return False
-    for m in reversed(db.recent_messages(6, conversation_id=cid)):
-        if m.get("role") == "assistant" and str(m.get("content") or "").startswith("TOOL_RESULT:"):
-            return str(m["content"]) == "TOOL_RESULT:recipe_find" and _found_fresh()
-    return False
+    name, result = _last_cook_result(db, cid)
+    return name == "recipe_find" and bool(result.get("ok")) and _found_fresh()
+
+
+def _offered_own(db, cid: str | None) -> bool:
+    """No recipe page could be read and she offered to write her own version (recipe_find / cook_start said she may)."""
+    name, result = _last_cook_result(db, cid)
+    return (name in ("recipe_find", "cook_start") and bool((result.get("data") or {}).get("can_offer_own_version"))
+            and cook._offered_own())
+
+
+# "Write your own" / "make one up": a yes to her own version in other words.
+_OWN_YES = re.compile(r"\b(?:your\s+(?:own\s+)?(?:version|recipe|take)|write\s+(?:it|one|your\s+own)|make\s+(?:one|it)\s+up|"
+                      r"just\s+(?:write|make)\s+(?:it|one)|do\s+your\s+own)\b", re.I)
 
 
 def _cook_intent(db, cid: str | None, said: str) -> tuple[str, dict] | None:
-    """("ask", {}) to ask what we're cooking, or ("cook_start", args) to open cook mode now. None: not this."""
+    """("ask", {}) to ask what we're cooking, ("cook_start", args) to open cook mode now, or ("own", {}) when he said
+    yes to her own version (the model writes it, held until cook_start runs). None: not this."""
     if cook.current():
         return None
     last = (recent_replies(cid, 1) or [""])[-1].strip()
@@ -1087,7 +1106,10 @@ def _cook_intent(db, cid: str | None, said: str) -> tuple[str, dict] | None:
         return ("cook_start", {"recipe": dish}) if dish else None
     if _COOK_MODE_ONLY.match(said):
         return ("cook_start", {"recipe": "found"}) if _found_fresh() else ("ask", {})
-    if (plain_yes(said) or _COOK_YES.match(said)) and _offered_recipe(db, cid):
+    yes = plain_yes(said) or bool(_COOK_YES.match(said))
+    if (yes or _OWN_YES.search(said)) and _offered_own(db, cid):
+        return "own", {}  # she writes it: the model has to, so its first round is held until cook_start runs
+    if yes and _offered_recipe(db, cid):
         return "cook_start", {"recipe": "found"}
     return None
 _PHONE_ASK = re.compile(r"\b(?:call|phone|ring|dial|text|message|play|put on|listen to|directions?|navigate|"
@@ -1147,6 +1169,14 @@ _CLAIMED = re.compile(r",\s*(?:playing|added|saved|set|done|booked|off|on|paused
                       r"(?:playing|starting)\s+(?:it|that|this)\s+(?:again|over))\b|"
                       r"\b(?:playing|starting)\s+(?:it|that|this|[\w']+(?:\s+[\w']+){0,4})\s+(?:again|from\s+the\s+top)\b", re.I | re.M)
 
+# "I adjusted step 3 to 27 minutes" while he cooks is only true when cook_adjust worked this turn (2026-12-26).
+_ADJUSTED = re.compile(r"\b(?:i(?:'ve|\s+have)?\s+(?:adjusted|changed|updated|bumped|lowered|raised|shortened|lengthened)\b|"
+                       r"(?:step\s+\d+|the\s+step|that\s+step|its\s+time|the\s+time)\s+(?:is\s+now|now\s+(?:says|reads|has)|"
+                       r"(?:has\s+been|was)\s+(?:adjusted|changed|updated))\b)|,\s*(?:adjusted|updated|changed)\s*[.!]", re.I)
+_TIMER_OFFER = re.compile(r"\btimer for [^?]*\?\s*$", re.I)  # cook.line's "Want me to start a sear timer for 5 minutes?"
+ADJUST_NUDGE = ("Your reply said you changed his recipe, but cook_adjust didn't work this turn. Call cook_adjust now "
+                "(step, minutes, note), or tell him plainly that nothing was changed.")
+
 
 def _last_offer(db, conversation_id: str) -> str | None:
     """THURSDAY's last line in this conversation, when it was an offer to do something."""
@@ -1155,6 +1185,17 @@ def _last_offer(db, conversation_id: str) -> str | None:
                            "LIKE 'TOOL_RESULT:%' ORDER BY id DESC LIMIT 1", (conversation_id,)).fetchone()
     text = (row["content"] if row else "").strip()
     return text if text.endswith("?") and _OFFER.search(text) else None
+
+
+def _false_claim(text: str, acted: bool, unproven: bool) -> str:
+    """The nudge for a reply that claims what no tool did ("" when it doesn't): any action while only look-ups ran,
+    or a change to his recipe while cook_adjust hasn't worked (`unproven`)."""
+    if unproven and _ADJUSTED.search(text):
+        return ADJUST_NUDGE
+    if not acted and _CLAIMED.search(text):
+        return ("Your reply said something was done, started, playing, set or dialing, but no tool ran this turn. "
+                "If he asked for an action, call its tool now; otherwise answer without claiming anything was done.")
+    return ""
 
 
 def _last_claim(db, conversation_id: str) -> str | None:
@@ -1729,7 +1770,7 @@ _REMEMBERED_TOOLS = {"list_add", "list_show", "list_remove", "note_save", "note_
                      "alarm_cancel", "alarm_snooze", "calendar_create", "calendar_delete", "calendar_confirm",
                      "mission_start", "mission_abort", "watch_start", "watch_stop", "approval_list", "approval_decide",
                      "routine_start", "routine_stop", "send_to_phone", "improve_start", "call_place", "call_confirm",
-                     "light_set", "email_send", "email_confirm", "email_thread_stop", "email_thread_steer", "ask_answer", "night_mode", "lift_log", "lift_undo", "food_log", "food_undo", "weight_log", "meal_ate", "cook_step", "cook_stop", "cook_servings", "recipes_saved"}
+                     "light_set", "email_send", "email_confirm", "email_thread_stop", "email_thread_steer", "ask_answer", "night_mode", "lift_log", "lift_undo", "food_log", "food_undo", "weight_log", "meal_ate", "cook_step", "cook_stop", "cook_servings", "cook_adjust", "recipes_saved", "dj"}
 
 
 def _with_tool_calls(turns: list[dict]) -> list[dict]:
@@ -2318,6 +2359,19 @@ async def _stream_prompt(
         yield {"type": "delta", "text": reply, "exact": True}
         yield {"type": "done", "reply": reply, "timing": {**timing, "cook_quick": 1, "total_ms": _ms(started)}}
         return
+    if (user["id"] == OWNER and mode in ("voice", "chat") and not attachments and (c := cook.current()) and not c.get("prep")
+            and plain_yes(user_prompt) and _TIMER_OFFER.search((recent_replies(cid, 1) or [""])[-1])
+            and cook.start_step_timer()):
+        # "Yes" to "Want me to start a timer for 10 minutes?": the step's own timer (never two), no model.
+        length = cook._length(c["steps"][c["index"]]["minutes"])
+        reply = f"{length[:1].upper()}{length[1:]}, starting now."  # "10 minutes, starting now."
+        db.log_message(role="user", content=user_prompt, conversation_id=cid)
+        db.log_message(role="assistant", content=reply if _is_tara(user) or mode == "chat" else eridian.translate(reply, False),
+                       conversation_id=cid)
+        print(f"[agent] cook timer: yes -> {reply}")
+        yield {"type": "delta", "text": reply, "exact": True}
+        yield {"type": "done", "reply": reply, "timing": {**timing, "cook_timer": 1, "total_ms": _ms(started)}}
+        return
     cook_call = (_cook_intent(db, cid, user_prompt) if user["id"] == OWNER and mode in ("voice", "chat") and not attachments
                  else None)
     if cook_call and cook_call[0] == "ask":
@@ -2395,7 +2449,7 @@ async def _stream_prompt(
 
     # A yes to a prepared calendar change is acted on here, not left to the
     # model: it has skipped the call and claimed "done" anyway. It only reports.
-    if cook_call:
+    if cook_call and cook_call[0] == "cook_start":
         # He asked for cook mode (a dish after "What are we cooking?", or a yes to the recipe she found): it opens now.
         name, args = cook_call
         yield {"type": "tool", "name": name, "args": args}
@@ -2542,8 +2596,14 @@ async def _stream_prompt(
                  "for what the user is asking now (for example 'current CEO of Apple'); don't answer from memory.")
 
     claims_only = False  # hold for a yes to an offer: retry only a reply that claims what no tool did
+    if cook_call and cook_call[0] == "own":
+        # A yes to her own version (no page could be read): "I'll write it up for you" without the call got nothing on
+        # his screen. Held until cook_start runs with the whole recipe.
+        hold_first = True
+        nudge = (f"He said yes to your own version. Call {cook._OWN_HOW}, now, in this reply: don't say you'll write it "
+                 "and don't ask again. Then say in a few words that it's your version and how many it's for.")
     if (not hold_first and not executed and mode in ("voice", "chat") and plain_yes(user_prompt)
-            and (offer := _last_offer(db, cid))):
+            and (offer := _last_offer(db, cid))):  # (a yes to her own recipe is held above)
         hold_first, claims_only = True, True
         nudge = (f"He just said yes to what you offered: \"{offer[:200]}\". Do it now with the tool for it (mission_start "
                  "for a mission, improve_start or code_review_start for your own code, music_play for music, list_add "
@@ -2553,7 +2613,8 @@ async def _stream_prompt(
         hold_first = True
         nudge = ("He's asking for music, the casual way a friend would. Call the tool now: music_play for a song, artist, "
                  "playlist or mood (for 'again', 'run it back' or 'restart', the song that's on or that you just played), "
-                 "music_control to pause, resume or skip. Then confirm in a few words from its result.")
+                 "music_control to pause, resume or skip" + ("; dj to be his DJ (a mixed set for a vibe, or a song, "
+                 "skip or steer during one)" if dj.DJ_MODE else "") + ". Then confirm in a few words from its result.")
     elif (not hold_first and not executed and mode in ("voice", "chat")
           and (plain_yes(user_prompt) or _GO_AHEAD.search(user_prompt)) and (claim := _last_claim(db, cid))):
         # "Do it, do it, go ahead." after "Restarting Midnight Confession now." that no tool did (2026-11-10).
@@ -2613,6 +2674,7 @@ async def _stream_prompt(
 
     reply_parts: list[str] = []
     guard_used = False
+    adjusted = False  # cook_adjust worked this turn (_ADJUSTED)
     parse_retried = False  # one retry per turn for a tool call Ollama couldn't parse
     repeat_retried = False  # one retry per turn for a reply that opens with her own earlier line
     earlier_replies = mine[-(ASK_EVERY - 1):]  # _repeats looks at the last two, ask_allowed at all of these
@@ -2640,9 +2702,13 @@ async def _stream_prompt(
             # Not held: still hold the first sentence until it's clear it claims nothing no tool did.
             # Also after rounds that only looked things up: "SpaceX research is underway" followed a mission_status
             # that listed nothing running (2026-11-06). Once a tool that acts has run, claims may be true.
+            # While he cooks, "I adjusted the step" is checked even after other tools, until cook_adjust works.
+            acted = not all(e.split(":", 1)[0] in _LOOKUP_TOOLS for e in executed)
+            unproven = not adjusted and user["id"] == OWNER and cook.current() is not None
             guard = "" if (not guard_used and not hold and not final_round and mode in ("voice", "chat")
-                           and all(e.split(":", 1)[0] in _LOOKUP_TOOLS for e in executed)) else None
+                           and (not acted or unproven)) else None
             claimed = repeated = False
+            claim_nudge = ""
             if guard is not None:
                 guard_used = True  # one check per turn: the retry's reply goes out whatever it says
             scrub = _ThinkScrub()
@@ -2671,7 +2737,7 @@ async def _stream_prompt(
                         guard += msg["content"]
                         if not (_GUARD_SETTLED.search(guard) or len(guard) >= GUARD_MAX_CHARS):
                             msg = {**msg, "content": ""}  # still held
-                        elif _CLAIMED.search(guard):
+                        elif claim_nudge := _false_claim(guard, acted, unproven):
                             claimed = True
                             break
                         elif not repeat_retried and _repeats(guard, earlier_replies[-2:]):
@@ -2703,7 +2769,7 @@ async def _stream_prompt(
             if broken:
                 continue
             if guard:  # a reply too short to end a sentence: judge it whole
-                if not calls and _CLAIMED.search(guard):
+                if not calls and (claim_nudge := _false_claim(guard, acted, unproven)):
                     claimed = True
                 else:
                     timing.setdefault("ttft_ms", _ms(started))
@@ -2711,9 +2777,7 @@ async def _stream_prompt(
                     yield {"type": "delta", "text": guard}
             if claimed:
                 print(f"[agent] {user_prompt[:60]!r}: reply claimed an action no tool ran; retrying with a nudge")
-                messages.append({"role": "system", "content": (
-                    "Your reply said something was done, started, playing, set or dialing, but no tool ran this turn. "
-                    "If he asked for an action, call its tool now; otherwise answer without claiming anything was done.")})
+                messages.append({"role": "system", "content": claim_nudge})
                 continue
             if repeated:
                 print(f"[agent] {user_prompt[:60]!r}: reply opened with an earlier line; retrying with a nudge")
@@ -2766,6 +2830,9 @@ async def _stream_prompt(
                 yield {"type": "tool", "name": name, "args": args}
                 result = await run_and_record(name, args)
                 yield {"type": "tool_result", "name": name, "ok": result.ok, "started": _started(name, result)}
+                if name == "cook_adjust":
+                    adjusted = adjusted or result.ok
+                    guard_used = guard_used and result.ok  # failed: her next words are checked again (_ADJUSTED)
             if not fresh:
                 # Only repeats: the model is looping. Make it answer with what it has.
                 final_round = True

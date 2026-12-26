@@ -51,6 +51,9 @@ OUTPUT = {"where": os.getenv("MUSIC_OUTPUT", "satellite")}  # "satellite", "mac"
 
 logger = logging.getLogger("thursday.voice")
 _taps: set = set()  # connected music taps (normally one)
+# DJ mode (dj_mix, Daniel only) playing its own mix: the tap is ignored meanwhile. "duck" is set while she talks on an
+# output that can't duck itself; "stop" ends the set (from a tool's thread: music_control pause).
+DJ: dict = {"on": False, "duck": False, "stop": False, "skip": False, "requests": [], "steer": []}
 # Is music playing, as far as our own commands know: no network, so a request can ask it on the spot
 # (agent_stream: a plain "volume to 50%" is music only while music plays). The cached state agrees when fresh.
 _playing = {"on": False}
@@ -263,7 +266,12 @@ TAP_RATE = 24000  # the satellites' player rate: what they (and a phone on the s
 # 12 kHz). A tap that says nothing is the old one, 24 kHz mono.
 TAP_FORMAT = {"rate": TAP_RATE, "channels": 1}
 PHONE_TICK_S = 0.02
+# Its bitrate (2026-12-26): 256 kbps was 115 MB an hour on cellular, for songs YouTube serves at ~130 kbps (more bits
+# than the source has add nothing). 160 sounds the same; the app asks for 96 on cellular ("data saver", ~43 MB/h).
+PHONE_KBPS = 160
+PHONE_KBPS_ALLOWED = (64, 96, 128, 160, 192)
 _phone_listeners: list[bytearray] = []  # one buffer per phone (bytearrays aren't hashable: a list)
+_mac_listeners: list[bytearray] = []    # DJ mode on the Mac Studio's speakers (mac/dj_player, /api/dj/mac-feed)
 
 
 def _phone_buffer_bytes() -> int:
@@ -305,7 +313,14 @@ class _Pacer:
         return chunk
 
 
-async def phone_stream(app: bool = False):
+def phone_kbps(asked: int | None) -> int:
+    """The bitrate a phone asked for, to the nearest allowed (PHONE_KBPS when it didn't ask)."""
+    if not asked:
+        return PHONE_KBPS
+    return min(PHONE_KBPS_ALLOWED, key=lambda k: abs(k - asked))
+
+
+async def phone_stream(app: bool = False, kbps: int | None = None):
     """MP3 bytes for GET /api/music/stream, live, for as long as the phone listens."""
     buf = bytearray()
     _phone_listeners.append(buf)
@@ -314,7 +329,7 @@ async def phone_stream(app: bool = False):
         # No probing: the format is given, and ffmpeg's default look at the input held the first bytes back 4.3 s.
         "ffmpeg", "-hide_banner", "-loglevel", "error", "-probesize", "32", "-analyzeduration", "0", "-fflags", "nobuffer",
         "-f", "s16le", "-ar", str(rate), "-ac", str(channels), "-i", "pipe:0",
-        "-codec:a", "libmp3lame", "-b:a", "256k", "-ar", "48000", "-ac", "2", "-f", "mp3", "-flush_packets", "1", "pipe:1",
+        "-codec:a", "libmp3lame", "-b:a", f"{phone_kbps(kbps)}k", "-ar", "48000", "-ac", "2", "-f", "mp3", "-flush_packets", "1", "pipe:1",
         stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
     pacer = _Pacer("the MP3 stream", rate, channels)
 
@@ -329,7 +344,7 @@ async def phone_stream(app: bool = False):
             await asyncio.sleep(PHONE_TICK_S)
 
     feeder = asyncio.create_task(feed())
-    logger.info("music: a phone is listening (%d)", len(_phone_listeners))
+    logger.info("music: a phone is listening (%d, %d kbps)", len(_phone_listeners), phone_kbps(kbps))
     try:
         while True:
             data = await proc.stdout.read(4096)
@@ -356,18 +371,23 @@ async def phone_stream(app: bool = False):
 HLS_DIR = os.path.join(os.getenv("TMPDIR", "/tmp"), "thursday-hls")
 HLS_SEGMENT_S = 1
 HLS_IDLE_S = 20.0
-_hls: dict[str, Any] = {"proc": None, "tasks": [], "buf": None, "last": 0.0, "lock": None}
+_hls: dict[str, Any] = {"proc": None, "tasks": [], "buf": None, "last": 0.0, "lock": None, "kbps": 0}
 
 
-async def hls_touch() -> bool:
-    """Make sure the segmenter runs (a fetch keeps it alive); True once its playlist exists."""
+async def hls_touch(kbps: int | None = None) -> bool:
+    """Make sure the segmenter runs (a fetch keeps it alive) at the bitrate asked for (phone_kbps); True once its
+    playlist exists. One segmenter for every listener: a new bitrate restarts it (a second's gap)."""
     _hls["last"] = time.monotonic()
+    want = phone_kbps(kbps)
     if _hls["lock"] is None:
         _hls["lock"] = asyncio.Lock()
     async with _hls["lock"]:
         proc = _hls["proc"]
+        if proc is not None and proc.returncode is None and _hls["kbps"] != want:
+            _hls_stop()
+            proc = None
         if proc is None or proc.returncode is not None:
-            await _hls_start()
+            await _hls_start(want)
     playlist = os.path.join(HLS_DIR, "index.m3u8")
     for _ in range(80):  # the first segment takes HLS_SEGMENT_S plus ffmpeg's start
         if os.path.exists(playlist):
@@ -376,7 +396,7 @@ async def hls_touch() -> bool:
     return False
 
 
-async def _hls_start() -> None:
+async def _hls_start(kbps: int = PHONE_KBPS) -> None:
     import shutil
     shutil.rmtree(HLS_DIR, ignore_errors=True)
     os.makedirs(HLS_DIR, exist_ok=True)
@@ -384,7 +404,7 @@ async def _hls_start() -> None:
     proc = await asyncio.create_subprocess_exec(
         "ffmpeg", "-hide_banner", "-loglevel", "error", "-probesize", "32", "-analyzeduration", "0", "-fflags", "nobuffer",
         "-f", "s16le", "-ar", str(rate), "-ac", str(channels), "-i", "pipe:0",
-        "-c:a", "aac", "-b:a", "256k", "-ar", "48000", "-ac", "2",
+        "-c:a", "aac", "-b:a", f"{kbps}k", "-ar", "48000", "-ac", "2",
         "-f", "hls", "-hls_time", str(HLS_SEGMENT_S), "-hls_list_size", "6",
         "-hls_flags", "delete_segments+independent_segments+omit_endlist",
         "-hls_segment_filename", os.path.join(HLS_DIR, "s%06d.ts"), os.path.join(HLS_DIR, "index.m3u8"),
@@ -408,8 +428,8 @@ async def _hls_start() -> None:
             await asyncio.sleep(2)
         _hls_stop()
 
-    _hls.update(proc=proc, buf=buf, tasks=[asyncio.create_task(feed()), asyncio.create_task(idle())])
-    logger.info("music: HLS for the phone started")
+    _hls.update(proc=proc, buf=buf, kbps=kbps, tasks=[asyncio.create_task(feed()), asyncio.create_task(idle())])
+    logger.info("music: HLS for the phone started (%d kbps)", kbps)
 
 
 def _hls_stop() -> None:
@@ -636,6 +656,9 @@ def _follow_origin() -> str:
 
 def music_play(args: Dict[str, Any]) -> ToolResult:
     """Plays what he asked for, on the device he asked from."""
+    if DJ["on"] and str(args.get("kind") or "song") == "song" and str(args.get("query") or "").strip():
+        DJ["requests"].append(" ".join(str(args["query"]).split()))  # during a DJ set: his request, mixed in next
+        return ToolResult(ok=True, tool_name="music_play", data={"dj_request": args["query"], "comes": "next, mixed in"})
     result = _music_play(args)
     if result.ok:
         result.data["plays_on"] = {"satellite": "the speaker", "phone": "his iPhone", "mac": "the Mac"}[_follow_origin()]
@@ -678,6 +701,12 @@ def music_control(args: Dict[str, Any]) -> ToolResult:
     action = str(args.get("action") or "")
     commands = {"pause": "pause", "resume": "play", "next": "next", "previous": "previous", "volume_up": "volumeUp",
                 "volume_down": "volumeDown", "like": "toggleLike", "mute": "mute", "unmute": "unmute"}
+    if DJ["on"] and action in ("pause", "mute"):  # DJ mode's set (dj_mix) is the music now: it ends
+        DJ["stop"] = True
+        return ToolResult(ok=True, tool_name="music_control", data={"done": action, "dj_set": "ended"})
+    if DJ["on"] and action == "next":
+        DJ["skip"] = True
+        return ToolResult(ok=True, tool_name="music_control", data={"done": "next", "dj_set": "mixing into the next song"})
     try:
         restore = _duck["restore"]
         if action in ("set_volume", "volume_up", "volume_down") and restore is not None:
@@ -769,6 +798,85 @@ class _ToSatellite:
         return np.clip(np.round(out), -32768, 32767).astype("<i2").tobytes()
 
 
+# The app in voice mode gets the music on its socket (voice_ws.Session.send_music): raw 24 kHz mono PCM, 48 KB/s,
+# 173 MB an hour (2026-12-26). An app that asks for it ({"type": "phone_music", "on": true, "codec": "aac",
+# "kbps": 48}) gets AAC-LC in ADTS frames instead, "MUA0" + bytes in any chunking (ADTS frames find themselves):
+# 64 kbps is ~29 MB an hour, 48 is ~22. ffmpeg's AAC adds ~0.1 s, fine for music she ducks.
+AAC_KBPS = 64
+AAC_KBPS_ALLOWED = (32, 48, 64, 96, 128)
+
+
+class AacStream:
+    """24 kHz mono s16le in, AAC (ADTS) out to `out`, through one ffmpeg for one phone."""
+
+    def __init__(self, kbps: int | None, out):
+        self.kbps = min(AAC_KBPS_ALLOWED, key=lambda k: abs(k - (kbps or AAC_KBPS)))
+        self.out, self.proc, self.task, self.starting = out, None, None, None
+
+    async def _start(self) -> None:
+        self.proc = await asyncio.create_subprocess_exec(
+            "ffmpeg", "-hide_banner", "-loglevel", "error", "-probesize", "32", "-analyzeduration", "0",
+            "-fflags", "nobuffer", "-f", "s16le", "-ar", str(TAP_RATE), "-ac", "1", "-i", "pipe:0",
+            "-c:a", "aac", "-b:a", f"{self.kbps}k", "-f", "adts", "-flush_packets", "1", "pipe:1",
+            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
+        self.task = asyncio.create_task(self._read())
+
+    async def _read(self) -> None:
+        while self.proc and (data := await self.proc.stdout.read(4096)):
+            self.out(data)
+
+    def feed(self, pcm: bytes) -> None:
+        """A frame of the satellites' format; dropped while ffmpeg starts or falls behind (~4 s queued)."""
+        if self.proc is None:
+            if self.starting is None:
+                self.starting = asyncio.create_task(self._start())
+            return
+        if self.proc.returncode is None and self.proc.stdin.transport.get_write_buffer_size() < TAP_RATE * 2 * 4:
+            self.proc.stdin.write(pcm)
+
+    def close(self) -> None:
+        for t in (self.task, self.starting):
+            if t and not t.done():
+                t.cancel()
+        if self.proc and self.proc.returncode is None:
+            try:
+                self.proc.kill()
+            except ProcessLookupError:
+                pass
+        self.proc = None
+
+
+def relay(frame: bytes, to_satellite: "_ToSatellite", heard: dict) -> None:
+    """Music (s16le in TAP_FORMAT: the tap's, or DJ mode's mix) to where it plays: the phone, or the satellites
+    while it isn't silent. `heard["loud_at"]` is when it last wasn't."""
+    from voice_ws import SATELLITES, SESSIONS  # on first use: voice_ws imports this module
+    if OUTPUT["where"] == "mac":
+        if DJ["on"]:  # the app plays the Mac's own music; DJ mode's mix goes to the Mac's player
+            for q in list(_mac_listeners):
+                q.extend(frame)
+                del q[:max(0, len(q) - _phone_buffer_bytes())]
+        return
+    if OUTPUT["where"] == "phone":
+        for q in list(_phone_listeners):
+            q.extend(frame)  # phone_stream paces it and fills silence between songs itself
+            del q[:max(0, len(q) - _phone_buffer_bytes())]
+        if apps := [s for s in SESSIONS if s.phone_music]:  # the app in voice mode: live, with her voice
+            if small := to_satellite(frame):
+                for s in apps:
+                    s.send_music(small)
+        return
+    frame = to_satellite(frame)
+    if not frame:
+        return
+    x = np.frombuffer(frame[: len(frame) // 2 * 2], dtype="<i2").astype(np.float32)
+    if len(x) and float(np.sqrt(np.mean(x * x))) > SILENT_RMS:
+        heard["loud_at"] = time.monotonic()
+    if time.monotonic() - heard["loud_at"] > TAP_SILENCE_S:
+        return  # paused or between songs: send nothing, the satellite's music fades out
+    for sat in list(SATELLITES) + [s for s in SESSIONS if s._stand and s not in SATELLITES]:
+        sat.send_music(frame)  # a phone in stand mode plays it too, ducked under her voice
+
+
 async def serve_tap(ws) -> None:
     """/ws/music-tap: the Mac's tap streams the app's sound; satellites get it while it isn't silent."""
     global _loop
@@ -780,8 +888,7 @@ async def serve_tap(ws) -> None:
     _taps.add(ws)
     logger.info("music tap connected")
     await ws.send_json({"mute": OUTPUT["where"] != "mac"})
-    from voice_ws import SATELLITES, SESSIONS  # on first use: voice_ws imports this module
-    loud_at = 0.0
+    heard = {"loud_at": 0.0}
     TAP_FORMAT.update(rate=TAP_RATE, channels=1)  # until it says otherwise: the old tap
     to_satellite = _ToSatellite(TAP_RATE, 1)
     try:
@@ -801,27 +908,8 @@ async def serve_tap(ws) -> None:
                     logger.warning("music tap: unreadable format message")
                 continue
             frame = msg.get("bytes")
-            if not frame or OUTPUT["where"] == "mac":
-                continue
-            if OUTPUT["where"] == "phone":
-                for q in list(_phone_listeners):
-                    q.extend(frame)  # phone_stream paces it and fills silence between songs itself
-                    del q[:max(0, len(q) - _phone_buffer_bytes())]
-                if apps := [s for s in SESSIONS if s.phone_music]:  # the app in voice mode: live, with her voice
-                    if small := to_satellite(frame):
-                        for s in apps:
-                            s.send_music(small)
-                continue
-            frame = to_satellite(frame)
-            if not frame:
-                continue
-            x = np.frombuffer(frame[: len(frame) // 2 * 2], dtype="<i2").astype(np.float32)
-            if len(x) and float(np.sqrt(np.mean(x * x))) > SILENT_RMS:
-                loud_at = time.monotonic()
-            if time.monotonic() - loud_at > TAP_SILENCE_S:
-                continue  # paused or between songs: send nothing, the satellite's music fades out
-            for sat in list(SATELLITES) + [s for s in SESSIONS if s._stand and s not in SATELLITES]:
-                sat.send_music(frame)  # a phone in stand mode plays it too, ducked under her voice
+            if frame and not DJ["on"]:  # DJ mode sends its own mix (dj_mix)
+                relay(frame, to_satellite, heard)
     finally:
         _taps.discard(ws)
         logger.info("music tap disconnected")
@@ -897,6 +985,9 @@ def duck() -> None:
         return
     if OUTPUT["where"] == "phone" and time.monotonic() - _listeners["web"] > LISTENER_S:
         return  # only the app listens (or nobody): lowering the Mac's volume would only reach it seconds late
+    if DJ["on"]:
+        DJ["duck"] = True  # the mix ducks itself (the app's volume isn't in it)
+        return
     try:
         now = _now(state())
         if now["playing"] and (now["volume"] or 0) > DUCK_VOLUME and _duck["restore"] is None:
@@ -908,6 +999,7 @@ def duck() -> None:
 
 def unduck() -> None:
     """The turn is over: the volume he had, unless he changed it meanwhile."""
+    DJ["duck"] = False
     level, _duck["restore"] = _duck["restore"], None
     if level is not None:
         try:

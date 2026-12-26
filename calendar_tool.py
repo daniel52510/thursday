@@ -34,6 +34,16 @@ from accounts import OWNER
 from tools import ToolResult
 
 ICLOUD_URL = os.getenv("ICLOUD_CALDAV_URL", "https://caldav.icloud.com")
+
+
+class _TcpSession(caldav.davclient.requests.Session):
+    """iCloud advertises HTTP/3, and niquests then moves to QUIC (UDP), which Docker Desktop's network drops under
+    load: lookups hung until the 10 s timeout (2026-12-26). HTTP/2 over TCP only; only caldav uses niquests here."""
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **{**kwargs, "disable_http3": True})
+
+
+caldav.davclient.requests.Session = _TcpSession
 DEFAULT_CALENDAR = os.getenv("ICLOUD_CALENDAR", "")
 MAX_DAYS = 31
 MAX_EVENTS = 25
