@@ -551,53 +551,57 @@
   #voice.has-brief #standClock .t { font-size: clamp(44px, 6vw, 56px); }
   #voice.has-brief #standClock .d, #voice.has-brief.waiting #standClock .np-card { display: none; }
   /* Cook mode (cook.py): one step at a time, big enough to read from the stove; the clock and captions step aside. */
-  .cook { width: min(560px, 100%); margin-top: 14px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; text-align: left; color: var(--text); }
-  .cook .ck-head { font: 600 11px var(--tight); letter-spacing: .2em; text-transform: uppercase; color: var(--text-muted); }
+  .cook { position: relative; width: min(560px, 100%); margin-top: 14px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; text-align: left; color: var(--text); }
+  .cook .ck-head { font: 500 15px/20px var(--sans); color: var(--text-muted); font-variant-numeric: tabular-nums; }
   .cook .ck-bar { display: flex; align-items: center; gap: 12px; min-width: 0; }
-  /* What she heard, that she's on it, and her answer: in the row above the step, in place of "Step 2 of 8", so the step and
+  /* What she heard, that she's on it, and her answer: in the row above the step, in place of "2 of 8", so the step and
      the buttons never move. Two lines, following her voice. */
-  .cook.own .ck-head { letter-spacing: .08em; }  /* "THURSDAY's version" has to fit on a phone */
-  .cook .ck-dot { flex: none; width: 9px; height: 9px; margin-right: -2px; border-radius: 50%; background: #F07A2B; }
+  .cook .ck-dot { flex: none; width: 9px; height: 9px; margin-right: -2px; border-radius: 50%; background: var(--text); }
   #voice:not([data-state="listening"]):not([data-state="thinking"]):not([data-state="speaking"]) .ck-dot { display: none; }
-  #voice[data-state="listening"] .ck-dot { background: var(--text); animation: ck-breathe 2.4s ease-in-out infinite; }
+  #voice[data-state="listening"] .ck-dot { animation: ck-breathe 2.4s ease-in-out infinite; }
   #voice[data-state="thinking"] .ck-dot { animation: ck-breathe .9s ease-in-out infinite; }
   @keyframes ck-breathe { 0%, 100% { transform: none; opacity: 1; } 50% { transform: scale(.6); opacity: .5; } }
   .cook .ck-mid { position: relative; flex: 1; min-width: 0; height: 30px; display: grid; align-items: center; }
   .cook .ck-head { transition: opacity .2s var(--ease); }
   .cook.saying .ck-head { opacity: 0; }
-  .cook .ck-say { position: absolute; left: 0; right: 0; top: calc(50% - 2px); transform: translateY(-50%); max-height: 40px; margin: 0; overflow: hidden; pointer-events: none;
-    font: 500 15px/20px var(--sans); letter-spacing: -.005em; color: var(--text); opacity: 0; transition: opacity .3s var(--ease); }
+  .cook .ck-say { position: absolute; left: 0; right: 0; top: calc(50% - 2px); transform: translateY(-50%); max-height: 42px; margin: 0; overflow: hidden; pointer-events: none;
+    font: 500 17px/21px var(--sans); letter-spacing: -.005em; color: var(--text); opacity: 0; transition: opacity .3s var(--ease); }
   .cook.saying .ck-say { opacity: 1; }
   .cook .ck-say.heard, .cook .ck-say.status { color: var(--text-muted); }
   .cook .ck-say.heard { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   .cook .ck-say .w { opacity: .38; transition: opacity .2s var(--ease); } .cook .ck-say .w.on { opacity: 1; }
-  #voice.hz .cook .ck-say { font-size: 17px; line-height: 21px; max-height: 42px; }
   /* The way out, on every step, the ingredients and the chat's bar. The first tap asks, the second ends it. */
   .ck-end { position: relative; flex: none; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px 0 9px; border-radius: 15px;
     font: 600 13px var(--sans); color: var(--text-muted); background: color-mix(in srgb, var(--text) 8%, transparent); transition: background .18s var(--ease), color .18s var(--ease); }
   .ck-end::after { content: ""; position: absolute; inset: -8px -6px; }  /* a full-size target for a thumb */
   #voice .ck-end svg, .ck-end svg { width: 12px !important; height: 12px !important; flex: none; display: block; }
   .ck-end.sure { background: var(--text); color: var(--bg); padding: 0 13px; } #voice .ck-end.sure svg, .ck-end.sure svg { display: none; }
-  .cook .ck-dots { display: flex; flex-wrap: wrap; gap: 5px; }
-  .cook .ck-dots i { width: 8px; height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--text) 14%, transparent); }
-  .cook .ck-dots i.done { background: color-mix(in srgb, var(--text) 55%, transparent); }
-  .cook .ck-dots i.on { width: 22px; background: #F07A2B; }
-  .cook .ck-text { font: 500 clamp(20px, 2.6vw, 26px)/1.28 var(--sans); letter-spacing: -.015em; }
+  .cook .ck-line { height: 3px; border-radius: 2px; overflow: hidden; background: color-mix(in srgb, var(--text) 14%, transparent); }
+  .cook .ck-line i { display: block; height: 100%; border-radius: 2px; background: var(--text); }
+  .cook .ck-text { font: 400 clamp(24px, 3.4vw, 32px)/1.24 var(--serif); }
   /* What she changed on this step for him (cook_adjust); the recipe's own words stay above it. */
-  .cook .ck-note { margin: 0; display: flex; align-items: flex-start; gap: 8px; font: 500 15px/20px var(--sans); color: var(--text); }
-  #voice .cook .ck-note svg { flex: none; width: 16px !important; height: 16px !important; margin-top: 2px; display: block; color: #F07A2B; }
-  #voice.hz .cook .ck-note { font-size: 17px; line-height: 21px; }
-  .cook .ck-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .cook .ck-note { margin: 0; display: flex; align-items: flex-start; gap: 8px; font: 500 17px/21px var(--sans); color: var(--text); }
+  #voice .cook .ck-note svg { flex: none; width: 16px !important; height: 16px !important; margin-top: 2px; display: block; color: var(--text-muted); }
   .cook .ck-chips:empty { display: none; }
   .cook .ck-head { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .cook .ck-list { flex: 1 1 240px; margin: 0; align-self: center; font: 500 15px/1.45 var(--sans); color: var(--text-muted); }
-  .cook.long .ck-text { font-size: clamp(18px, 2.2vw, 23px); }
+  .cook .ck-list { margin: 0; font: 400 16px/1.45 var(--sans); color: var(--text-body); }  /* amounts are read, not tapped */
+  .cook.long .ck-text { font-size: clamp(22px, 2.6vw, 28px); }
   #voice.hz .cook.long .ck-text { font-size: clamp(22px, 2.6vw, 28px); }
-  .cook .ck-chips span, .cook .ck-chips button { height: 32px; padding: 0 12px; border-radius: 16px; display: inline-flex; align-items: center;
-    font: 500 13.5px var(--sans); background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
-  .cook .ck-chips button { background: #F07A2B; color: #16150F; font-weight: 600; }
-  .cook .ck-chips button.running { gap: 8px; padding-left: 7px !important; background: color-mix(in srgb, #F07A2B 16%, transparent); color: var(--text); opacity: 1; cursor: default; }
-  .cook .ck-chips .running b { font: inherit; font-weight: 600; font-variant-numeric: tabular-nums; }
+  /* The buttons: Next is the one solid button, Back and the ingredients are quiet, and orange means time (the step's timer).
+     ".open" makes these win over the app's stand script, which sizes every button alike. */
+  #voice.open .cook .ck-foot button { height: 44px; min-width: 44px; padding: 0 12px; border-radius: 22px; font: 500 15px var(--sans); color: var(--text-muted); background: none;
+    display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; }
+  #voice.open .cook .ck-foot button:active { color: var(--text); }
+  #voice.open .cook .ck-foot button.go { height: 48px; border-radius: 24px; padding: 0 28px; font: 600 16px var(--sans); background: var(--inverse-bg); color: var(--inverse-text); }
+  #voice.open .cook:not(.prep) .ck-foot button.go { height: 52px; border-radius: 26px; padding: 0 34px; font-size: 17px; }
+  #voice.open .cook .ck-foot button.ck-start { flex: none; gap: 8px; padding: 0 16px 0 13px; color: var(--text); box-shadow: inset 0 0 0 1.5px #F07A2B; font-variant-numeric: tabular-nums; }
+  #voice .cook .ck-start > svg.ck-play { width: 13px !important; height: 13px !important; flex: none; color: #F07A2B; }
+  #voice.open .cook .ck-foot button.ck-start.running { padding-left: 8px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 18%, transparent); opacity: 1; cursor: default; }
+  .cook .ck-start b { font: inherit; }
+  #voice.open .cook .ck-foot .ck-start.over:has(~ .ck-tm.done) { display: none; }  /* "Chili is done" says it already */
+  /* A finished timer asks first: Stop is the solid one until it's answered. */
+  #voice.open .cook .ck-foot .ck-tm .tm-add, #voice.open .cook .ck-foot:has(.ck-tm.done) button.go { background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text); }
+  #voice.open .cook .ck-foot .ck-tm .tm-stop { background: var(--inverse-bg); color: var(--inverse-text); font-weight: 600; }
   .cook .ck-foot { display: flex; align-items: center; gap: 8px; font: 500 13px var(--sans); color: var(--text-muted); }
   .cook .ck-foot span { flex: 1; min-width: 0; }
   .cook .ck-next { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; }
@@ -609,7 +613,6 @@
   .ck-tm small { font: 500 13px/1.2 var(--sans); color: var(--text-muted); min-width: 0; max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ck-tm.done { flex: 1; } .ck-tm.done div { flex: 1; } .cook .ck-foot .ck-tm:is(.done, :has(div + div)) ~ .ck-peek { display: none; }
   .ck-tm.done b { flex: 1; min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-  .cook .ck-foot .ck-tm .tm-stop { background: var(--text); color: var(--bg); }
   #voice .tm-mini { width: 28px !important; height: 28px !important; flex: none; overflow: visible; display: block; }
   .tm-mini circle, .tm-mini path { fill: none; stroke: #F07A2B; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 100; transform-origin: 14px 14px; }
   .tm-mini .bg { stroke: color-mix(in srgb, var(--text) 14%, transparent); }
@@ -623,13 +626,10 @@
   @keyframes tm-bloom { from { opacity: .85; transform: none; } to { opacity: 0; transform: scale(1.7); } }
   .timers > .tm-mini { display: none; }
   #voice.hz .timers > .tm-mini { display: block; width: 44px !important; height: 44px !important; }
-  .cook .ck-foot button { height: 32px; padding: 0 12px; border-radius: 16px; font: 600 13px var(--sans); color: var(--text);
-    background: color-mix(in srgb, var(--text) 8%, transparent); }
   #voice.hz.cooking:not(.hz-said) #voiceState { display: none; }  /* its hint ran under the Start button */
   .cook .ck-foot .ck-peek { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-  .cook .ck-foot button.go { background: #F07A2B; color: #16150F; }
   .cook .ck-foot button svg { width: 18px; height: 18px; display: block; }
-  @media (max-width: 520px) { .cook:not(.prep) .ck-foot { flex-wrap: wrap; justify-content: flex-end; } .cook:not(.prep) .ck-foot .ck-next { flex: 1 0 100%; } }
+  @media (max-width: 520px) { .cook:not(.prep) .ck-foot { flex-wrap: wrap; justify-content: flex-end; } .cook:not(.prep) .ck-foot .ck-next { flex: 1 0 100%; flex-wrap: wrap; } .cook .ck-start ~ :is(.ck-peek, .ck-tm.done) { flex: 1 0 100%; } }
   /* The ingredients, before the first step: the dish, how many it's for, and a list to tick off. */
   .cook.prep { grid-template: "bar" auto "top" auto "list" minmax(0, 1fr) "foot" auto / minmax(0, 1fr); gap: 14px; }
   .cook.prep .ck-bar { grid-area: bar; }
@@ -639,8 +639,8 @@
   .cook .ck-top.bare > * { grid-column: 1 / -1; }
   .cook .ck-title { font: 400 24px/1.15 var(--serif); }
   .cook .ck-meta { font: 500 13px var(--sans); color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .cook .ck-serve { display: flex; align-items: center; gap: 4px; margin: 2px 0 0 -8px; font: 600 14px var(--sans); }
-  .cook .ck-serve button { width: 36px; height: 36px; border-radius: 18px; font-size: 20px; line-height: 1; color: var(--text); }
+  .cook .ck-serve { display: flex; align-items: center; gap: 2px; margin: 0 0 0 -14px; font: 500 15px var(--sans); }
+  .cook .ck-serve button { width: 44px; height: 44px; border-radius: 22px; font-size: 22px; line-height: 1; color: var(--text); }
   .cook .ck-serve button:disabled { opacity: .3; }
   .cook .ck-ings { grid-area: list; list-style: none; margin: 0; padding: 0; max-height: 38vh; overflow-y: auto; overscroll-behavior: contain;
     -webkit-overflow-scrolling: touch; border-top: 1px solid var(--rule); }
@@ -648,14 +648,11 @@
     font: 500 16px/1.3 var(--sans); color: var(--text); border-bottom: 1px solid var(--rule); }
   #voice .cook .ck-ings svg { flex: none; width: 22px !important; height: 22px !important; display: block; fill: none; }
   .cook .ck-ings circle { stroke: var(--text-faint); stroke-width: 2; transition: fill .18s var(--ease), stroke .18s var(--ease); }
-  .cook .ck-ings path { stroke: #16150F; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 16; stroke-dashoffset: 16; transition: stroke-dashoffset .22s var(--ease); }
+  .cook .ck-ings path { stroke: var(--bg); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 16; stroke-dashoffset: 16; transition: stroke-dashoffset .22s var(--ease); }
   .cook .ck-ings button { transition: color .2s var(--ease); }
-  /* The line through it is drawn across, over every line of a long one. */
-  .cook .ck-ings span span { background: linear-gradient(currentColor, currentColor) 0 55% / 0 1px no-repeat; transition: background-size .28s var(--ease); }
   .cook .ck-ings [aria-checked="true"] { color: var(--text-faint); }
-  .cook .ck-ings [aria-checked="true"] circle { fill: #F07A2B; stroke: #F07A2B; }
+  .cook .ck-ings [aria-checked="true"] circle { fill: var(--text); stroke: var(--text); }
   .cook .ck-ings [aria-checked="true"] path { stroke-dashoffset: 0; transition-delay: .07s; }
-  .cook .ck-ings [aria-checked="true"] span span { background-size: 100% 1px; }
   .cook .ck-serve > span { min-width: 5.6em; text-align: center; }
   .roll { position: relative; display: inline-block; white-space: pre; } .roll em { display: inline-block; font-style: normal; } .roll i { position: absolute; left: 0; top: 0; font-style: normal; }
   .cook.prep .ck-foot:has(.ck-tm:not([hidden])) { flex-wrap: wrap; }
@@ -667,15 +664,45 @@
   #voice.cooking:not(.hz) .vfig { display: none; }
   #voice.cook-prep:not(.hz) .cook .ck-ings { max-height: calc(100dvh - 514px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); min-height: 132px; }
   #voice.cook-prep:not(.hz) .cook:has(.ck-tm:not([hidden])) .ck-ings { max-height: calc(100dvh - 564px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); min-height: 88px; }
-  @media (max-width: 520px) and (max-height: 700px) { #voice:not(.hz) .cook:not(.prep) { margin-top: 6px; gap: 8px; } }
+  /* Upright, on the stand and in ordinary voice mode alike: the step as large as its length allows, read from the stove, and the buttons down by his thumb,
+     where they stay whatever the step. */
+  @media (orientation: portrait) {
+    #voice.open .cook:not(.prep) { display: flex; flex-direction: column; gap: 16px; box-sizing: border-box; }
+    #voice.hz.open .cook:not(.prep) { padding: calc(env(safe-area-inset-top) + 64px) 0 56px; }
+    #voice.cooking:not(.hz) .cook { flex: 1; min-height: 0; padding-bottom: 24px; box-sizing: border-box; }
+    #voice.cook-prep:not(.hz) .cook.prep .ck-ings { max-height: none !important; min-height: 0; }
+    #voice.open .cook:not(.prep) > * { flex: none; }
+    #voice.open .cook:not(.prep) .ck-text { margin-top: 8px; font-size: min(8.9vw, 4.1vh, 48px); line-height: 1.2; }
+    #voice.open .cook.short .ck-text { font-size: min(10.4vw, 4.9vh, 56px); line-height: 1.16; }
+    #voice.open .cook.long:not(.prep) .ck-text { font-size: min(7.3vw, 3.4vh, 40px); }
+    #voice.open .cook .ck-list { font-size: 18px; }
+    #voice.open .cook:not(.prep) .ck-foot { margin-top: auto; gap: 14px 8px; }
+    #voice.open .cook .ck-peek { font-size: 15px; line-height: 20px; }
+    /* fitCook: a step too long for all of it, with a note and timers, on a small phone. The step and its amounts come first. */
+    #voice.open .cook.tight:not(.prep) { gap: 8px; } #voice.open .cook.tight:not(.prep) .ck-foot { row-gap: 8px; } #voice.open .cook.tight .ck-peek { display: none; }
+    #voice.open .cook.tight:not(.prep) .ck-text { margin-top: 0; font-size: min(6.5vw, 2.9vh, 30px); }
+    #voice.open .cook.tight .ck-list { font-size: 16px; } #voice.open .cook.tight .ck-note { font-size: 15px; line-height: 20px; }
+  }
+  @media (orientation: portrait) and (max-height: 700px) {  /* a small phone: one row at the top while he cooks, and no hint */
+    #voice.cooking:not(.hz) .top .brand, #voice.cooking:not(.hz):not([data-state="error"]) #voiceState { display: none; }
+    #voice.cooking:not(.hz) .top { justify-content: flex-end; } #voice.cooking:not(.hz) .cook { padding-bottom: 14px; }
+  }
+  /* The stand sideways with all a step can hold, a long one with a note: End stays clear of the buttons a touch brings up. */
+  @media (orientation: landscape) and (max-height: 520px) {
+    #voice.hz.open .cook.long:has(.ck-note) { gap: 5px; padding: 62px 0 6px; align-content: start; }
+    #voice.hz.open .cook.long:has(.ck-note) .ck-text { font-size: 18px; } #voice.hz.open .cook.long:has(.ck-note) .ck-foot button.go { height: 44px; }
+    #voice.hz.open .cook.long:has(.ck-note) :is(.ck-note, .ck-list) { font-size: 15px; line-height: 19px; }
+  }
   @media (orientation: landscape) and (max-height: 520px) {  /* the stand sideways: the dish on the left, the list on the right */
     #voice .cook.prep { grid-template: "bar list" auto "top list" minmax(0, 1fr) "foot list" auto / minmax(0, 2fr) minmax(0, 3fr); gap: 10px 24px; }
     #voice.hz .cook.prep { width: min(740px, calc(100vw - 56px)); padding: 20px 0 36px; }
     #voice.hz .cook:not(.prep) { box-sizing: border-box; padding-bottom: 16px; gap: 8px; }
-    #voice .cook.prep .ck-top { grid-template-columns: minmax(0, 1fr); gap: 6px; }
-    #voice .cook.prep .ck-top > * { grid-column: 1; grid-row: auto; }
+    .cook .ck-start:has(~ .ck-tm:not([hidden])) ~ .ck-peek { display: none; }  /* one row: what's timed comes first */
+    #voice.open .cook:not(.prep) .ck-foot:has(.ck-tm.done):has(.ck-start:not(.over)) > button:not(.go) { display: none; }  /* room to say which timer ended */
+    #voice .cook.prep .ck-top { display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
+    #voice .cook.prep .ck-top > * { flex: none; }
     #voice .cook.prep .ck-tm.done { flex-wrap: wrap; gap: 8px; } #voice .cook.prep .ck-tm.done div { flex: 1 0 100%; }
-    #voice .cook.prep .ck-photo { width: 100%; height: clamp(64px, 27vh, 120px); }
+    #voice .cook.prep .ck-photo { width: 100%; flex: 0 1 clamp(64px, 27vh, 120px); height: auto; min-height: 0; margin-bottom: 8px; }  /* it gives way, never the title */
     #voice .cook.prep .ck-title { font-size: 21px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
     #voice .cook.prep .ck-foot span { display: none; }
     #voice .cook.prep:has(.ck-tm:not([hidden])) .ck-photo { display: none; }
@@ -745,7 +772,7 @@
     #voice #standClock .np-card { margin-left: 0; width: min(360px, 100%); }
     #voice .brief { margin-left: 0; }
     #voice .cook { grid-column: 2; grid-row: 2 / 7; margin: 0; align-self: center; gap: 10px; }
-    #voice .cook .ck-text { font-size: clamp(19px, 2.3vw, 23px); }
+    #voice:not(.hz) .cook .ck-text { font-size: clamp(22px, 2.9vw, 27px); } #voice:not(.hz) .cook.long .ck-text { font-size: 20px; }
     #voice.cooking #voiceState { display: none; }
     #voice .alarm-ring { grid-column: 2; grid-row: 6; margin-top: 12px; }
     #voice.stand:not(.waiting) #standClock { grid-row: 6; }
@@ -4363,8 +4390,9 @@ function drawStepTimer(chip, t) {
   const how = t ? t.id + !!t.done : "";
   if (chip.dataset.how !== how) {
     const seen = chip.dataset.how != null; chip.dataset.how = how;
-    chip.classList.toggle("running", !!t); chip.disabled = !!t;
-    chip.replaceChildren(...(t ? [timerMark(t), tmNode("b", "", t.done ? "Done" : "")] : [`▶ ${chip.dataset.length} timer`]));
+    chip.classList.toggle("running", !!t); chip.classList.toggle("over", !!t?.done); chip.disabled = !!t;
+    if (t) chip.replaceChildren(timerMark(t), tmNode("b", "", t.done ? "Done" : ""));
+    else { chip.innerHTML = '<svg class="ck-play" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><path d="M2.5 1.2v9.6L11 6z"/></svg>'; chip.append(`${chip.dataset.length} timer`); }
     if (seen) glide(chip, [{ opacity: 0, transform: "scale(.94)" }, { opacity: 1, transform: "none" }], 240);
   }
   if (!t) return chip.removeAttribute("aria-label");
@@ -4382,6 +4410,13 @@ async function askStepTimer() {
     if (Ck.s === was && s.active && s.title === was.title) { was.timers = s.timers; drawCookTimers(); }
   } catch {}
 }
+// Upright, a step that runs past the card's end gets the tighter look, so Next never slides under the mic.
+function fitCook() {
+  const box = $("cook"), foot = box.querySelector(".ck-foot");
+  box.classList.remove("tight");
+  if (foot?.offsetHeight && !Ck.s?.prep && foot.offsetTop + foot.offsetHeight > box.clientHeight - parseFloat(getComputedStyle(box).paddingBottom) + 1) box.classList.add("tight");
+}
+new ResizeObserver(fitCook).observe($("cook"));  // the stand makes room for the card just after it opens, and when turned
 // In cook mode: up to two running, or the one that just finished with +1 min and Stop. Only the times change each second.
 function drawCookTimers() {
   const box = $("cook").querySelector(".ck-tm");
@@ -4390,6 +4425,7 @@ function drawCookTimers() {
   const chip = $("cook").querySelector(".ck-start"), all = shownTimers(), own = chip && all.find((t) => t.id === Ck.s?.timers?.[Ck.s.index]);
   if (chip) drawStepTimer(chip, own);
   const done = all.find((t) => t.done), list = done ? [done] : all.filter((t) => t !== own).slice(0, 2), key = list.map((t) => t.id + !!t.done).join();
+  let refit = false;
   box.hidden = !list.length; box.classList.toggle("done", !!done);
   if (box.dataset.key !== key) {
     const fresh = box.dataset.key != null; box.dataset.key = key;
@@ -4399,6 +4435,7 @@ function drawCookTimers() {
       return row;
     }));
     if (done) for (const [cls, text] of [["tm-add", "+1 min"], ["tm-stop", "Stop"]]) { const b = tmNode("button", cls, text); b.type = "button"; b.dataset.id = done.id; box.append(b); }
+    refit = fresh;
     if (fresh && list.length) glide(box, [{ opacity: 0, transform: "scale(.94)" }, { opacity: 1, transform: "none" }], 240);
   }
   const now = (Date.now() + Tm.skew) / 1000;
@@ -4408,6 +4445,7 @@ function drawCookTimers() {
     row.querySelector("b").textContent = fmtLeft(left);
     row.querySelector(".fg").style.strokeDashoffset = (100 * (1 - Math.min(1, left / t.total))).toFixed(2);
   });
+  if (refit) fitCook();  // once the times are in: they decide what wraps
 }
 function drawTimers() {
   drawCookTimers();
@@ -4563,12 +4601,11 @@ function drawCook() {
   box.classList.toggle("prep", !!c.prep); box.classList.toggle("own", !!c.own); $("voice").classList.toggle("cook-prep", !!c.prep);
   drawCookBar(bar, c, c.prep ? "ingredients" : `step ${c.index + 1} of ${n}`);
   if (c.prep) return drawIngredients(box, c, foot, btn, go);
-  const dots = tmNode("div", "ck-dots");
-  c.steps.forEach((_, i) => dots.append(tmNode("i", i < c.index ? "done" : i === c.index ? "on" : "")));
+  const line = tmNode("div", "ck-line"), done = tmNode("i"); done.style.width = `${(100 * (c.index + 1) / n).toFixed(2)}%`; line.append(done);
   const chips = tmNode("div", "ck-chips");
-  const needs = step.needs ? step.needs.split(" · ") : [];  // three or more as one line: chips pushed Next off the stand
-  chips.append(...(c.scaled || needs.length > 2 ? [tmNode("p", "ck-list", [c.scaled, step.needs].filter(Boolean).join(" "))] : needs.map((x) => tmNode("span", "", x))));
-  box.classList.toggle("long", step.text.length > 150);
+  if (c.scaled || step.needs) chips.append(tmNode("p", "ck-list", [c.scaled, step.needs].filter(Boolean).join(" ")));
+  box.classList.toggle("long", step.text.length > 150); box.classList.toggle("short", step.text.length <= 60);
+  const next = tmNode("div", "ck-next");
   if (step.minutes) {
     const t = tmNode("button", "ck-start");
     t.type = "button"; t.dataset.length = fmtLeft(step.minutes * 60);
@@ -4578,34 +4615,36 @@ function drawCook() {
       call("/api/cook/timer", { method: "POST" }).then((ev) => { if (Ck.s && ev.cook) Ck.s.timers = ev.cook.timers; setTimers(ev); t.disabled = t.classList.contains("running"); })
         .catch((err) => { t.disabled = false; ckTell(err.message); });
     };
-    chips.append(t);
+    next.append(t);
   }
   const list = btn("", go("ingredients"));
   list.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg>';
   list.setAttribute("aria-label", "Ingredients");
-  const next = tmNode("div", "ck-next");
+  const on = c.index < n - 1 ? btn("Next", go("next")) : btn("Done", () => cookCall("/api/cook", { method: "DELETE" }));
+  on.className = "go";
   next.append(tmNode("div", "ck-tm"), tmNode("span", "ck-peek", c.index < n - 1 ? `Next: ${c.steps[c.index + 1].text}` : "Last step. Say “I’m done” when you’re finished"));
   foot.append(next,
     ...(c.ingredients?.length ? [list] : []), ...(c.index > 0 ? [btn("Back", go("back"))] : []),
-    c.index < n - 1 ? btn("Next", go("next")) : btn("Done", () => cookCall("/api/cook", { method: "DELETE" })));
-  box.append(ckBar(`Step ${c.index + 1} of ${n} · ${c.own ? `THURSDAY’s version · ${c.title} · not from the web` : `${c.title}${c.source ? ` · ${c.source}` : ""}`}`), dots, tmNode("div", "ck-text", step.text), chips, foot);
+    on);
+  // The dish and its site are on the ingredients screen; here only that it's hers, or the dish when there is no such screen.
+  box.append(ckBar([`${c.index + 1} of ${n}`, c.own ? "THURSDAY’s version" : c.ingredients?.length ? "" : c.title].filter(Boolean).join(" · ")), line, tmNode("div", "ck-text", step.text), chips, foot);
   if (now.note) {
     const p = tmNode("p", "ck-note"); p.innerHTML = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2 5h5M11 5h3M2 11h3M9 11h5"/><circle cx="9" cy="5" r="2"/><circle cx="7" cy="11" r="2"/></svg>';
     p.append(tmNode("span", "", now.note)); chips.before(p);
     if (same && was.index === now.index && was.note !== now.note) glide(p, [{ opacity: 0, transform: "translateY(-6px)" }, { opacity: 1, transform: "none" }], 280);
   }
-  drawCookTimers();
+  drawCookTimers(); fitCook();
   if (from) slideStep(box, from, c.index - was.index);
   else if (!same || was.prep) for (const el of box.children) glide(el, [{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }], 260);
 }
 // Between steps: "next" comes in from the right and "back" from the left, so he sees from across the kitchen which way it
-// went. What stays (the dots, the buttons) glides to where the new step's length puts it.
-const STAYS = [".ck-bar", ".ck-dots", ".ck-foot"];
+// went. What stays (the line, the buttons) glides to where the new step's length puts it.
+const STAYS = [".ck-bar", ".ck-line", ".ck-foot"];
 function stepPlaces(box) {
   if (calm.matches || !box.offsetWidth || !box.querySelector(".ck-text")) return null;
   const text = box.querySelector(".ck-text");
   return { tops: STAYS.map((s) => box.querySelector(s).offsetTop), text, at: { left: text.offsetLeft, top: text.offsetTop, width: text.offsetWidth },
-           font: getComputedStyle(text).font, dot: box.querySelector(".ck-dots .on")?.offsetWidth };
+           font: getComputedStyle(text).font, line: box.querySelector(".ck-line i").style.width };
 }
 function slideStep(box, from, by) {
   STAYS.forEach((s, i) => {
@@ -4621,13 +4660,9 @@ function slideStep(box, from, by) {
   const comes = [{ opacity: 0, transform: `translateX(${36 * way}px)` }, { opacity: 1, transform: "none" }];
   glide(box.querySelector(".ck-text:not(.ck-old)"), comes, 270, { delay: 90, fill: "backwards" });
   for (const s of [".ck-note", ".ck-chips"]) glide(box.querySelector(s), comes, 270, { delay: 120, fill: "backwards" });
-  glide(box.querySelector(".ck-peek"), [{ opacity: 0 }, { opacity: 1 }], 240);
-  const dots = box.querySelector(".ck-dots").children, i = [...dots].findIndex((d) => d.classList.contains("on"));
-  const small = dots.length > 1 ? dots[i ? 0 : 1].offsetWidth : 0;
-  if (small && from.dot) {
-    glide(dots[i], [{ width: `${small}px` }, { width: `${from.dot}px` }], 280);
-    glide(dots[i - by], [{ width: `${from.dot}px` }, { width: `${small}px` }], 280);
-  }
+  for (const s of [".ck-peek", ".ck-start"]) { const el = box.querySelector(s); if (el) glide(el, [{ opacity: 0 }, { opacity: 1 }], 240); }
+  const done = box.querySelector(".ck-line i");
+  glide(done, [{ width: from.line }, { width: done.style.width }], 280);
 }
 // New text where only the amount differs ("500 g beef" to "1000 g beef"): the amount rolls, up for more.
 function roll(el, text, up) {
@@ -4689,7 +4724,7 @@ function drawIngredients(box, c, foot, btn, go) {
     li.append(b); list.append(li);
   });
   const start = btn(c.index ? `Back to step ${c.index + 1}` : "Start cooking", go("next")); start.className = "go";
-  foot.append(tmNode("div", "ck-tm"), tmNode("span", "", "Say “ready” when you have it all"), start);
+  foot.append(tmNode("div", "ck-tm"), tmNode("span", "", "Or say “ready”"), start);
   box.append(ckBar("Ingredients"), top, list, foot);
   updateIngredients(box, c); drawCookTimers();
   if (Ck.listOf === c.url) list.scrollTop = Ck.at || 0;

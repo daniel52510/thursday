@@ -293,6 +293,10 @@ Mobile voice screen: mark + location readout (`KITCHEN · SAT 02`), speaking fig
 live caption in Newsreader 25px (spoken words `--text`, upcoming words `--rule-strong`),
 "You said" in mono, controls: keyboard (to chat) · 76px interrupt · end.
 
+**Cook mode** (2026-12-26): amounts are plain text, one solid button (`--inverse-bg`: Start, Next, Done, or Stop once a
+timer ends), Back and the ingredients as quiet labels. `--stripe-orange` means time and nothing else. The top line is "2 of 8" and one thin progress line; upright, the step is as
+large as its length allows and the buttons stay at the bottom.
+
 ### Chat mode
 Sidebar 280px (`--surface`): new conversation, Today / Missions / This week, user chip
 with role. Thread max-width 760px. User messages: `--surface` bubble, radius 14/14/4/14.
