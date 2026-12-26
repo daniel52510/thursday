@@ -7,12 +7,14 @@ public struct DJSet: Equatable, Sendable {
     public var title = "", artist = "", art = ""
     public var next = ""
     public var mixing = false
+    public var error = ""  // what the server last couldn't do, for the log
     var mixLeft: Double?  // seconds until the next song has it
 
     /// nil when it isn't the DJ's answer at all.
     public init?(_ json: [String: Any]) {
         guard let on = json["on"] as? Bool else { return nil }
         self.on = on
+        error = json["error"] as? String ?? ""
         guard on else { return }
         let now = json["playing"] as? [String: Any]
         (title, artist) = Self.name(json["playing"])

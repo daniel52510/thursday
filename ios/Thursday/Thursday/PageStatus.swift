@@ -53,7 +53,12 @@ final class PageStatus {
     func load() {
         retry?.cancel()
         trying = true
-        web?.load(URLRequest(url: home, timeoutInterval: patience))
+        // Always asks whether the page has changed. Left to itself iOS reused its copy for a tenth of the page's age without
+        // asking, so a new version didn't show until a later launch (DJ mode, 2026-12-26).
+        // (The header, not reloadRevalidatingCacheData: that one fetches the whole page again even when it's the same.)
+        var request = URLRequest(url: home, timeoutInterval: patience)
+        request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+        web?.load(request)
     }
 
     /// Try now, or the app came to the front: only when something's wrong and no try is running.

@@ -278,6 +278,7 @@ check(djSet(#"{"on":true,"playing":{"title":"A"},"next":null,"queue":[{"title":"
 let oldSet = djSet(#"{"on":true,"playing":"Mira Holt - Rain - Live","next":"Ode - Marble"}"#)!
 check(oldSet.title == "Rain - Live" && oldSet.artist == "Mira Holt" && oldSet.next == "Marble", "songs as text, from an older server")
 check(djSet(#"{"on":true,"playing":null}"#)!.song.isEmpty && djSet(#"{"on":false,"playing":{"title":"A"}}"#)!.title.isEmpty, "getting ready, and over: no song")
+check(djSet(#"{"on":false,"error":"abc: refused"}"#)!.error == "abc: refused" && playingSet.error.isEmpty, "why a set ended, for the log")
 check(djSet(#"{"detail":"Not Found"}"#) == nil, "not the DJ's answer")
 
 print(failures == 0 ? "ALL \(passes) CHECKS PASSED" : "\(failures) FAILED, \(passes) passed")

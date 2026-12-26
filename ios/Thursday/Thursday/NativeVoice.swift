@@ -486,7 +486,7 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
         missed = 0
         lastSet = set
         guard set.on else {
-            VoiceLog.write("card: the DJ set is over")
+            VoiceLog.write("card: the DJ set is over\(set.error.isEmpty ? "" : ", last error: \(set.error.prefix(160))")")
             phone.mixed = false
             live.stand(dj: false, next: "", mixing: false)
             await refreshStand(noSet: true)
@@ -501,6 +501,7 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
 
     private func endSet() async {
         setTask?.cancel(); setTask = nil
+        VoiceLog.write("card: he ended the DJ set")
         phone.setEnded()
         phone.mixed = false
         live.stand(song: "", playing: false, art: "", dj: false, next: "", mixing: false)
