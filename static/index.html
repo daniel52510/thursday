@@ -1975,6 +1975,7 @@
     <div id="djVibeBox" hidden>
       <div class="dj-label">Let her pick</div>
       <div class="dj-vibes" id="djVibes"></div>
+      <form class="dj-say" id="djAskForm"><input type="text" id="djAsk" maxlength="120" placeholder="Describe it: early 2000s rock" autocomplete="off" enterkeyhint="go" aria-label="Describe the set you want"><button type="submit" id="djAskGo" aria-label="Start this set" disabled><svg><use href="#i-up"/></svg></button></form>
     </div>
     <div class="dj-label" id="djPickLabel">Pick the songs</div>
     <div id="djFind">
@@ -3220,7 +3221,7 @@ async function loadDj() {
   if (DJ.ended && (!DJ.st.on || now - DJ.ended > 8000)) DJ.ended = 0;
   if (DJ.starting) {
     // An error in the first seconds can be the last set's.
-    if (DJ.st.on && djSong(DJ.st.playing)) DJ.starting = 0;
+    if (DJ.st.on && djSong(DJ.st.playing)) { DJ.starting = 0; $("djAsk").value = ""; $("djAskGo").disabled = true; }
     else if (!DJ.busy && !DJ.st.on && ((DJ.st.error && now - DJ.starting > 3000) || now - DJ.starting > 120000)) {
       DJ.starting = 0;
       djText("djNote", String(DJ.st.error || "The set didn't start. Try again."));
@@ -3515,6 +3516,15 @@ for (const [label, vibe] of DJ_VIBES) {
   b.onclick = () => djBegin("/api/dj/start", { vibe });
   $("djVibes").append(b);
 }
+// His own words for a set ("70s late night"): sent whole, THURSDAY works out the songs. They stay in the box until it plays.
+$("djAsk").oninput = () => { $("djAskGo").disabled = !$("djAsk").value.trim(); };
+$("djAskForm").onsubmit = (e) => {
+  e.preventDefault();
+  const vibe = $("djAsk").value.trim().replace(/\s+/g, " ");
+  if (!vibe) return;
+  $("djAsk").blur();
+  djBegin("/api/dj/start", { vibe });
+};
 $("djGo").onclick = () => { if (DJ.picks.length) djBegin("/api/dj/play", { songs: DJ.picks.map((p) => p.id) }); };
 $("djEnd").onclick = async () => {
   if (DJ.ending) return;

@@ -306,7 +306,7 @@ hairlines `#E4DFD4`; dark `#1B1A18` with ivory. One accent, clay `#D97757`, for 
 white (5.3:1). Song titles and her lines in Newsreader, controls in Inter, tabular numbers. Hairlines, no cards or shadows; fades of 250 ms. Two decks:
 Now on the left, Next on the right, the crossfader under both covers. The knob is grey while one song plays and clay during a mix, and moves with the
 mix itself; the bass line below it changes sides at the middle. The beat is a 2px clay line round the playing cover that fades between beats, every other
-beat above 130 BPM; none with reduced motion. Her reason in italic Newsreader 19. Slow to change, never a flash. Under the decks: Steer her (three
+beat above 130 BPM; none with reduced motion. Her reason in italic Newsreader 19. Slow to change, never a flash. To start: vibe pills with one line under them to describe a set in his own words. Under the decks: Steer her (three
 pills and a line for his own words; only in a set she picks), Up next with his requests marked and an X on each row, and Add a song. Skip song and End
 set stay at the bottom, both outlined. What he does shows at once, and a short line says what came of it. On the lock screen card the music row keeps its
 two lines: song and artist, then "Next: …" or "Mixing into …". Its pause becomes End set (a stop square), since a set can't be paused; no clay there. For the
