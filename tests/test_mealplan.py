@@ -71,7 +71,8 @@ def test_meal_numbers_come_from_the_ingredients_not_the_model():
 
 def test_a_day_is_planned_to_its_numbers_and_replanned_once_if_off(monkeypatch):
     calls = []
-    day = datetime(2026, 11, 13, 12, tzinfo=food._now().tzinfo)          # Friday: a lifting day, red meat
+    now = food._now()  # a Friday still ahead (a lifting day, red meat): days already past go by what he did (coach)
+    day = (now + timedelta(days=(4 - now.weekday()) % 7 or 7)).replace(hour=12, minute=0, second=0, microsecond=0)
     want = food.plan_today(day)["kcal"]
 
     def llm(prompt):

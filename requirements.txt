@@ -10,6 +10,7 @@ httpx==0.28.1
 requests==2.34.2
 # YouTube Music search and radio, signed out (music.py)
 ytmusicapi==1.12.3
+yt-dlp==2026.12.12  # DJ mode only (dj.py): a song's audio for the decks; YouTube changes break it, update every few weeks
 numpy==2.4.2
 onnxruntime==1.31.0
 tzdata==2025.3
