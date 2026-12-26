@@ -855,11 +855,13 @@ async def music_browse_api(user: dict = Depends(admin_only)):
 
 
 @app.get("/api/music/stream")
-async def music_stream_api(app: bool = False, user: dict = Depends(admin_only)):
+async def music_stream_api(app: bool = False, kbps: int | None = Query(default=None, ge=32, le=320),
+                           user: dict = Depends(admin_only)):
     """The Mac's music as a live MP3 stream, for "This iPhone" (music.phone_stream). No length, no ranges: radio.
-    app=1 is the iPhone app, which lowers its own copy under her (music.duck)."""
+    app=1 is the iPhone app, which lowers its own copy under her (music.duck). kbps: 96 on cellular (data saver),
+    160 when not given (music.PHONE_KBPS)."""
     import music
-    return StreamingResponse(music.phone_stream(app), media_type="audio/mpeg",
+    return StreamingResponse(music.phone_stream(app, kbps), media_type="audio/mpeg",
                              headers={"Cache-Control": "no-store", "Accept-Ranges": "none", "X-Content-Type-Options": "nosniff"})
 
 

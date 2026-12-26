@@ -244,6 +244,7 @@ def dj_tool(args: dict):
                 "plays_on": {"satellite": "the speaker", "phone": "his iPhone", "mac": "the Mac"}[s["output"]]}
     try:
         if action == "start":
+            music._follow_origin()  # the device he asked from, like music_play: from his phone away from home, his phone
             on_loop(live.start(str(args.get("vibe") or "party")))
             return ToolResult(ok=True, tool_name="dj", data={"started": True, **now()})
         if not live.on:

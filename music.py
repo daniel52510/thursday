@@ -266,6 +266,10 @@ TAP_RATE = 24000  # the satellites' player rate: what they (and a phone on the s
 # 12 kHz). A tap that says nothing is the old one, 24 kHz mono.
 TAP_FORMAT = {"rate": TAP_RATE, "channels": 1}
 PHONE_TICK_S = 0.02
+# Its bitrate (2026-12-26): 256 kbps was 115 MB an hour on cellular, for songs YouTube serves at ~130 kbps (more bits
+# than the source has add nothing). 160 sounds the same; the app asks for 96 on cellular ("data saver", ~43 MB/h).
+PHONE_KBPS = 160
+PHONE_KBPS_ALLOWED = (64, 96, 128, 160, 192)
 _phone_listeners: list[bytearray] = []  # one buffer per phone (bytearrays aren't hashable: a list)
 _mac_listeners: list[bytearray] = []    # DJ mode on the Mac Studio's speakers (mac/dj_player, /api/dj/mac-feed)
 
@@ -309,7 +313,14 @@ class _Pacer:
         return chunk
 
 
-async def phone_stream(app: bool = False):
+def phone_kbps(asked: int | None) -> int:
+    """The bitrate a phone asked for, to the nearest allowed (PHONE_KBPS when it didn't ask)."""
+    if not asked:
+        return PHONE_KBPS
+    return min(PHONE_KBPS_ALLOWED, key=lambda k: abs(k - asked))
+
+
+async def phone_stream(app: bool = False, kbps: int | None = None):
     """MP3 bytes for GET /api/music/stream, live, for as long as the phone listens."""
     buf = bytearray()
     _phone_listeners.append(buf)
@@ -318,7 +329,7 @@ async def phone_stream(app: bool = False):
         # No probing: the format is given, and ffmpeg's default look at the input held the first bytes back 4.3 s.
         "ffmpeg", "-hide_banner", "-loglevel", "error", "-probesize", "32", "-analyzeduration", "0", "-fflags", "nobuffer",
         "-f", "s16le", "-ar", str(rate), "-ac", str(channels), "-i", "pipe:0",
-        "-codec:a", "libmp3lame", "-b:a", "256k", "-ar", "48000", "-ac", "2", "-f", "mp3", "-flush_packets", "1", "pipe:1",
+        "-codec:a", "libmp3lame", "-b:a", f"{phone_kbps(kbps)}k", "-ar", "48000", "-ac", "2", "-f", "mp3", "-flush_packets", "1", "pipe:1",
         stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
     pacer = _Pacer("the MP3 stream", rate, channels)
 
@@ -333,7 +344,7 @@ async def phone_stream(app: bool = False):
             await asyncio.sleep(PHONE_TICK_S)
 
     feeder = asyncio.create_task(feed())
-    logger.info("music: a phone is listening (%d)", len(_phone_listeners))
+    logger.info("music: a phone is listening (%d, %d kbps)", len(_phone_listeners), phone_kbps(kbps))
     try:
         while True:
             data = await proc.stdout.read(4096)
@@ -388,7 +399,7 @@ async def _hls_start() -> None:
     proc = await asyncio.create_subprocess_exec(
         "ffmpeg", "-hide_banner", "-loglevel", "error", "-probesize", "32", "-analyzeduration", "0", "-fflags", "nobuffer",
         "-f", "s16le", "-ar", str(rate), "-ac", str(channels), "-i", "pipe:0",
-        "-c:a", "aac", "-b:a", "256k", "-ar", "48000", "-ac", "2",
+        "-c:a", "aac", "-b:a", f"{PHONE_KBPS}k", "-ar", "48000", "-ac", "2",
         "-f", "hls", "-hls_time", str(HLS_SEGMENT_S), "-hls_list_size", "6",
         "-hls_flags", "delete_segments+independent_segments+omit_endlist",
         "-hls_segment_filename", os.path.join(HLS_DIR, "s%06d.ts"), os.path.join(HLS_DIR, "index.m3u8"),
