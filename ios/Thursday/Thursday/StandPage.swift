@@ -167,6 +167,8 @@ enum StandPage {
             #voice.hz.hz-music.waiting .np-card button { grid-row: 2; position: relative; left: 12px; }
             #voice.hz.hz-music.waiting .hz-moons { position: absolute; right: max(74px, calc(env(safe-area-inset-right) + 15px)); top: calc(17vh + min(9vw, 19.4vh) + 12px); display: grid; justify-items: end; }
             #voice.hz.hz-music.waiting .alarm-chip, #voice.hz.hz-music.waiting .timers { position: absolute; right: 0; top: calc(var(--hz-clock) + 6px); flex-wrap: wrap; justify-content: flex-end; }
+            #voice.hz.hz-music.waiting .timers { top: calc(var(--hz-clock) + 50px); }
+            #voice.hz.hz-music.waiting:has(.hz-moon + .hz-moon) .timers { top: calc(var(--hz-clock) + 82px); }
             #voice.hz.hz-day { --hz-clock: min(17vw, 36vh); }
             #voice.hz .alarm-ring { top: calc(var(--hz-top) - 70px); gap: min(220px, 26vw); }
             #voice.hz #voiceHeard { top: calc(var(--hz-words) + var(--hz-say) * .8); }
@@ -183,14 +185,15 @@ enum StandPage {
             #voice.hz.hz-music.waiting .np-c-meta { justify-items: center; text-align: center; width: 100%; }
             #voice.hz.hz-music.waiting .np-c-prev { grid-column: 2; } #voice.hz.hz-music.waiting .np-c-play { grid-column: 3; } #voice.hz.hz-music.waiting .np-c-next { grid-column: 4; }
             #voice.hz.hz-music.waiting .hz-moons { position: absolute; left: 0; right: 0; top: calc(max(9vh, env(safe-area-inset-top) + 12px) + min(22vw, 12vh) + 10px); display: flex; justify-content: center; gap: 22px; }
-            #voice.hz.hz-music.waiting.hz-asking #standClock .np-card { margin-top: 12px; }
+            #voice.hz.hz-music.waiting.hz-asking #standClock .np-card { margin-top: 12px; width: min(74vw, 38vh - 20px); }
+            #voice.hz.hz-music.waiting .timers { margin-top: 46px; }
             #voice.hz .alarm-ring { top: auto; bottom: calc(100% - var(--hz-top) + 40px); gap: 12px; flex-wrap: wrap; }
             #voice.hz .alarm-ring button { width: min(42vw, 200px); }
             #voice.hz .cook { padding-top: env(safe-area-inset-top); }
           }
           #voice.hz.hz-music.waiting .hz-moon { position: static; transform: none; min-width: 0; min-height: 32px; padding: 4px 0; display: flex; gap: 8px; align-items: center; }
           #voice.hz.hz-music.waiting .hz-moon b { max-width: 104px; }
-          #voice.hz.hz-music.waiting.hz-asking .hz-moons { display: none; }`;
+          #voice.hz.hz-music.waiting.hz-asking:not(:has(.tm-btns)) .hz-moons { display: none; }`;  // a finished timer keeps its name: its buttons go under it
         document.head.append(css);
 
         const root = $("voice"), clock = $("standClock").querySelector(".t");

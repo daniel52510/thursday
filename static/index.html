@@ -1255,7 +1255,7 @@
     .msg.assistant > .mark { display: none; }
     .actions { opacity: 1; }
     /* Windows are bottom sheets: slide up, a grab handle, drag down to close. */
-    dialog.alarms, dialog.alarms.music, dialog.settings {
+    dialog.alarms, dialog.alarms.music, dialog.alarms.email, dialog.settings {
       width: 100%; max-width: 100%; margin: auto 0 0; max-height: calc(100dvh - env(safe-area-inset-top) - 10px);
       border: 0; border-radius: 26px 26px 0 0; padding: 10px 18px calc(18px + env(safe-area-inset-bottom));
       box-shadow: 0 -10px 40px rgba(0,0,0,.3); overscroll-behavior: none;
@@ -1665,7 +1665,7 @@
             <tr><td>Your home network, the Mac, the satellite</td><td class="mono">Blocked by design</td></tr>
             <tr><td>Adding events to your calendar</td><td class="mono">Asks first · each one</td></tr>
             <tr><td>Sending messages, phone calls</td><td class="mono">Not granted · planned, asks first</td></tr>
-            <tr><td>Purchases, logins, deleting data, his own settings</td><td class="mono">Never</td></tr>
+            <tr><td>Purchases, logins, deleting data, her own settings</td><td class="mono">Never</td></tr>
           </tbody>
         </table>
         <table class="ag-table" id="agActivity">
@@ -1820,7 +1820,7 @@
 <dialog id="emailDialog" class="alarms email">
   <div class="alarms-head"><h2>Email</h2><button class="icon-btn" id="emailClose" aria-label="Close"><svg><use href="#i-x"/></svg></button></div>
   <div class="em-sec"><h3>Questions from THURSDAY</h3><div id="emAsks"></div></div>
-  <div class="em-sec"><h3>Conversations</h3><p class="em-hint">Emails he's following up for you. Say "email Sam and find a time for lunch" to start one.</p><div id="emThreads"></div></div>
+  <div class="em-sec"><h3>Conversations</h3><p class="em-hint">Emails she's following up for you. Say "email Sam and find a time for lunch" to start one.</p><div id="emThreads"></div></div>
   <div class="em-sec"><h3>Sent <small id="emSentCount"></small></h3><div id="emSent"></div></div>
 </dialog>
 
@@ -1832,7 +1832,7 @@
     <div class="fd-bars" id="fdBars"></div>
     <p class="fd-fuel" id="fdFuel"></p>
     <form class="fd-add" id="fdAdd"><input id="fdText" maxlength="400" placeholder="What did you eat? e.g. two eggs and toast" aria-label="What did you eat" autocomplete="off"><button type="submit" id="fdLog">Log</button></form>
-    <p class="em-meta" id="fdNote">THURSDAY estimates the calories and macros. Or just tell him: "I had a chicken burrito".</p>
+    <p class="em-meta" id="fdNote">THURSDAY estimates the calories and macros. Or just tell her: "I had a chicken burrito".</p>
     <div class="fd-recent" id="fdRecent"></div>
     <details class="fd-manual"><summary>Enter exact numbers (from a label)</summary>
       <form id="fdManual"><input id="fmName" maxlength="60" required placeholder="Food" aria-label="Food">
@@ -1900,7 +1900,7 @@
 
 <dialog id="contactsDialog" class="alarms">
   <div class="alarms-head"><h2>Contacts</h2><button class="icon-btn" id="contactsClose" aria-label="Close"><svg><use href="#i-x"/></svg></button></div>
-  <p>THURSDAY can only call you and the people here. Only you can add them; he can't. US and Canada numbers; the +1 is added for you.</p>
+  <p>THURSDAY can only call you and the people here. Only you can add them; she can't. US and Canada numbers; the +1 is added for you.</p>
   <div id="contactItems"></div>
   <form id="contactForm">
     <label class="field">Name<input id="contactName" maxlength="40" required placeholder="e.g. Mom" autocomplete="off"></label>
@@ -1909,7 +1909,7 @@
     <div class="row"><button type="submit">Add contact</button></div>
   </form>
   <h3 class="health-h">Email</h3>
-  <p>He can only email you and the people here, and only after you say yes to each email.</p>
+  <p>She can only email you and the people here, and only after you say yes to each email.</p>
   <div id="emailContactItems"></div>
   <form id="emailContactForm">
     <label class="field">Name<input id="emailContactName" maxlength="40" required placeholder="e.g. Sam" autocomplete="off"></label>
@@ -5939,7 +5939,7 @@ const PANES = {
     persona.value = ME.persona_id || "";
     const youNote = note();
     persona.onchange = async () => { try { ME = await call("/api/me", jsonReq("PATCH", { persona_id: persona.value })); say(youNote, `She'll be ${ME.persona} from your next conversation.`); } catch (e) { say(youNote, e.message, true); } };
-    body.append(el("p", { className: "set-p", textContent: "Your name, who THURSDAY is with you (persona), and the accounts he can use for you." }),
+    body.append(el("p", { className: "set-p", textContent: "Your name, who THURSDAY is with you (persona), and the accounts she can use for you." }),
       el("h3", { className: "set-h", textContent: "You" }),
       el("div", { className: "set-row" }, name, btn("Save name", async () => {
         try { ME = await call("/api/me", jsonReq("PATCH", { display_name: name.value })); await loadMe(); say(youNote, "Saved."); } catch (e) { say(youNote, e.message, true); }
@@ -5981,7 +5981,7 @@ const PANES = {
       } else {
         const gu = textIn({ type: "email", placeholder: "you@gmail.com", autocomplete: "username" });
         const gp = textIn({ type: "password", placeholder: "16-letter app password", autocomplete: "off" });
-        body.append(el("p", { className: "set-p", textContent: "Make an app password at myaccount.google.com/apppasswords (it needs 2-Step Verification on), then paste it here. He sends only to your email contacts, and only after you say yes to each email." }),
+        body.append(el("p", { className: "set-p", textContent: "Make an app password at myaccount.google.com/apppasswords (it needs 2-Step Verification on), then paste it here. She sends only to your email contacts, and only after you say yes to each email." }),
           el("div", { className: "set-row" }, gu, gp, btn("Connect", async () => {
             say(gNote, "Checking with Gmail…");
             try { await call("/api/me/credentials/gmail", jsonReq("PUT", { username: gu.value, app_password: gp.value })); await loadMe(); openSettings("account"); }
@@ -6028,14 +6028,14 @@ const PANES = {
       const n = note();
       inp.oninput = () => { out.textContent = fmt(+inp.value); };
       inp.onchange = async () => {
-        try { await call("/api/voice", jsonReq("PUT", { [key]: +inp.value })); say(n, "Saved: his next words use it."); }
+        try { await call("/api/voice", jsonReq("PUT", { [key]: +inp.value })); say(n, "Saved: her next words use it."); }
         catch (e) { say(n, e.message, true); }
       };
       return [el("h3", { className: "set-h", textContent: label }), el("div", { className: "set-row" }, inp, out), n];
     };
     body.append(...slider("Volume", "volume", 1, 100, v.volume ?? 100, (x) => `${x}%`),
       ...slider("Speaking speed", "speed", 65, 135, v.speed ?? 100, (x) => x === 100 ? "normal" : `${x}%`),
-      el("p", { className: "set-p", textContent: "Saying \"talk louder\", \"quieter\" or \"slow down\" to THURSDAY changes the same settings. At night he whispers automatically." }));
+      el("p", { className: "set-p", textContent: "Saying \"talk louder\", \"quieter\" or \"slow down\" to THURSDAY changes the same settings. At night she whispers automatically." }));
     // Alarms have their own levels (mind.alarm_style / alarm_chime): never whispered or night-quiet.
     // Each wake-up extra is a switch, saved the moment it's flipped (alarms.py / night.py read them at ring time).
     const toggle = (key, label, onText, offText) => {
@@ -6052,7 +6052,7 @@ const PANES = {
     const mq = el("input", { type: "text", maxLength: 120, placeholder: "e.g. Morning Coffee playlist, or an artist", value: v.alarm_music_query || "" });
     mq.setAttribute("aria-label", "Wake-up music");
     const mqNote = note();
-    mq.onchange = async () => { try { await call("/api/voice", jsonReq("PUT", { alarm_music_query: mq.value })); say(mqNote, mq.value ? "Saved: it fades in a minute before he speaks." : "Cleared."); } catch (e) { say(mqNote, e.message, true); } };
+    mq.onchange = async () => { try { await call("/api/voice", jsonReq("PUT", { alarm_music_query: mq.value })); say(mqNote, mq.value ? "Saved: it fades in a minute before she speaks." : "Cleared."); } catch (e) { say(mqNote, e.message, true); } };
     // The alarm sound (mind.ALARM_SOUNDS): saved on change; ▶ previews it here, at this device's volume.
     const cap = (s) => s[0].toUpperCase() + s.slice(1);
     const snd = el("select", {}, ...(v.alarm_sounds || []).map((s) => el("option", { value: s, textContent: cap(s) })));
@@ -6076,33 +6076,33 @@ const PANES = {
     const test = el("button", { className: "secondary", type: "button", textContent: "Test the alarm on the speaker" });
     test.onclick = async () => { try { await call("/api/alarms/test", jsonReq("POST", {})); say(testNote, "Playing it on the speaker now."); } catch (e) { say(testNote, e.message, true); } };
     body.append(el("h3", { className: "set-h", textContent: "Alarm" }),
-      el("p", { className: "set-p", textContent: "How the wake-up sounds, separate from his everyday voice. It's never whispered or night-quiet, and night mode ends when it rings." }),
+      el("p", { className: "set-p", textContent: "How the wake-up sounds, separate from her everyday voice. It's never whispered or night-quiet, and night mode ends when it rings." }),
       el("h3", { className: "set-h", textContent: "Alarm sound" }), el("div", { className: "set-row" }, snd, play), sndNote,
       ...slider("Alarm voice", "alarm_volume", 10, 100, v.alarm_volume ?? 80, (x) => `${x}%`),
       ...slider("Alarm sound volume", "alarm_chime", 0, 100, v.alarm_chime ?? 60, (x) => x === 0 ? "off" : `${x}%`),
       ...toggle("alarm_gentle", "Gentle start: the first sound soft, rising over the next tries", "The first sound is soft, then it rises.", "Every sound at full level."),
-      ...toggle("alarm_training", "Today's training in the morning briefing", "He'll add the session and your first lift's weight.", "No training in the briefing."),
+      ...toggle("alarm_training", "Today's training in the morning briefing", "She'll add the session and your first lift's weight.", "No training in the briefing."),
       ...toggle("alarm_phone", "Phone backup: a push when you don't answer or aren't home", "If you sleep through it or you're out, your phone gets it too.", "The speaker only."),
-      ...toggle("alarm_check", "Bedtime check: \"good night\" checks tomorrow's alarm against your first event", "He'll offer an earlier alarm when your morning needs one.", "No alarm check at good night."),
-      ...toggle("alarm_music", "Music wake-up: music fades in instead of the chime", "Music first, then his voice a minute later.", "The chime, as usual."),
+      ...toggle("alarm_check", "Bedtime check: \"good night\" checks tomorrow's alarm against your first event", "She'll offer an earlier alarm when your morning needs one.", "No alarm check at good night."),
+      ...toggle("alarm_music", "Music wake-up: music fades in instead of the chime", "Music first, then her voice a minute later.", "The chime, as usual."),
       el("label", { className: "field" }, "Wake-up music", mq), mqNote,
       el("div", { className: "row" }, test), testNote);
     body.append(el("h3", { className: "set-h", textContent: "Night mode" }),
-      el("p", { className: "set-p", textContent: "Night runs 10 pm to 7 am, or from when you say \"good night\" (lights fade out, music fades, notifications wait till morning, he whispers and keeps it short) until \"good morning\". Your Watch ends it when you're up." }),
+      el("p", { className: "set-p", textContent: "Night runs 10 pm to 7 am, or from when you say \"good night\" (lights fade out, music fades, notifications wait till morning, she whispers and keeps it short) until \"good morning\". Your Watch ends it when you're up." }),
       el("p", { className: "set-p", textContent: "To follow your iPhone's Sleep Focus: Shortcuts → Automation → New → Sleep (or Focus: Sleep) → When turning on → Get Contents of URL: POST to " + location.origin + "/api/night, header Authorization: Bearer <your Siri device token>, JSON body mode = night, by = sleep focus. Make a second one for When turning off with mode = day. Turn off Ask Before Running." }));
     body.append(el("h3", { className: "set-h", textContent: "Voice ID" }),
       el("p", { className: "set-p", textContent: "On the satellite, THURSDAY knows your voice. Anything sensitive (your calendar, health, phone calls, approvals) only works when it's you talking; anyone else in the room gets a polite no. In this app and on your phone, your login does the same job." }));
   },
 
   async memory(body) {
-    body.append(el("p", { className: "set-p", textContent: "What THURSDAY knows about you and how you want him to talk. Everything here stays on your Mac; edit or delete anything." }));
+    body.append(el("p", { className: "set-p", textContent: "What THURSDAY knows about you and how you want her to talk. Everything here stays on your Mac; edit or delete anything." }));
     // Custom instructions: free text he follows in every reply.
     const ins = el("textarea", { className: "set-text", rows: 4, maxLength: 1500, placeholder: "e.g. Keep answers short. Call me boss. Metric units. No sugar-coating." });
     const insNote = note();
     try { ins.value = (await call("/api/me/instructions")).text; } catch (e) { say(insNote, e.message, true); }
-    body.append(el("h3", { className: "set-h", textContent: "How you want him to talk" }), ins,
+    body.append(el("h3", { className: "set-h", textContent: "How you want her to talk" }), ins,
       el("div", { className: "set-row" }, btn("Save", async () => {
-        try { await call("/api/me/instructions", jsonReq("PUT", { text: ins.value })); say(insNote, ins.value.trim() ? "Saved. He follows this from the next reply." : "Cleared."); }
+        try { await call("/api/me/instructions", jsonReq("PUT", { text: ins.value })); say(insNote, ins.value.trim() ? "Saved. She follows this from the next reply." : "Cleared."); }
         catch (e) { say(insNote, e.message, true); }
       })), insNote);
     // Facts: key -> value, editable.
@@ -6123,9 +6123,9 @@ const PANES = {
         try { await call(`/api/me/facts/${encodeURIComponent(k)}`, { method: "DELETE" }); openSettings("memory"); } catch (e) { say(factNote, e.message, true); }
       })));
     }
-    if (!Object.keys(facts).length) list.append(el("div", {}, el("span", { className: "grow", textContent: "Nothing yet. He learns as you talk, or add something below." })));
+    if (!Object.keys(facts).length) list.append(el("div", {}, el("span", { className: "grow", textContent: "Nothing yet. She learns as you talk, or add something below." })));
     const nk = textIn({ placeholder: "What (e.g. Favorite team)", maxLength: 60 }), nv = textIn({ placeholder: "Value (e.g. Miami Heat)", maxLength: 500 });
-    body.append(el("h3", { className: "set-h", textContent: "What he knows about you" }), list,
+    body.append(el("h3", { className: "set-h", textContent: "What she knows about you" }), list,
       el("div", { className: "set-row" }, nk, nv, btn("Add", async () => {
         if (!nk.value.trim() || !nv.value.trim()) return;
         try { await call(`/api/me/facts/${encodeURIComponent(nk.value.trim())}`, jsonReq("PUT", { value: nv.value })); openSettings("memory"); } catch (e) { say(factNote, e.message, true); }
@@ -6140,15 +6140,15 @@ const PANES = {
       })));
     }
     if (!mems.length) mlist.append(el("div", {}, el("span", { className: "grow", textContent: "No conversation memories yet." })));
-    body.append(el("h3", { className: "set-h", textContent: "What he remembers from your conversations" }),
-      el("p", { className: "set-p", textContent: "A short note per conversation, so he can pick up where you left off. Forgetting one deletes the note, not the conversation." }),
+    body.append(el("h3", { className: "set-h", textContent: "What she remembers from your conversations" }),
+      el("p", { className: "set-p", textContent: "A short note per conversation, so she can pick up where you left off. Forgetting one deletes the note, not the conversation." }),
       mlist, memNote);
   },
 
   async calls(body) {
-    body.append(el("p", { className: "set-p", textContent: "THURSDAY can phone you and the people below for you: deliver a message, ask a question, place an order. He always reads the call back and waits for your yes first." }),
+    body.append(el("p", { className: "set-p", textContent: "THURSDAY can phone you and the people below for you: deliver a message, ask a question, place an order. She always reads the call back and waits for your yes first." }),
       el("h3", { className: "set-h", textContent: "Safety limits" }),
-      el("p", { className: "set-p", textContent: "Only you and these contacts, US and Canada numbers only. At most 10 calls a day and 3 minutes a call. On a call he can't use any tools or share anything about you beyond the message, unless you say \"you can give them my name and number\"." }));
+      el("p", { className: "set-p", textContent: "Only you and these contacts, US and Canada numbers only. At most 10 calls a day and 3 minutes a call. On a call she can't use any tools or share anything about you beyond the message, unless you say \"you can give them my name and number\"." }));
     const list = el("div", { className: "set-list" }), cNote = note();
     const contacts = await call("/api/contacts");
     for (const c of contacts) list.append(row(c.name, c.display, iconBtn("i-trash", `Remove ${c.name}`, async () => {
@@ -6157,7 +6157,7 @@ const PANES = {
     })));
     if (!contacts.length) list.append(el("div", {}, el("span", { className: "grow", textContent: "No contacts yet." })));
     const nn = textIn({ placeholder: "Name (e.g. Mom)", maxLength: 40 }), num = textIn({ type: "tel", placeholder: "(305) 555-0123" });
-    body.append(el("h3", { className: "set-h", textContent: "Who he can call" }), list,
+    body.append(el("h3", { className: "set-h", textContent: "Who she can call" }), list,
       el("div", { className: "set-row" }, nn, num, btn("Add", async () => {
         try { const c = await call("/api/contacts", jsonReq("POST", { name: nn.value, number: num.value })); say(cNote, `Saved ${c.name}: ${c.display}.`); setTimeout(() => openSettings("calls"), 900); }
         catch (e) { say(cNote, e.message, true); }
@@ -6293,7 +6293,7 @@ const PANES = {
       "Add If: \"do\" is \"message\" → Find Contacts (as above) → Send Message: Dictionary Value \"body\" to Contacts. Leave Show When Run on: you confirm each text.",
       "Add If: \"do\" is \"open\" → Open URLs: Dictionary Value \"url\".",
       "Add If: \"do\" is \"timer\" → Start Timer: Dictionary Value \"minutes\" minutes.",
-      "Add If: Dictionary Value \"listen\" is true → Run Shortcut: THURSDAY (he asked you something: it listens again).",
+      "Add If: Dictionary Value \"listen\" is true → Run Shortcut: THURSDAY (she asked you something: it listens again).",
       "Say \"Hey Siri, THURSDAY\". For a silent start: Settings → Accessibility → Touch → Back Tap → Double Tap → THURSDAY. It's also in Control Center and on CarPlay and your Watch.",
     ];
     body.append(el("h3", { className: "set-h", textContent: "iPhone: Hey Siri, THURSDAY" }),
@@ -6753,14 +6753,14 @@ async function refreshMissions() {
 $("agForm").onsubmit = async (e) => {
   e.preventDefault();
   const goal = $("agGoal").value.trim();
-  if (goal.length < 8) { $("agNote").textContent = "Give him a bit more to go on."; return; }
+  if (goal.length < 8) { $("agNote").textContent = "Give her a bit more to go on."; return; }
   $("agLaunch").disabled = true;
   try {
     const res = await api("/api/missions", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ goal, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }) });
     if (res.ok) {
       $("agGoal").value = "";
-      $("agNote").textContent = "Mission accepted. He'll report back out loud when it's done.";
+      $("agNote").textContent = "Mission accepted. She'll report back out loud when it's done.";
     } else $("agNote").textContent = res.status === 429 ? "Five missions are queued already." : "Couldn't start the mission.";
   } catch { $("agNote").textContent = "Couldn't reach THURSDAY."; }
   $("agLaunch").disabled = false;
@@ -7822,6 +7822,8 @@ if (!window.webkit?.messageHandlers?.thursday) {  // the app adds its own
         #voice.hz.hz-music.waiting .np-card button { grid-row: 2; position: relative; left: 12px; }
         #voice.hz.hz-music.waiting .hz-moons { position: absolute; right: max(74px, calc(env(safe-area-inset-right) + 15px)); top: calc(17vh + min(9vw, 19.4vh) + 12px); display: grid; justify-items: end; }
         #voice.hz.hz-music.waiting .alarm-chip, #voice.hz.hz-music.waiting .timers { position: absolute; right: 0; top: calc(var(--hz-clock) + 6px); flex-wrap: wrap; justify-content: flex-end; }
+        #voice.hz.hz-music.waiting .timers { top: calc(var(--hz-clock) + 50px); }
+        #voice.hz.hz-music.waiting:has(.hz-moon + .hz-moon) .timers { top: calc(var(--hz-clock) + 82px); }
         #voice.hz.hz-day { --hz-clock: min(17vw, 36vh); }
         #voice.hz .alarm-ring { top: calc(var(--hz-top) - 70px); gap: min(220px, 26vw); }
         #voice.hz #voiceHeard { top: calc(var(--hz-words) + var(--hz-say) * .8); }
@@ -7838,14 +7840,15 @@ if (!window.webkit?.messageHandlers?.thursday) {  // the app adds its own
         #voice.hz.hz-music.waiting .np-c-meta { justify-items: center; text-align: center; width: 100%; }
         #voice.hz.hz-music.waiting .np-c-prev { grid-column: 2; } #voice.hz.hz-music.waiting .np-c-play { grid-column: 3; } #voice.hz.hz-music.waiting .np-c-next { grid-column: 4; }
         #voice.hz.hz-music.waiting .hz-moons { position: absolute; left: 0; right: 0; top: calc(max(9vh, env(safe-area-inset-top) + 12px) + min(22vw, 12vh) + 10px); display: flex; justify-content: center; gap: 22px; }
-        #voice.hz.hz-music.waiting.hz-asking #standClock .np-card { margin-top: 12px; }
+        #voice.hz.hz-music.waiting.hz-asking #standClock .np-card { margin-top: 12px; width: min(74vw, 38vh - 20px); }
+        #voice.hz.hz-music.waiting .timers { margin-top: 46px; }
         #voice.hz .alarm-ring { top: auto; bottom: calc(100% - var(--hz-top) + 40px); gap: 12px; flex-wrap: wrap; }
         #voice.hz .alarm-ring button { width: min(42vw, 200px); }
         #voice.hz .cook { padding-top: env(safe-area-inset-top); }
       }
       #voice.hz.hz-music.waiting .hz-moon { position: static; transform: none; min-width: 0; min-height: 32px; padding: 4px 0; display: flex; gap: 8px; align-items: center; }
       #voice.hz.hz-music.waiting .hz-moon b { max-width: 104px; }
-      #voice.hz.hz-music.waiting.hz-asking .hz-moons { display: none; }`;
+      #voice.hz.hz-music.waiting.hz-asking:not(:has(.tm-btns)) .hz-moons { display: none; }`;  // a finished timer keeps its name: its buttons go under it
     document.head.append(css);
 
     const root = $("voice"), clock = $("standClock").querySelector(".t");
