@@ -21,6 +21,7 @@ struct ThursdayActivity: ActivityAttributes {
         var playing: Bool = false       // the music is playing (not paused)
         var art: String = ""            // its cover, a file in the app group (WidgetLink.artFile)
         var thought: Bool = false       // she has something for him (the dot)
+        var levels: [Int] = []          // the bars, 0 to 10, from his voice or hers (CardWave); empty: at rest
         var turn: Int = 0               // moves on with each thing she does: the tiny ring's colours go one step round
     }
 

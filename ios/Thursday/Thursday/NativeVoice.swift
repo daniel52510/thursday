@@ -61,6 +61,7 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
     private var keptFirst: Data?             // those words: they go up before the next mic frame
     private var calledAt = Date.distantPast
     private var giveUp: Task<Void, Never>?, wakeTick: Task<Void, Never>?
+    private var cardWave = CardWave(), waveTimer: Timer?, waveOf = ""  // the bars on the card
 
     private static var current: NativeVoice?
     /// The one for this THURSDAY: the page's, and also there without a page, when a Shortcut starts the app unseen.
@@ -230,8 +231,27 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
                 self.emit(["kind": "level", "mic": self.audio.micLevel, "out": self.audio.outLevel])
             }
         }
+        waveTimer?.invalidate()
+        waveTimer = Timer.scheduledTimer(withTimeInterval: CardWave.every, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.wave() }
+        }
         loadAlarmSound()
         startPolling()
+    }
+
+    /// The card's bars follow whoever talks. Only with the app behind: in front, the card isn't on screen.
+    private func wave() {
+        let who = live.state
+        if who != waveOf { if ["listening", "speaking"].contains(waveOf) { logWave() }; waveOf = who; cardWave.reset() }
+        guard ["listening", "speaking"].contains(who), UIApplication.shared.applicationState != .active,
+              !UIAccessibility.isReduceMotionEnabled else { return }
+        if let bars = cardWave.feed(who == "speaking" ? audio.outLevel : muted ? 0 : audio.micLevel) { live.wave(bars) }
+    }
+
+    private func logWave() {
+        let done = live.wavesDone()
+        guard done.count > 0 else { return }
+        VoiceLog.write("card: \(waveOf), \(done.count) waves, slowest \(Int(done.slowest * 1000)) ms, loudest \(String(format: "%.2f", cardWave.peak))")
     }
 
     /// No sound from iOS: the page's socket closes, so it tries again in 2 s as for a lost connection, but says why.
@@ -460,6 +480,8 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
         events?.cancel()
         if !phone.on { poll?.cancel(); poll = nil }  // music on this iPhone keeps its card going
         levels?.invalidate()
+        waveTimer?.invalidate(); waveTimer = nil
+        logWave(); waveOf = ""; cardWave.reset()
         let socket = socket
         self.socket = nil
         connected = false

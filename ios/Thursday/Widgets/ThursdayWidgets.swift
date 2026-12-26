@@ -35,7 +35,7 @@ struct VoiceLiveActivity: Widget {
                     .padding(.leading, 4)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    StateDot(state: state).padding(.trailing, 6).padding(.top, 8)
+                    StateDot(state: state, levels: context.state.levels).padding(.trailing, 6).padding(.top, 8)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(spacing: 10) {
@@ -56,7 +56,7 @@ struct VoiceLiveActivity: Widget {
             } compactLeading: {
                 TinyOrbit(state: state, turn: context.state.turn, size: 25)
             } compactTrailing: {
-                StateDot(state: state)
+                StateDot(state: state, levels: context.state.levels)
             } minimal: {
                 TinyOrbit(state: state, turn: context.state.turn, size: 23)
             }
@@ -170,6 +170,7 @@ struct LockView: View {
     /// cuts a card off at 160 points: with music under it the words get two lines, without it four.
     private var card: some View {
         let waiting = content.state == "waiting"  // "Listening for", and under it what to say
+        let speaking = content.state == "speaking"  // Stop has the corner then, so the bars sit by her state
         let music = !content.song.isEmpty, quiet = content.line.isEmpty && !waiting, ink = dimmed ? Palette.muted : Palette.ink
         return VStack(spacing: 11) {
             HStack(alignment: quiet ? .center : .top, spacing: 12) {
@@ -177,11 +178,13 @@ struct LockView: View {
                     TinyOrbit(state: content.state, turn: content.turn, size: 44, ink: ink)
                     Text(words(content.state)).font(Look.serif(23)).foregroundStyle(ink).lineLimit(1).minimumScaleFactor(0.8)
                         .contentTransition(.opacity)
+                    if speaking { StateDot(state: content.state, levels: content.levels) }
                 } else {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
                             TinyOrbit(state: content.state, turn: content.turn, size: 22, ink: ink)
                             Text(waiting ? "Listening for" : words(content.state, short: true)).font(Look.small).foregroundStyle(Palette.muted)
+                            if speaking { StateDot(state: content.state, levels: content.levels) }
                         }
                         Text(waiting ? "“Hey THURSDAY”" : content.line).font(Look.serif(waiting ? 23 : 19)).foregroundStyle(ink).lineLimit(music ? 2 : 4)
                             .fixedSize(horizontal: false, vertical: true)
@@ -189,7 +192,7 @@ struct LockView: View {
                     }
                 }
                 Spacer(minLength: 0)
-                if VoiceButton.shows(content.state) { VoiceButton(state: content.state) } else { StateDot(state: content.state).padding(.top, quiet ? 0 : 2) }
+                if VoiceButton.shows(content.state) { VoiceButton(state: content.state) } else { StateDot(state: content.state, levels: content.levels).padding(.top, quiet ? 0 : 2) }
             }
             .frame(minHeight: 44)
             if music {
@@ -202,19 +205,30 @@ struct LockView: View {
     }
 }
 
-/// The five stripe colours: a level while she speaks, five dots otherwise.
+/// The five stripe colours: the sound of whoever talks, five dots otherwise. iOS glides from one set of heights to the next;
+/// on the always-on display nothing moves, so there they keep one shape.
 struct StateDot: View {
     let state: String
+    var levels: [Int] = []
+    @Environment(\.isLuminanceReduced) private var dimmed
     private let colors: [Color] = [.init(red: 0.18, green: 0.42, blue: 0.84), .init(red: 0.31, green: 0.64, blue: 0.42),
                                    .init(red: 0.91, green: 0.65, blue: 0.16), .init(red: 0.94, green: 0.48, blue: 0.17), Palette.signal]
+
+    private func height(_ i: Int) -> CGFloat {
+        guard state == "speaking" || state == "listening" else { return 4 }
+        if levels.count == 5, !dimmed { return 4 + 1.2 * CGFloat(levels[i]) }
+        return state == "speaking" ? [9, 15, 7, 12, 8][i] : 4
+    }
+
     var body: some View {
         HStack(spacing: 3) {
             ForEach(0..<5, id: \.self) { i in
                 Capsule().fill(colors[i].opacity(state == "speaking" || state == "listening" ? 1 : 0.45))
-                    .frame(width: 4, height: state == "speaking" ? [9, 15, 7, 12, 8][i] : 4)
+                    .frame(width: 4, height: height(i))
             }
         }
         .frame(height: 16)
+        .animation(dimmed ? nil : .smooth(duration: 0.5), value: levels)
         .accessibilityHidden(true)
     }
 }

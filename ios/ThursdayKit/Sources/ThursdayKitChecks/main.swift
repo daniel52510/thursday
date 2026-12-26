@@ -186,5 +186,13 @@ if let server = env["THURSDAY_LIVE_SERVER"].flatMap(URL.init(string:)), let admi
     check(got.prefix(1) == ["connected"] && got.contains("stand true"), "live: the voice socket answers (\(got))")
 }
 
+// ---- the bars on the Live Activity ----
+var wave = CardWave()
+check([0.1, 0.9, 0.55, 0.3].allSatisfy { wave.feed($0) == nil }, "the bars wait for five levels")
+check(wave.feed(0.8) == [0, 10, 5, 0, 10], "five levels, oldest first: a quiet room is a dot, a loud voice a full bar")
+check((0..<5).map { _ in wave.feed(0.2) }.last! == [0, 0, 0, 0, 0], "silence brings them back to dots")
+_ = wave.feed(1); wave.reset()
+check((0..<5).map { _ in wave.feed(0) }.last! == [0, 0, 0, 0, 0] && wave.peak == 0, "his voice never shows in her bars")
+
 print(failures == 0 ? "ALL \(passes) CHECKS PASSED" : "\(failures) FAILED, \(passes) passed")
 exit(failures == 0 ? 0 : 1)
