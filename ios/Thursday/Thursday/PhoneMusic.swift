@@ -1,5 +1,7 @@
 import AVFoundation
 import Foundation
+import Network
+import ThursdayKit
 import UIKit
 
 /// "This iPhone" in the app: the Mac's music, played natively. As the page's <audio>, iOS treated it as ordinary media:
@@ -12,6 +14,8 @@ import UIKit
 /// While voice mode is open the same music also comes over the voice socket (NativeVoice.routePhoneMusic), where echo
 /// cancellation keeps it out of the mic and it goes down under her at once. This stream then stays connected but
 /// silent, and is heard again when that one stops.
+///
+/// On cellular it asks for less (MusicData), and it's opened again when the network under it changes.
 ///
 /// While it's on it's looked at each second and brought back. (His own pause pauses the Mac's player; the stream stays
 /// on.) A call or another app taking the audio is AudioHold's.
@@ -37,6 +41,50 @@ final class PhoneMusic {
     private var hushedAt: Date?
     /// Skipping or moving in the song: silent from the tap until the new place gets here.
     private var skipping: Task<Void, Never>?
+
+    // ---- how much data it uses ----
+    private static let saverKey = "musicDataSaver"
+    /// Settings, Music, Data saver: less on Wi-Fi too.
+    var saver: Bool {
+        get { UserDefaults.standard.bool(forKey: Self.saverKey) }
+        set { UserDefaults.standard.set(newValue, forKey: Self.saverKey); data?.saver = newValue; settle(after: 0) }
+    }
+    /// The network now and what it means for the music; nil until iOS says, and the last one while there's none.
+    private(set) var data: MusicData? { didSet { if data != oldValue { onData() } } }
+    var onData: () -> Void = {}
+    /// The network or Data saver changed and has settled: the voice socket's copy may need asking for again too.
+    var onSettled: () -> Void = {}
+    private var opened: MusicData?  // what the stream was asked for with
+    private var settling: Task<Void, Never>?
+    private let network = NWPathMonitor()
+
+    init() {
+        network.pathUpdateHandler = { [weak self] path in Task { @MainActor in self?.networkChanged(path) } }
+        network.start(queue: .main)
+    }
+
+    deinit { network.cancel() }
+
+    private func networkChanged(_ path: NWPath) {
+        guard let now = MusicData(path, saver: saver) else { return }  // offline: the stream ends by itself and is tried again
+        data = now
+        settle(after: 1)  // leaving the house it can go back and forth a few times
+    }
+
+    /// The stream again, if the one that's open no longer fits.
+    private func settle(after seconds: Double) {
+        settling?.cancel()
+        settling = Task { [weak self] in
+            if seconds > 0 { try? await Task.sleep(for: .seconds(seconds)) }
+            guard !Task.isCancelled, let self else { return }
+            self.onSettled()
+            guard self.on, let now = self.data else { return }
+            if let opened = self.opened, !now.reopens(from: opened) { return }
+            VoiceLog.write("music: \(now.link.rawValue)\(now.metered ? ", metered" : "")\(now.saver ? ", data saver" : ""): opening it again")
+            self.failures = 0
+            self.load()
+        }
+    }
 
     func start(server: URL, headers: [String: String]) {
         stop()
@@ -136,6 +184,7 @@ final class PhoneMusic {
         AudioHold.shared.unlisten("music")
         unload()
         source = nil
+        opened = nil
         quiet = 0
         failures = 0
         last = ""
@@ -153,16 +202,18 @@ final class PhoneMusic {
         quiet = 0
         asked = Date()
         last = ""
+        opened = data
+        let query = (data ?? MusicData(link: .other, metered: false, saver: saver)).query
         if failures % 4 < 2 {
-            // app=1: the app lowers its own copy under her, so the server leaves the Mac's volume alone (music.duck).
-            var request = URLRequest(url: source.server.appending(path: "api/music/stream").appending(queryItems: [URLQueryItem(name: "app", value: "1")]))
+            VoiceLog.write("music: asking for \(query.last { $0.name == "kbps" }?.value ?? "the server's") kbps\(data.map { " on \($0.link.rawValue)" } ?? "")")
+            var request = URLRequest(url: source.server.appending(path: "api/music/stream").appending(queryItems: query))
             source.headers.forEach { request.setValue($1, forHTTPHeaderField: $0) }  // the token or cookie
             let live = LiveMusic(request, volume: volume)
             live.log = { VoiceLog.write($0) }
             live.pause(AudioHold.shared.held)
             self.live = live
         } else {
-            let url = source.server.appending(path: "api/music/hls/index.m3u8").appending(queryItems: [URLQueryItem(name: "app", value: "1")])
+            let url = source.server.appending(path: "api/music/hls/index.m3u8").appending(queryItems: query)
             let item = AVPlayerItem(asset: AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": source.headers]))
             item.preferredForwardBufferDuration = 3
             let player = AVPlayer(playerItem: item)

@@ -19,7 +19,8 @@ struct WebShell: UIViewRepresentable {
         config.websiteDataStore = .default()
         config.applicationNameForUserAgent = "ThursdayApp/1"
         config.userContentController.add(context.coordinator.voice, name: "thursday")  // voice mode runs native
-        for source in [PageStatus.script, PageFixes.script, ChatPage.script, MusicPage.script, TouchPage.script, VoicePage.script, StandPage.script, WakePage.script] {
+        for source in [PageStatus.script, PageFixes.script, ChatPage.script, MusicPage.script, TouchPage.script, VoicePage.script, StandPage.script, WakePage.script,
+                       MusicSettings.script] {
             config.userContentController.addUserScript(
                 WKUserScript(source: source, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         }

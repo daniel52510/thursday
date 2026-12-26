@@ -89,6 +89,8 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
         audio.onFirstPlayed = { [weak self] in self?.sendRaw(#"{"type":"playback_started"}"#) }
         audio.onDrained = { [weak self] in self?.sendRaw(#"{"type":"playback_ended","underruns":0,"dry_ms":0}"#) }
         volume.onChange = { [weak self] in self?.tellPagePhone() }
+        phone.onSettled = { [weak self] in self?.routePhoneMusic() }
+        phone.onData = { [weak self] in self?.tellPageData() }
         phone.onHush = { [weak self] on in self?.audio.musicHushed = on }
         phone.voiceAhead = { [weak self] in self?.audio.musicAhead ?? 0 }
         audio.onReleased = { [weak self] in
@@ -187,6 +189,8 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
         case "haptic-ready": haptics.ready(body["kind"] as? String ?? "")
         case "page-built": onPageBuilt(body["ok"] as? Bool ?? false)
         case "page-note": VoiceLog.write("page: \((body["text"] as? String ?? "").prefix(60))")
+        case "music-saver": phone.saver = body["on"] as? Bool ?? false; tellPageData()  // Settings, Music (MusicSettings)
+        case "music-data": tellPageData()
         case "phone-volume": if let level = body["level"] as? NSNumber { volume.set(level.intValue) }
         case "phone-music-pause": phone.hush(body["paused"] as? Bool ?? false)  // the page's own, silent at the tap
         default: break
@@ -321,6 +325,12 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
                                 completionHandler: nil)
     }
 
+    private func tellPageData() {
+        let data = phone.data
+        web?.evaluateJavaScript("window.__thursdayData && window.__thursdayData({ saver: \(phone.saver), saving: \(data?.kbps != nil), link: '\(data?.link.rawValue ?? "")' })",
+                                completionHandler: nil)
+    }
+
     /// "This iPhone" in the music sheet: played here (PhoneMusic), with THURSDAY's Live Activity as its controls.
     private func phoneMusic(_ on: Bool) async {
         guard on else {
@@ -374,8 +384,18 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
     private func routePhoneMusic() {
         // The stream goes silent when that music really arrives (heardViaVoice), not before: a THURSDAY that doesn't know
         // the request yet would leave the phone silent.
-        sendRaw(phone.on && connected ? #"{"type":"phone_music","on":true}"# : #"{"type":"phone_music","on":false}"#)
+        guard connected else { return }
+        let ask = !phone.on ? #"{"type":"phone_music","on":false}"#
+            : (phone.data ?? MusicData(link: .other, metered: false, saver: phone.saver)).socketAsk(raw: aacFails)
+        guard ask != routed else { return }  // each one starts a new encoder on the Mac: a gap for nothing
+        routed = ask
+        aac.reset()
+        sendRaw(ask)
+        if phone.on { VoiceLog.write("music: with her voice, asking for \(aacFails ? "raw sound" : phone.data?.kbps == nil ? "64 kbps" : "48 kbps")") }
     }
+    private var routed = ""  // what this connection was last asked for
+    private let aac = AacMusic()
+    private var aacFails = false
 
     /// The widgets ask THURSDAY themselves with the same login (Shared/WidgetLink.swift).
     func shareWithWidgets() async {
@@ -560,6 +580,7 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
         switch event {
         case .connected:
             connected = true
+            routed = ""
             serverState = "idle"
             emit(["kind": "open"])
             routePhoneMusic()
@@ -596,6 +617,16 @@ final class NativeVoice: NSObject, WKScriptMessageHandler {
         case .audio(.music(let pcm)):
             audio.playMusic(pcm)
             if phone.on { phone.heardViaVoice() }
+        case .audio(.aac(let piece)):
+            let pcm = aac.feed(piece)
+            if !pcm.isEmpty {
+                audio.playMusic(pcm)
+                if phone.on { phone.heardViaVoice() }
+            } else if aac.failed, !aacFails {
+                VoiceLog.write("music: AAC can't be read here, asking for the raw sound")
+                aacFails = true
+                routePhoneMusic()
+            }
         }
         updateGate()
     }
