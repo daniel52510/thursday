@@ -44,7 +44,7 @@ def test_wonder_looks_up_what_she_picked_and_keeps_her_take(self_dir, monkeypatc
     new = mind.wonder(None, {"id": "owner"}, datetime(2026, 12, 22, 4))
     assert searched == ["do octopuses dream"]
     assert new[0]["topic"] == "octopus dreams" and new[0]["day"] == "2026-12-22"
-    note = mind.thoughts_note()
+    note = mind.thoughts_note(now=datetime(2026, 12, 22, 9))
     assert "Octopuses flash colors" in note and "you can say you read" in note
 
 

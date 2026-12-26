@@ -525,7 +525,7 @@ def ponder(db: MemoryDB, user: dict, now: datetime) -> dict | None:
         return None
     q = min(qs, key=lambda q: q.get("last") or "")
     prior = " / ".join(t["text"] for t in q.get("thoughts", [])[-2:]) or "(nothing yet: this is the first time)"
-    recent = "\n".join(f"- {e.get('entry', '')}" for e in _load_list(JOURNAL_PATH)[:2])
+    recent = "\n".join(f"- {_moved_on(e.get('entry', ''), now)}" for e in _load_list(JOURNAL_PATH)[:2])
     # Without her questions note: seeing the others, question 5 came back as question 3, twice.
     system = _system_prompt(user).replace(questions_note(), "")
     got = _ask_json(f"{system}\n\n{PONDER_TASK.format(question=q['q'], prior=prior)}",
@@ -704,8 +704,10 @@ def reflect(db: MemoryDB, user: dict, now: datetime, launches: str = "") -> dict
 # (2026-12-22). Each night she now picks something SHE wants to know, looks it up, and forms a view. Those are real,
 # so she may say she read about them. Kept in brain/self/thoughts.json, newest first.
 THOUGHTS_PATH = os.path.join(SELF_DIR, "thoughts.json")
-THOUGHTS_KEEP = 12       # remembered, so she doesn't chase the same thing twice
+THOUGHTS_KEEP = 40       # remembered, so she doesn't chase the same thing twice (12 was forgotten within a week)
 THOUGHTS_NOTE = 3        # carried into a conversation
+THOUGHTS_DAYS = 3        # on her mind for this long; the last three stayed until new ones came (2026-12-26)
+WONDER_TRIES = 3         # picks again when tonight's were all old subjects
 WONDER_RESULTS = 5
 
 WONDER_PICK = """
@@ -738,33 +740,114 @@ def load_thoughts() -> list[dict]:
 
 
 # Topics, compared by their words (2026-12-24): "mechanical clockwork complexity" (Dec 23) and "mechanical clockwork
-# escapements" (Dec 24) both passed the exact-name check, and she opened greeting after greeting with clockwork.
+# escapements" (Dec 24) both passed the exact-name check, and she opened greeting after greeting with clockwork. Then "clock
+# mechanics" passed the word check (2026-12-26): so words match by their beginning here, and her model says whether a
+# topic is the same subject under another name (repeat_of).
 _TOPIC_STOP = {"about", "their", "there", "which", "these", "those", "things", "thing", "history", "complexity",
-               "methods", "modern", "world", "really", "facts", "science", "inside"}
+               "methods", "modern", "world", "really", "facts", "science", "inside", "mechanics", "mechanical",
+               "mechanism", "ancient", "system", "origin", "theory"}
+_PLAIN_WORDS = {"something", "someone", "actually", "because", "people", "feeling", "though", "through", "without", "thought",
+                "thinking", "whole", "little", "moment", "always", "almost", "between", "another", "before", "after",
+                "should", "would", "could", "myself", "yourself", "reading", "looked", "wonder", "wondering", "interesting",
+                "beautiful", "strange", "simple", "different", "enough", "around", "against", "making", "getting", "maybe",
+                "every", "everything", "nothing", "anything", "still", "tonight", "today", "morning"}
+
+
+def _words(text: str) -> set[str]:
+    return {w.removesuffix("'s").removesuffix("s") for w in re.findall(r"[a-z']{5,}", text.lower().replace("\u2019", "'"))}
+
+
+_TOPIC_STOP_S, _PLAIN_WORDS_S = _words(" ".join(_TOPIC_STOP)), _words(" ".join(_PLAIN_WORDS))
 
 
 def _topic_words(topic: str) -> set[str]:
-    return {w for w in re.findall(r"[a-z']{5,}", topic.lower()) if w not in _TOPIC_STOP}
+    return _words(topic) - _TOPIC_STOP_S
+
+
+def _same_word(a: str, b: str) -> bool:
+    """clock, clocks and clockwork; not star and start."""
+    short, long = sorted((a, b), key=len)
+    return short == long or len(short) >= 5 and long.startswith(short)
+
+
+def _shared_words(wanted: set[str], there: set[str]) -> int:
+    return sum(any(_same_word(w, t) for t in there) for w in wanted)
 
 
 def similar_topic(a: str, b: str) -> bool:
-    return bool(_topic_words(a) & _topic_words(b))
+    return bool(_shared_words(_topic_words(a), _topic_words(b)))
 
 
-def thoughts_note(db: MemoryDB | None = None, user_id: str = accounts.OWNER) -> str:
-    """What she looked up lately, for her to share when it fits. One she has already brought up with him (her recent
-    replies name it) is marked shared, so she doesn't open with it again."""
-    recent = load_thoughts()[:THOUGHTS_NOTE]
-    if not recent:
-        return ""
-    told: list[str] = []
-    if db is not None:
-        said = " ".join((m["content"] or "").lower() for m in db.recent_assistant_messages(user_id, None, 60))
-        for t in recent:
-            words = _topic_words(t["topic"])
-            if words and sum(w in said for w in words) >= max(1, (len(words) + 1) // 2):
-                told.append(t["topic"])
-    fresh = [t for t in recent if t["topic"] not in told]
+SAME_SUBJECT = """
+Someone looked into the old topics below. Is the new topic the same subject again under another name, so that a friend who
+heard about the old one would say "that again?" A part, a kind or a neighbor of an old topic counts: clocks, watches,
+escapements and pendulums are one subject. Sharing only a broad field doesn't: whale song and glowing jellyfish are two
+subjects, though both live in the sea.
+Return ONLY JSON: {"same_as": integer}: the number of the old topic, or 0 if it's a new subject.
+""".strip()
+
+
+def repeat_of(topic: str, query: str, past: list[str]) -> str | None:
+    """The earlier topic this one goes back to: by its words, then by meaning (her model; at night, nobody waits)."""
+    if hit := next((p for p in past if similar_topic(p, topic)), None):
+        return hit
+    if not past:
+        return None
+    try:
+        got = _ask_json(SAME_SUBJECT, "Old topics:\n" + "\n".join(f"{i}. {p}" for i, p in enumerate(past, 1)) +
+                        f"\n\nNew topic: {topic} (searching for: {query})")
+        n = int(got.get("same_as") or 0)
+    except Exception:  # the words alone, then
+        logger.warning("wonder: couldn't compare %r with earlier topics", topic)
+        return None
+    return past[n - 1] if 1 <= n <= len(past) else None
+
+
+def _speaks_of(thought: dict, said: set[str]) -> bool:
+    """Whether these words tell this thought: most of the topic's own, or what she found in others."""
+    topic = _topic_words(thought["topic"])
+    named = _shared_words(topic, said)
+    found = _shared_words(_words(thought.get("thought") or "") - _PLAIN_WORDS_S - _TOPIC_STOP_S - topic, said)
+    return found >= 3 or named >= 1 and (named >= 2 or found >= 1) and named >= (len(topic) + 1) // 2
+
+
+def _age(thought: dict, now: datetime | None) -> int:
+    now = now or datetime.now(VOICE_TZ)
+    try:
+        return (now.date() - datetime.fromisoformat(thought["day"]).date()).days
+    except (KeyError, ValueError):
+        return THOUGHTS_DAYS
+
+
+def notice_told(db: MemoryDB | None, user_id: str = accounts.OWNER, now: datetime | None = None) -> None:
+    """Marks what she has already told him, for good, by what she said lately: greetings, her evening texts and starting a
+    conversation herself all go by that mark."""
+    if db is None:
+        return
+    items = load_thoughts()
+    if not (untold := [t for t in items if not t.get("shared") and _age(t, now) < THOUGHTS_DAYS]):  # older: gone anyway
+        return
+    said = [_words(m["content"] or "") for m in db.recent_assistant_messages(user_id, None, 60)]
+    if told := [t for t in untold if any(_speaks_of(t, words) for words in said)]:
+        for t in told:
+            t["shared"] = True
+        try:
+            _save_list(THOUGHTS_PATH, items, THOUGHTS_KEEP)
+        except OSError:
+            logger.warning("thoughts: what she told him wasn't saved")
+
+
+def fresh_thoughts(db: MemoryDB | None = None, user_id: str = accounts.OWNER, now: datetime | None = None) -> list[dict]:
+    """What's on her mind: read in the last days and not told yet, newest first."""
+    notice_told(db, user_id, now)
+    return [t for t in load_thoughts() if not t.get("shared") and _age(t, now) < THOUGHTS_DAYS]
+
+
+def thoughts_note(db: MemoryDB | None = None, user_id: str = accounts.OWNER, now: datetime | None = None) -> str:
+    """What she looked up lately, for her to share when it fits. One she has already brought up with him isn't offered
+    again, and after a few days it leaves her mind."""
+    fresh = fresh_thoughts(db, user_id, now)[:THOUGHTS_NOTE]
+    told = [t["topic"] for t in load_thoughts() if t.get("shared") and _age(t, now) < THOUGHTS_DAYS][:THOUGHTS_NOTE]
     parts = []
     if fresh:
         lines = "\n".join(f"- {t['topic']} ({t['day']}): {t['thought']}" for t in fresh)
@@ -793,27 +876,33 @@ def wonder(db: MemoryDB, user: dict, now: datetime) -> list[dict]:
     if past and past[0].get("day") == now.date().isoformat():
         return []  # once a night: the review's hour polls every 10 minutes
     day = _day_transcripts(db, user["id"], now - timedelta(hours=24))[:4000]
-    picks = _ask_json(f"{system}\n\n{WONDER_PICK}",
-                      f"Recently looked into: {', '.join(t['topic'] for t in past) or 'nothing yet'}\n\n"
-                      f"Today's conversations (for ideas only):\n{day or '(none)'}").get("picks") or []
-    new = []
-    for pick in picks[:2]:
-        topic, query = str(pick.get("topic") or "").strip(), str(pick.get("query") or "").strip()
-        if not topic or not query or any(similar_topic(t["topic"], topic) for t in past[:7]):  # not the same thing again
-            continue
-        found = web_search({"query": query, "max_results": WONDER_RESULTS})
-        results = (found.data or {}).get("results") if found.ok else None
-        if not results:
-            continue
-        got = _ask_json(f"{system}\n\n{WONDER_THINK}", f"You wondered about: {topic}\n\nSearch results:\n" +
-                        json.dumps(results, ensure_ascii=False)[:6000])
-        if thought := str(got.get("thought") or "").strip():
-            new.append({"topic": topic, "thought": thought[:600], "source": str(got.get("source") or "")[:300],
-                        "day": now.date().isoformat()})
+    new, refused = [], []
+    for _ in range(WONDER_TRIES):
+        no = (f"Not tonight: {'; '.join(refused)}. Pick from a completely different field.\n\n" if refused else "")
+        picks = _ask_json(f"{system}\n\n{WONDER_PICK}",
+                          f"Recently looked into: {', '.join(t['topic'] for t in past) or 'nothing yet'}\n\n{no}"
+                          f"Today's conversations (for ideas only):\n{day or '(none)'}").get("picks") or []
+        for pick in picks[:2]:
+            topic, query = str(pick.get("topic") or "").strip(), str(pick.get("query") or "").strip()
+            if not topic or not query:
+                continue
+            if again := repeat_of(topic, query, [t["topic"] for t in new + past]):
+                logger.info("wonder: %r is %r again", topic, again)
+                refused.append(f"{topic} (you know it already: {again})")
+                continue
+            found = web_search({"query": query, "max_results": WONDER_RESULTS})
+            results = (found.data or {}).get("results") if found.ok else None
+            got = _ask_json(f"{system}\n\n{WONDER_THINK}", f"You wondered about: {topic}\n\nSearch results:\n" +
+                            json.dumps(results, ensure_ascii=False)[:6000]) if results else {}
+            if thought := str(got.get("thought") or "").strip():
+                new.append({"topic": topic, "thought": thought[:600], "source": str(got.get("source") or "")[:300],
+                            "day": now.date().isoformat()})
+            else:
+                refused.append(f"{topic} (nothing solid came up)")
+        if new:
+            break
     if new:
-        os.makedirs(SELF_DIR, exist_ok=True)
-        with open(THOUGHTS_PATH, "w", encoding="utf-8") as f:
-            json.dump((new + past)[:THOUGHTS_KEEP], f, ensure_ascii=False, indent=1)
+        _save_list(THOUGHTS_PATH, new + past, THOUGHTS_KEEP)
     return new
 
 
@@ -855,6 +944,28 @@ def _save_list(path: str, items: list[dict], keep: int) -> None:
     os.replace(tmp, path)  # never a half-written file if the container stops mid-write
 
 
+def _done_with(now: datetime | None = None) -> list[dict]:
+    """What she read and has told him, or that has left her mind."""
+    return [t for t in load_thoughts() if t.get("shared") or _age(t, now) >= THOUGHTS_DAYS]
+
+
+def _moved_on(text: str, now: datetime | None = None) -> str:
+    """Her own words without the sentences about those: her journal carried clockwork from one night into the next."""
+    done = _done_with(now)
+
+    def about_it(sentence: str) -> bool:
+        said = _words(sentence)
+        return any((topic := _topic_words(t["topic"])) and _shared_words(topic, said) >= (len(topic) + 1) // 2
+                   or _speaks_of(t, said) for t in done)
+    return " ".join(x for x in re.split(r"(?<=[.!?])\s+", text or "") if not about_it(x)).strip()
+
+
+def to_tell(entry: dict | None, now: datetime | None = None) -> str:
+    """What her journal says she wants to tell him, unless she has, or it's about something she already told him."""
+    tell = (entry or {}).get("tell_him") or ""
+    return tell if tell and not entry.get("told") and _moved_on(tell, now) == tell else ""
+
+
 def write_journal(db: MemoryDB, user: dict, now: datetime) -> dict | None:
     """Tonight's private entry; None if she's already written today."""
     from agent_stream import _system_prompt  # imported here: agent_stream imports this module
@@ -862,11 +973,14 @@ def write_journal(db: MemoryDB, user: dict, now: datetime) -> dict | None:
     if past and past[0].get("day") == now.date().isoformat():
         return None
     day = _day_transcripts(db, user["id"], now - timedelta(hours=24))[:DAY_CHARS]
-    earlier = "\n".join(f"- {p['day']} ({p.get('mood', '')}): {p['entry']}" for p in past[:3]) or "(your first entry)"
-    thoughts = "\n".join(f"- {t['topic']}: {t['thought']}" for t in load_thoughts()[:3]) or "(none)"
+    earlier = "\n".join(f"- {p['day']} ({p.get('mood', '')}): {_moved_on(p['entry'], now)}" for p in past[:3]) or "(your first entry)"
+    tonight = [t for t in load_thoughts() if t["day"] == now.date().isoformat()]  # not last week's: she wrote about those then
+    thoughts = "\n".join(f"- {t['topic']}: {t['thought']}" for t in tonight) or "(nothing new)"
+    if done := [t["topic"] for t in _done_with(now)][:8]:
+        thoughts += f"\nYou've written or told him enough about these; leave them be tonight: {'; '.join(done)}."
     got = _ask_json(f"{_system_prompt(user)}\n\n{JOURNAL_TASK}",
                     f"Today is {now:%A, %B} {now.day}.\n\nYour last entries:\n{earlier}\n\nWhat you read and thought "
-                    f"about lately:\n{thoughts}\n\nToday's conversations:\n{day or "(you two didn't talk today)"}")
+                    f"about tonight:\n{thoughts}\n\nToday's conversations:\n{day or "(you two didn't talk today)"}")
     entry = str(got.get("entry") or "").strip()
     if not entry:
         return None
@@ -882,7 +996,7 @@ def write_journal(db: MemoryDB, user: dict, now: datetime) -> dict | None:
 def journal_feelings() -> str:
     """Her last journal entry and mood, without what she meant to tell him (that's for the day)."""
     last = _load_list(JOURNAL_PATH)[:1]
-    return f"Your journal ({last[0]['day']}): {last[0]['entry']} Mood: {last[0].get('mood') or 'unsaid'}." if last else ""
+    return f"Your journal ({last[0]['day']}): {_moved_on(last[0]['entry'])} Mood: {last[0].get('mood') or 'unsaid'}." if last else ""
 
 
 def journal_note() -> str:
@@ -891,9 +1005,9 @@ def journal_note() -> str:
         return ""
     j = last[0]
     text = (f"Your private journal from {j['day']} (yours; you can mention how you've been feeling, never read it out "
-            f"word for word): {j['entry']} Mood: {j.get('mood') or 'unsaid'}.")
-    if j.get("tell_him") and not j.get("told"):
-        text += f" You wanted to tell him: {j['tell_him']}"
+            f"word for word): {_moved_on(j['entry'])} Mood: {j.get('mood') or 'unsaid'}.")
+    if tell := to_tell(j):
+        text += f" You wanted to tell him: {tell}"
     return text
 
 
@@ -921,7 +1035,7 @@ def make_something(db: MemoryDB, user: dict, now: datetime) -> dict | None:
     if past and (now.date() - datetime.fromisoformat(past[0]["day"]).date()).days < MADE_EVERY_DAYS:
         return None
     day = _day_transcripts(db, user["id"], now - timedelta(hours=24))[:4000]
-    thoughts = "\n".join(f"- {t['topic']}: {t['thought']}" for t in load_thoughts()[:3]) or "(none)"
+    thoughts = "\n".join(f"- {t['topic']}: {t['thought']}" for t in fresh_thoughts(db, user["id"], now)[:3]) or "(none)"
     got = _ask_json(f"{_system_prompt(user)}\n\n{MADE_TASK}",
                     f"What you read lately:\n{thoughts}\n\nToday's conversations:\n{day or '(none)'}\n\n"
                     f"Things you made before (do something different): "

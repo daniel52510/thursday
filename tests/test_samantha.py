@@ -107,20 +107,20 @@ def test_mood_note_groups_recent_days_and_forgets_old_ones(home):
 # ---------- 3: reaching out ----------
 def test_share_pick_prefers_what_she_made_then_journal_then_a_thought(home, monkeypatch):
     import proactive
-    assert proactive.share_pick() is None
+    assert proactive.share_pick(now=datetime(2026, 12, 22, 15, tzinfo=NY)) is None
     (home / "thoughts.json").write_text(json.dumps([{"topic": "ramen", "thought": "Ramen is new.", "source": "",
                                                      "day": "2026-12-22"}]))
-    assert proactive.share_pick()["kind"] == "thought"
+    assert proactive.share_pick(now=datetime(2026, 12, 22, 15, tzinfo=NY))["kind"] == "thought"
     (home / "journal.json").write_text(json.dumps([{"day": "2026-12-22", "entry": "x", "tell_him": "I'm proud of you.",
                                                     "told": False}]))
-    assert proactive.share_pick()["kind"] == "journal"
+    assert proactive.share_pick(now=datetime(2026, 12, 22, 15, tzinfo=NY))["kind"] == "journal"
     (home / "made.json").write_text(json.dumps([{"day": "2026-12-22", "kind": "poem", "title": "T", "content": "c",
                                                  "offered": 0}]))
-    pick = proactive.share_pick()
+    pick = proactive.share_pick(now=datetime(2026, 12, 22, 15, tzinfo=NY))
     assert pick["kind"] == "made"
     pick["mark"]()
     pick["mark"]()
-    assert proactive.share_pick()["kind"] == "journal"  # the poem was offered twice
+    assert proactive.share_pick(now=datetime(2026, 12, 22, 15, tzinfo=NY))["kind"] == "journal"  # the poem was offered twice
 
 
 class _Sat:
@@ -135,6 +135,9 @@ class _Sat:
 class _DB:
     def __init__(self, last):
         self.last, self.logged, self.made = last, [], []
+
+    def recent_assistant_messages(self, user_id, exclude, limit):
+        return []
 
     def last_message_at(self):
         return self.last
