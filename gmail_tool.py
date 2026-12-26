@@ -2,7 +2,7 @@
 reply saying I'll be there", "email Sam that I'm running late".
 
 IMAP (and SMTP to send) with a Google app password (myaccount.google.com/apppasswords), saved encrypted in the vault
-from Settings → You, like the Apple Calendar login. A draft lands in Gmail's Drafts. Sending is two-step, like a call:
+from Settings → Calendar and Gmail, like the Apple Calendar login. A draft lands in Gmail's Drafts. Sending is two-step, like a call:
 email_send prepares and reads it back, email_confirm sends it only after his plain yes on a later message (checked
 here, not left to the model), and only to him or someone in his email contacts (brain/email_contacts.txt, which only
 he edits, in the web app). At most EMAIL_DAILY_CAP a day; each send is logged (who, subject, when; not the body).
@@ -111,7 +111,7 @@ def _run(name: str, fn):
     try:
         m = _connect(OWNER)
     except LookupError:
-        return ToolResult(ok=False, tool_name=name, error="gmail_not_connected: he connects it in Settings → You")
+        return ToolResult(ok=False, tool_name=name, error="gmail_not_connected: he connects it in Settings → Calendar and Gmail")
     except (imaplib.IMAP4.error, OSError) as exc:
         return ToolResult(ok=False, tool_name=name, error=f"gmail_unreachable: {type(exc).__name__}")
     try:

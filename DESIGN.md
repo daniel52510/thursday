@@ -298,6 +298,9 @@ timer ends), Back and the ingredients as quiet labels. `--stripe-orange` means t
 large as its length allows and the buttons stay at the bottom. After the last step: the dish, "Cooked in 1 h 12 min. Enjoy it.",
 then it fades.
 
+**Settings** (2026-12-26): one list on `--bg`, rows grouped on `--surface` (radius 16, 46px tall), each showing what it's set to and opening its
+own page with a back button and a serif title. A choice between two is two rows with a check, not a switch. Sans everywhere; mono only for a token.
+
 ### Chat mode
 Sidebar 280px (`--surface`): new conversation, Today / Missions / This week, user chip
 with role. Thread max-width 760px. User messages: `--surface` bubble, radius 14/14/4/14.
